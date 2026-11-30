@@ -53,8 +53,15 @@ function useSend() {
 export type { PriceLine };
 
 const money2 = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
-const priceOk = (v: string) => /^\d+(\.\d{1,2})?$/.test(v.replace(/[$,\s]/g, ""));
+const each = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 });
+// Invoice prices can be a fraction of a cent ($0.32 a sq ft x 106.56 sq ft = $34.0992 a bag): up to 4 decimals (0122).
+const priceOk = (v: string) => /^\d+(\.\d{1,4})?$/.test(v.replace(/[$,\s]/g, ""));
 const priceNum = (v: string) => Number(v.replace(/[$,\s]/g, ""));
+/** 34.1 -> "34.10", 34.0992 -> "34.0992": cents always, more decimals only when the price has them. */
+const priceText = (n: number) => {
+  const s = (Math.round(n * 10000) / 10000).toFixed(4).replace(/0{1,2}$/, "");
+  return s;
+};
 
 /**
  * Order desk: the Invoice # (required) and the price of each line from the invoice. No more Sales Order # (0121): an order
@@ -64,7 +71,7 @@ const priceNum = (v: string) => Number(v.replace(/[$,\s]/g, ""));
  * one foam set (closed cell and open cell, say) has a price box for each set, since each set has its own price.
  */
 export function NumbersForm({ orderId, po, invoice, lines = [], fix = false }: { orderId: string; po: string | null; invoice: string | null; lines?: PriceLine[]; fix?: boolean }) {
-  const [prices, setPrices] = useState<Record<string, string>>(() => Object.fromEntries(lines.map((l) => [l.key, l.price === null ? "" : l.price.toFixed(2)])));
+  const [prices, setPrices] = useState<Record<string, string>>(() => Object.fromEntries(lines.map((l) => [l.key, l.price === null ? "" : priceText(l.price)])));
   const { busy, setBusy, error, setError } = useSend();
   const amount = (l: PriceLine) => Math.round(priceNum(prices[l.key]) * l.qty * 100) / 100;
   const total = lines.reduce((a, l) => a + (priceOk(prices[l.key] ?? "") ? amount(l) : 0), 0);
@@ -155,13 +162,13 @@ export function NumbersForm({ orderId, po, invoice, lines = [], fix = false }: {
                   </label>
                   {l.last ? (
                     <span className="price-last tiny">
-                      {l.fromLast && priceOk(v) && priceNum(v) === l.last.price ? "From" : `Last price ${money2(l.last.price)} on`} {orderNo(l.last.order)}, {dateShort(l.last.on)}
+                      {l.fromLast && priceOk(v) && priceNum(v) === l.last.price ? "From" : `Last price ${each(l.last.price)} on`} {orderNo(l.last.order)}, {dateShort(l.last.on)}
                       {!priceOk(v) || priceNum(v) !== l.last.price ? (
                         <button
                           type="button"
                           className="linkbtn tiny"
-                          aria-label={`Use the last price, ${money2(l.last.price)}, for ${l.sku}`}
-                          onClick={() => setPrices((p) => ({ ...p, [l.key]: l.last!.price.toFixed(2) }))}
+                          aria-label={`Use the last price, ${each(l.last.price)}, for ${l.sku}`}
+                          onClick={() => setPrices((p) => ({ ...p, [l.key]: priceText(l.last!.price) }))}
                         >
                           Use it
                         </button>
