@@ -1,5 +1,6 @@
 "use server";
 
+import { noSheet } from "@/lib/inventory/no-sheet";
 import { revalidatePath } from "next/cache";
 import { getSession } from "@/lib/session";
 import { can, HUB_LOCKED_MSG, hubAllows } from "@/lib/access";
@@ -32,7 +33,7 @@ function done(branch: string, msg: string): LotRes {
   revalidatePath("/inventory/stock");
   revalidatePath("/inventory/holds");
   revalidatePath("/order");
-  return { ok: true, msg };
+  return { ok: true, msg: noSheet(msg) };
 }
 
 /** Move some of a lot's drums to another product (same lot #). */
@@ -78,7 +79,7 @@ export async function fixLot(input: { lot: number; reason: "count" | "damaged" |
   if (r.status === "waiting") {
     const sent = await emailAdminsLotFix(s.supabase, r.id).catch(() => ({ status: "failed" as const }));
     revalidatePath("/inventory/lots");
-    return { ok: true, waiting: true, msg: `${r.msg}${sent.status === "sent" ? " The admins were emailed." : ""}` };
+    return { ok: true, waiting: true, msg: `${noSheet(r.msg)}${sent.status === "sent" ? " The admins were emailed." : ""}` };
   }
   return done(row?.branch_id ?? "", r.msg);
 }
@@ -92,7 +93,7 @@ export async function decideLotFix(input: { id: number; ok: boolean; note: strin
   if (error) return { ok: false, error: clean(error.message) };
   if (!input.ok) {
     revalidatePath("/inventory/lots");
-    return { ok: true, msg: String(data) };
+    return { ok: true, msg: noSheet(String(data)) };
   }
   return done(c?.branch_id ?? "", String(data));
 }

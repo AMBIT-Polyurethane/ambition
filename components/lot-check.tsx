@@ -24,7 +24,7 @@ export function LotPickupCheck({ lines }: { lines: LotLine[] }) {
   return (
     <div className="lotcheck">
       <b className="small">Lots going on the truck</b>
-      <span className="tiny faint">Check the lot # on every drum. If one is different, pick the lot that&apos;s really going out (another brand of ISO is fine). It&apos;s saved on the item variance table and the spreadsheet follows.</span>
+      <span className="tiny faint">Check the lot # on every drum. If one is different, pick the lot that&apos;s really going out (another brand of ISO is fine). It&apos;s saved on the item variance table.</span>
       {lines.map((l) => (
         <label key={l.line} className="lotcheck-row">
           <span className="col tight" style={{ minWidth: 0 }}><b className="small">{l.qty} {l.unit}{l.qty === 1 ? "" : "s"} · {l.item}</b><span className="tiny faint">{l.sku}</span></span>

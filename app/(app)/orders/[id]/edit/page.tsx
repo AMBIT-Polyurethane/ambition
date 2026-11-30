@@ -126,7 +126,7 @@ export default async function EditOrderPage({ params, searchParams }: { params: 
       companies: list.map(packCustomer),
       canMove,
       firstPlace: noPlace,
-      moveWhy: canMove ? null : !open ? `This order is ${closed ? "already picked up or shipped out" : "cancelled"}, so where it ships from can't change.` : "Some of it was already picked up on the spreadsheet, so where it ships from can't change.",
+      moveWhy: canMove ? null : !open ? `This order is ${closed ? "already picked up or shipped out" : "cancelled"}, so where it ships from can't change.` : "Some of it was already picked up, so where it ships from can't change.",
     };
   }
 

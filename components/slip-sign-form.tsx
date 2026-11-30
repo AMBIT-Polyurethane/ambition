@@ -277,7 +277,7 @@ export function SlipSignForm({
         {pending ? "Saving the signed slip…" : `Finish: mark ${pickup ? "picked up" : "shipped out"}`}
       </button>
       <p className="tiny faint" style={{ margin: "-6px 0 0", textAlign: "center" }}>
-        The signed packing slip is saved on the order as its signed BOL, and stock comes off the spreadsheet.
+        The signed packing slip is saved on the order as its signed BOL, and stock comes off at that location.
       </p>
     </div>
   );

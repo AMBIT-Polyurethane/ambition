@@ -165,7 +165,7 @@ export function BuyInventory({
           </button>
         </div>
         {value.mode === "picked_up" ? (
-          <span className="tiny muted">It becomes a Receiving Report at {where}. An admin approves it, then it&apos;s in stock and on the spreadsheet.</span>
+          <span className="tiny muted">It becomes a Receiving Report at {where}. An admin approves it, then it&apos;s in stock.</span>
         ) : null}
         {value.mode === "shipped" ? (
           <label className="row tiny muted" style={{ gap: 8, flexWrap: "wrap" }}>

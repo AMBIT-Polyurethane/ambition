@@ -326,7 +326,7 @@ async function sheetCore(input: { id: string; rows: SheetRow[]; note: string; be
     return {
       ok: true,
       kind: "msg",
-      text: `${rev} Stock was corrected (what changed went back in, the new amounts came out), and the spreadsheet updates on its next sync.${
+      text: `${rev} Stock was corrected (what changed went back in, the new amounts came out).${
         r.invoice_update ? ` The order desk${sent?.status === "sent" ? " was emailed to" : " needs to"} update the invoice. If the total changes, the credit team is emailed to collect or credit the difference.` : ""
       }`,
     };
@@ -684,7 +684,7 @@ export async function fixLoadedLot(form: FormData) {
   const { data, error } = await s.supabase.rpc("order_line_relot", { p_line: line, p_lot: lot, p_reason: reason, p_at_pickup: false });
   if (error) back(id, "err", /order_line_relot|function/.test(error.message) && !/Say why|lot|admin/i.test(error.message) ? "This needs the 0069 database update first." : error.message);
   await kickForOrder(s.supabase, id, "lot corrected after pickup");
-  back(id, "msg", `Corrected to lot ${data}. The drums moved between lots on FOAM LOTS (the spreadsheet updates in a moment), and the change is on the item variance table.`);
+  back(id, "msg", `Corrected to lot ${data}. The drums moved between lots, and the change is on the item variance table.`);
 }
 
 /** Admins, on a picked-up or shipped order: rebuild how many drums of each item came off each lot (0073). */
@@ -786,7 +786,7 @@ export async function changeLot(form: FormData) {
   const { data, error } = await s.supabase.rpc("order_variance_lot", { p_line: line, p_lot: lot, p_reason: reason || null });
   if (error) back(id, "err", error.message);
   await kickForOrder(s.supabase, id, "lot changed");
-  back(id, "msg", `Lot changed to ${data} The spreadsheet updates in a moment.`.replace(/^Lot changed to ([^ .]+)(?=\s)/, "Lot changed to $1."));
+  back(id, "msg", `Lot changed to ${data}.`.replace(/\.\.$/, "."));
 }
 
 /** Item variance: load a different product type than the one ordered (Summer / Winter, another product in the same category). */
@@ -882,7 +882,7 @@ async function detailsCore(input: { id: string; set: Record<string, string | boo
   const desk = r.stage && r.stage !== "customer" && r.stage !== "needs_po" ? await sendDeskNotice(s.supabase, id, "details", changes, by) : null;
   const parts = [
     `Saved: ${changes.length === 1 ? changes[0] : `${changes.length} details changed`}.`,
-    r.restocked ? "The stock it holds moved too (the spreadsheets update on the next sync)." : "",
+    r.restocked ? "The stock it holds moved too." : "",
     desk ? (desk.status === "sent" ? "The order desk was emailed to check the invoice." : "Tell the order desk so they can check the invoice (the email didn't go out).") : "",
     r.customer ? "Prices on the items didn't change: check them against the new customer's pricing." : "",
     r.customer && r.approval_pending ? "It's still waiting on the customer: resend the approval below so it goes to the new customer." : "",

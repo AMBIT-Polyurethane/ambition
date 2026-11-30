@@ -33,7 +33,7 @@ export async function emailAdminsLotFix(db: SupabaseClient, id: number): Promise
 <div style="font-size:24px;font-weight:800;margin:4px 0 12px;">${h(place)} · ${h(c.from_sku ?? "")} lot ${h(lot)}</div>
 <p style="font-size:15px;margin:0 0 8px;line-height:1.5;"><b>${h(c.by_name ?? "The warehouse")}</b> wants to change this lot by <b>${h(change)}</b> (${h(REASON[c.reason ?? ""] ?? "Fix")}).</p>
 ${c.note ? `<p style="font-size:14px;margin:0 0 12px;color:#52525b;">&ldquo;${h(c.note)}&rdquo;</p>` : ""}
-<p style="font-size:14px;margin:0 0 4px;color:#52525b;">Nothing changes on the lot or the spreadsheet until an admin OKs it.</p>
+<p style="font-size:14px;margin:0 0 4px;color:#52525b;">Nothing changes on the lot until an admin OKs it.</p>
 <p style="margin:20px 0 0;"><a href="${h(link)}" style="display:inline-block;background:#E33527;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:1px;padding:13px 20px;border-radius:8px;">OPEN FOAM LOTS</a></p>`;
   const text = [`LOT FIX TO OK: ${place} · ${c.from_sku ?? ""} lot ${lot}`, `${c.by_name ?? "The warehouse"}: ${change} (${REASON[c.reason ?? ""] ?? "Fix"})`, c.note ?? "", "", link].join("\n");
   // 0118: admins with text alerts on get a text too.

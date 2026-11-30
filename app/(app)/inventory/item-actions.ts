@@ -1,5 +1,6 @@
 "use server";
 
+import { noSheet } from "@/lib/inventory/no-sheet";
 import { revalidatePath } from "next/cache";
 import { getSession } from "@/lib/session";
 import { kickSync } from "@/lib/inventory/sync";
@@ -34,7 +35,7 @@ function done(branch: string, msg: string): ItemRes {
   kickSync(branch, "item settings");
   revalidatePath("/inventory/stock");
   revalidatePath("/inventory/reorders");
-  return { ok: true, msg };
+  return { ok: true, msg: noSheet(msg) };
 }
 
 export async function saveItemSettings(i: ItemInput): Promise<ItemRes> {

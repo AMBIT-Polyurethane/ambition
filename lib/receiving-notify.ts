@@ -47,7 +47,7 @@ export async function emailAdminsReportWaiting(db: SupabaseClient, id: number): 
   const inner = `
 <div style="font-size:12px;font-weight:800;letter-spacing:2px;color:#E33527;">RECEIVING REPORT TO APPROVE</div>
 <div style="font-size:24px;font-weight:800;margin:4px 0 12px;">${h(r.place)} · ${h(r.vendor)}</div>
-<p style="font-size:15px;margin:0 0 12px;line-height:1.5;">${h(r.submitted_by_name ?? "The warehouse")} received a delivery${r.bol_no ? ` (BOL # ${h(r.bol_no)})` : ""}. Stock and the location's spreadsheet change once you approve it.</p>
+<p style="font-size:15px;margin:0 0 12px;line-height:1.5;">${h(r.submitted_by_name ?? "The warehouse")} received a delivery${r.bol_no ? ` (BOL # ${h(r.bol_no)})` : ""}. Stock changes once you approve it.</p>
 <ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.6;">${lines.map((l) => `<li>${h(l)}</li>`).join("")}</ul>
 <p style="margin:20px 0 0;"><a href="${h(link)}" style="display:inline-block;background:#E33527;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:1px;padding:13px 20px;border-radius:8px;">REVIEW AND APPROVE</a></p>`;
   const text = [`RECEIVING REPORT TO APPROVE: ${r.place} · ${r.vendor}`, "", ...lines.map((l) => `- ${l}`), "", link].join("\n");
