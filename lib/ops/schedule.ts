@@ -10,12 +10,25 @@ export type Rig = {
   oc_sets_day: number;
   cc_sets_day: number;
   sqft_day: number;
+  /** Proportioners on the rig: with 2, two sprayers work at once and their rates add; with 1, only one gun sprays. */
+  proportioners: number;
   notes: string | null;
   active: boolean;
   sort: number;
 };
 
-export type CrewPerson = { id: string; name: string; phone: string | null; profile_id: string | null; active: boolean };
+export type CrewPerson = {
+  id: string;
+  name: string;
+  phone: string | null;
+  profile_id: string | null;
+  active: boolean;
+  /** Sprays foam (counts toward a rig's rate). */
+  sprays: boolean;
+  /** Starting rates, sets a day (the real rate from work orders takes over once there's enough of it). */
+  oc_sets_day: number | null;
+  cc_sets_day: number | null;
+};
 
 export type JobLine = {
   id: string;
@@ -50,6 +63,12 @@ export type Trip = {
   days: number;
   start_time: string | null;
   notes: string | null;
+  /** The customer asked for this day or later. */
+  not_before?: string | null;
+  /** Arrival window after the start time, in minutes. */
+  arrive_minutes?: number;
+  /** Customer confirmation: none (not asked), asked (texted, no reply), yes, no. */
+  confirm_state?: "none" | "asked" | "yes" | "no";
 };
 
 /** What a rig does, in the order the settings show it. */

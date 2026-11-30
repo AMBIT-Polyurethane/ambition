@@ -4,7 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
-import { RIG_COLORS, RIG_DOES, isDay } from "@/lib/ops/schedule";
+import { RIG_COLORS, RIG_DOES, isDay, todayCentral } from "@/lib/ops/schedule";
+import { bookedText } from "@/lib/ops/trip-text";
+import { prettyPhone, sendSms, smsErrorText, smsReady } from "@/lib/sms";
+import { recordSmsConsent } from "@/lib/sms-consent";
+import { usPhone } from "@/lib/sms-text";
 
 // AMBIT-OPS scheduling: rigs and crews (forms), and the rig board and job page (called from the
 // screen). Saved with the person's own login; the database checks the role and the workspace.
@@ -38,6 +42,7 @@ export async function saveRig(f: FormData) {
     oc_sets_day: oc ?? 1,
     cc_sets_day: cc ?? 2,
     sqft_day: sq ?? 4000,
+    proportioners: Math.max(0, Math.min(4, Math.round(Number(s(f, "proportioners")) || 1))),
     notes: s(f, "notes").slice(0, 300) || null,
   };
   if (!row.name) go(RIGS, "err", "Name the rig (for example Rig 1 or the truck's name).");
@@ -91,7 +96,17 @@ export async function saveCrew(f: FormData) {
   const { supabase } = await requireOps(opsCan.dispatch);
   const name = s(f, "name").slice(0, 60);
   if (name.length < 2) go(RIGS, "err", "Type the person's name.");
-  const { error } = await supabase.from("ops_crew").update({ name, phone: s(f, "phone").slice(0, 30) || null }).eq("id", s(f, "id"));
+  const sprays = s(f, "sprays") === "1";
+  const { error } = await supabase
+    .from("ops_crew")
+    .update({
+      name,
+      phone: s(f, "phone").slice(0, 30) || null,
+      sprays,
+      oc_sets_day: sprays ? perDay(s(f, "oc_sets_day"), 50) : null,
+      cc_sets_day: sprays ? perDay(s(f, "cc_sets_day"), 50) : null,
+    })
+    .eq("id", s(f, "id"));
   if (error) go(RIGS, "err", error.message);
   revalidatePath(RIGS);
   go(RIGS, "msg", `${name} saved.`);
@@ -104,6 +119,32 @@ export async function setCrewActive(f: FormData) {
   if (error) go(RIGS, "err", error.message);
   revalidatePath(RIGS);
   go(RIGS, "msg", on ? "Back on the crew list." : "Taken off the crew list. Past trips keep their name.");
+}
+
+// ------------------------------------------------------------------ time off
+export async function addTimeOff(f: FormData) {
+  const { supabase, ws, profile } = await requireOps(opsCan.dispatch);
+  const crew = s(f, "crew_id");
+  const from = s(f, "from");
+  const to = s(f, "to") || from;
+  if (!UUID.test(crew)) go(RIGS, "err", "Pick who's off.");
+  if (!isDay(from) || !isDay(to) || to < from) go(RIGS, "err", "Pick the first and last day off.");
+  const { error } = await supabase.from("ops_crew_off").insert({
+    company_id: ws.company.id, crew_id: crew, from_date: from, to_date: to, note: s(f, "note").slice(0, 200) || null, by_name: profile.full_name ?? profile.email,
+  });
+  if (error) go(RIGS, "err", /ops_crew_off/.test(error.message) ? "Time off needs the 0123 database update first (Supabase > SQL Editor)." : error.message);
+  revalidatePath(RIGS);
+  revalidatePath("/ops/schedule");
+  go(RIGS, "msg", "Time off saved. The schedule flags any trip they're on.");
+}
+
+export async function removeTimeOff(f: FormData) {
+  const { supabase } = await requireOps(opsCan.dispatch);
+  const { error } = await supabase.from("ops_crew_off").delete().eq("id", Number(s(f, "id")));
+  if (error) go(RIGS, "err", error.message);
+  revalidatePath(RIGS);
+  revalidatePath("/ops/schedule");
+  go(RIGS, "msg", "Time off removed.");
 }
 
 // ------------------------------------------------------------------ the rig board
@@ -122,6 +163,83 @@ export async function scheduleTrip(input: { trip: string; rig: string | null; st
   });
   if (error) return fail(error);
   revalidatePath("/ops/schedule");
+  return { ok: true };
+}
+
+/**
+ * Book a trip from the booking screen: rig, dates, arrival window and crew, then (if asked) text the customer the
+ * dates and ask them to reply YES (api/twilio/inbound marks it confirmed). The text is written here from the trip,
+ * not taken from the screen.
+ */
+export async function bookTrip(input: {
+  trip: string; rig: string | null; start: string; days: number; time: string | null; minutes: number; crew: string[];
+  text: boolean; phone: string; consent: boolean; remind: boolean; message?: string;
+}): Promise<Done> {
+  const { supabase, ws, profile } = await requireOps(opsCan.dispatch);
+  if (!UUID.test(input.trip)) return { ok: false, error: "Trip not found." };
+  if (!isDay(input.start)) return { ok: false, error: "Pick the first day." };
+  if (input.start < todayCentral()) return { ok: false, error: "That day has already gone by." };
+  const days = Math.max(1, Math.min(60, Math.round(Number(input.days) || 1)));
+  const time = input.time && /^\d{1,2}:\d{2}$/.test(input.time) ? input.time : null;
+  const minutes = [0, 30, 60, 120].includes(Number(input.minutes)) ? Number(input.minutes) : 30;
+  const phone = input.text ? usPhone(input.phone) : null;
+  if (input.text && !phone) return { ok: false, error: "That isn't a 10-digit US cell number." };
+  if (input.text && !input.consent) return { ok: false, error: "Only text customers who said it's OK." };
+
+  const { error } = await supabase.rpc("ops_trip_schedule", {
+    p_trip: input.trip,
+    p_rig: input.rig && UUID.test(input.rig) ? input.rig : null,
+    p_start: input.start,
+    p_days: days,
+    p_time: time,
+    p_crew: (input.crew ?? []).filter((c) => UUID.test(c)),
+  });
+  if (error) return fail(error);
+  await supabase.from("ops_trips").update({ arrive_minutes: minutes }).eq("id", input.trip);
+
+  let note = "";
+  if (input.text && phone) {
+    if (!smsReady()) note = " Texting isn't turned on yet, so call the customer.";
+    else {
+      const { data: t } = await supabase
+        .from("ops_trips")
+        .select("id, start_date, days, start_time, arrive_minutes, job:ops_jobs!inner(title, customer:ops_customers(name, first_name))")
+        .eq("id", input.trip)
+        .maybeSingle();
+      const job = (t as unknown as { job: { title: string | null; customer: { name: string; first_name: string | null } | null } | null } | null)?.job;
+      await recordSmsConsent({
+        phone, optedIn: true, source: "ops_customer", name: job?.customer?.name ?? null, company: ws.company.name, ref: input.trip,
+        text: `The customer told ${ws.brand || ws.company.name} it's OK to text them about their appointment (recorded by ${profile.full_name ?? profile.email}).`,
+      });
+      const body = bookedText({
+        company: ws.brand || ws.company.name, customer: job?.customer?.first_name || job?.customer?.name || null, what: job?.title ?? null,
+        start: input.start, days, time, minutes, phone: prettyPhone(ws.company.phone) ?? ws.company.phone ?? null,
+      });
+      const r = await sendSms({ to: phone, body, kind: "ops_trip", ref: input.trip });
+      if (r.status === "sent") {
+        const { error: ce } = await supabase.rpc("ops_trip_confirm", { p_trip: input.trip, p_state: "asked", p_phone: phone });
+        if (ce) note = ` The text went, but the app couldn't mark it as waiting on them (${ce.message}).`;
+        else {
+          if (!input.remind) await supabase.from("ops_trips").update({ remind_sent_at: new Date().toISOString() }).eq("id", input.trip);
+          note = " Texted the customer; it shows as confirmed when they reply YES.";
+        }
+      } else note = ` The text didn't go: ${smsErrorText(r.error) ?? r.error ?? "unknown problem"}. Call the customer.`;
+    }
+  }
+  revalidatePath("/ops/schedule");
+  go(`/ops/schedule?d=${input.start}`, note.includes("didn't") || note.includes("couldn't") ? "err" : "msg", `Booked.${note}`);
+  return { ok: true };
+}
+
+/** The customer confirmed (or turned down) the dates on the phone, or clear it. */
+export async function markConfirmed(trip: string, state: "yes" | "no" | "none"): Promise<Done> {
+  const { supabase } = await requireOps(opsCan.dispatch);
+  if (!UUID.test(trip) || !["yes", "no", "none"].includes(state)) return { ok: false, error: "Trip not found." };
+  const { error } = await supabase.rpc("ops_trip_confirm", { p_trip: trip, p_state: state, p_phone: null });
+  if (error) return fail(error, /ops_trip_confirm/.test(error.message) ? "This needs the 0123 database update first." : undefined);
+  revalidatePath("/ops/schedule");
+  const { data } = await supabase.from("ops_trips").select("start_date").eq("id", trip).maybeSingle();
+  go(`/ops/schedule${data?.start_date ? `?d=${data.start_date}` : ""}`, "msg", state === "yes" ? "Marked as confirmed." : state === "no" ? "Marked: the customer can't do those dates." : "Confirmation cleared.");
   return { ok: true };
 }
 

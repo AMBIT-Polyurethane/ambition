@@ -29,7 +29,7 @@ export const prettyPhone = (p: string | null | undefined) => {
 };
 
 export type SmsResult = { status: "sent" | "skipped" | "failed" | "not_configured"; error?: string; sid?: string };
-type Kind = "approval" | "scheduled" | "done" | "handoff" | "waiting" | "test" | "reply";
+type Kind = "approval" | "scheduled" | "done" | "handoff" | "waiting" | "test" | "reply" | "ops_trip" | "ops_reminder";
 const STOP = " Reply STOP to opt out.";
 
 /** Sends one text and logs it. Customer texts end with the STOP line (it's added if missing). */

@@ -16,6 +16,10 @@
     {
       "path": "/api/inventory/holds",
       "schedule": "44 13 * * *"
+    },
+    {
+      "path": "/api/ops/reminders",
+      "schedule": "5 21 * * *"
     }
   ]
 }

@@ -5,8 +5,8 @@ import type { CrewPerson, JobLine, Rig, Trip } from "@/lib/ops/schedule";
 // AMBIT-OPS jobs, trips, rigs and crews: the reads the screens share. Row-level security decides who
 // sees what (sales: the jobs from their quotes; crews: nothing here, they use ops_my_trips).
 
-export const RIG_COLS = "id, name, location_id, does, color, oc_sets_day, cc_sets_day, sqft_day, notes, active, sort";
-export const TRIP_COLS = "id, job_id, seq, name, status, rig_id, start_date, end_date, days, start_time, notes";
+export const RIG_COLS = "id, name, location_id, does, color, oc_sets_day, cc_sets_day, sqft_day, proportioners, notes, active, sort";
+export const TRIP_COLS = "id, job_id, seq, name, status, rig_id, start_date, end_date, days, start_time, notes, not_before, arrive_minutes, confirm_state";
 export const LINE_COLS = "id, job_id, trip_id, sort, area_code, product_id, kind, name, detail, sqft, depth_in, r_value, units, unit, bf, price";
 
 const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
@@ -21,6 +21,7 @@ export function toRig(r: Record<string, unknown>): Rig {
     oc_sets_day: Number(r.oc_sets_day ?? 1),
     cc_sets_day: Number(r.cc_sets_day ?? 2),
     sqft_day: Number(r.sqft_day ?? 4000),
+    proportioners: r.proportioners === null || r.proportioners === undefined ? 1 : Number(r.proportioners),
     notes: (r.notes as string | null) ?? null,
     active: r.active !== false,
     sort: Number(r.sort ?? 0),
@@ -56,10 +57,19 @@ export async function loadRigs(supabase: SupabaseClient, companyId: string, all 
 }
 
 export async function loadCrew(supabase: SupabaseClient, companyId: string, all = false): Promise<CrewPerson[]> {
-  let q = supabase.from("ops_crew").select("id, name, phone, profile_id, active").eq("company_id", companyId).order("name");
+  let q = supabase.from("ops_crew").select("id, name, phone, profile_id, active, sprays, oc_sets_day, cc_sets_day").eq("company_id", companyId).order("name");
   if (!all) q = q.eq("active", true);
   const { data } = await q;
-  return (data ?? []) as CrewPerson[];
+  return ((data ?? []) as Record<string, unknown>[]).map((c) => ({
+    id: String(c.id),
+    name: String(c.name ?? ""),
+    phone: (c.phone as string | null) ?? null,
+    profile_id: (c.profile_id as string | null) ?? null,
+    active: c.active !== false,
+    sprays: c.sprays === true,
+    oc_sets_day: num(c.oc_sets_day),
+    cc_sets_day: num(c.cc_sets_day),
+  }));
 }
 
 /** rig id → its regular crew (crew ids, lead first). */

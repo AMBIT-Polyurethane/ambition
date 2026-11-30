@@ -5,7 +5,7 @@ import { serviceClient, serviceReady } from "@/lib/supabase/service";
 import { usPhone } from "@/lib/sms-text";
 export { usPhone };
 
-export type SmsSource = "adc_checkout" | "adc_signup" | "adc_account" | "app_profile" | "reply";
+export type SmsSource = "adc_checkout" | "adc_signup" | "adc_account" | "app_profile" | "reply" | "ops_customer";
 
 /**
  * Keeps a dated record of a text-message yes or no (carriers require proof of consent) and sets the matching

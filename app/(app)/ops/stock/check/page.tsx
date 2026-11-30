@@ -2,11 +2,9 @@ import Link from "next/link";
 import { CircleAlert, CircleCheck, PackageCheck } from "lucide-react";
 import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
-import { LINE_COLS, TRIP_COLS, loadRigs, toLine } from "@/lib/ops/jobs-server";
-import { loadProducts } from "@/lib/ops/quotes";
-import { materialNeeds, type CatalogItem } from "@/lib/ops/materials";
-import type { QLine } from "@/lib/ops/quote-calc";
-import { STOCK_COLS, qtyText, type CheckRow, type StockRow } from "@/lib/ops/stock";
+import { TRIP_COLS, loadRigs } from "@/lib/ops/jobs-server";
+import { checkStock } from "@/lib/ops/stock-check-server";
+import { qtyText } from "@/lib/ops/stock";
 import { addDays, isDay, rangeText, todayCentral, unitsText, weekStart, type Trip } from "@/lib/ops/schedule";
 import { TopBar } from "@/components/ui";
 import { OrderButton } from "@/components/ops/order-button";
@@ -29,31 +27,9 @@ export default async function StockCheckPage({ searchParams }: { searchParams: P
     ? await supabase.from("ops_trips").select(sel).eq("id", one)
     : await supabase.from("ops_trips").select(sel).eq("company_id", co).in("status", ["scheduled", "in_progress"]).lte("start_date", to).gte("end_date", from).order("start_date");
   const trips = ((tripData ?? []) as unknown as TripRow[]).filter((t) => t.job && t.job.status !== "cancelled");
-  const ids = trips.map((t) => t.id);
-  const [rigs, products, { data: lineRows }, { data: stockRows }, { data: orders }, { data: cat }] = await Promise.all([
-    loadRigs(supabase, co, true),
-    loadProducts(supabase, co),
-    ids.length ? supabase.from("ops_job_lines").select(LINE_COLS).in("trip_id", ids) : Promise.resolve({ data: [] }),
-    supabase.from("ops_stock").select(STOCK_COLS).eq("company_id", co),
-    supabase.from("orders").select("id, order_no, scheduled_for, items:order_items(product_id, sku, qty)").eq("company_id", co).in("status", ["new", "processing"]),
-    supabase.from("products").select("id, sku, name, unit").eq("active", true),
-  ]);
-  const lines = (lineRows ?? []).map((r) => toLine(r as Record<string, unknown>));
-  const catalog = new Map(((cat ?? []) as CatalogItem[]).map((c) => [c.sku.trim().toUpperCase(), c]));
-  const needs = materialNeeds(lines as unknown as QLine[], new Map(products.map((p) => [p.id, p])), catalog);
-  const stock = (stockRows ?? []) as StockRow[];
-  const tripRigs = new Set(trips.map((t) => t.rig_id).filter(Boolean) as string[]);
-  const coming = new Map<string, number>();
-  type O = { id: string; order_no: number; scheduled_for: string | null; items: { product_id: string | null; sku: string | null; qty: number }[] };
-  for (const o of (orders ?? []) as O[]) for (const i of o.items) if (i.sku) coming.set(i.sku.trim().toUpperCase(), (coming.get(i.sku.trim().toUpperCase()) ?? 0) + Number(i.qty));
-  const rows: CheckRow[] = needs.rows.map((n) => {
-    const key = n.sku.trim().toUpperCase();
-    const mine = stock.filter((s) => s.item_key === key);
-    const onRig = mine.filter((s) => s.place_kind === "rig" && (one ? tripRigs.has(s.place_id) : true)).reduce((a, s) => a + Number(s.qty), 0);
-    const inShop = mine.filter((s) => s.place_kind === "location").reduce((a, s) => a + Number(s.qty), 0);
-    const c = coming.get(key) ?? 0;
-    return { item_key: key, product_id: n.product_id, name: n.name, unit: n.unit, need: n.qty, exact: n.exact, onRig, inShop, coming: c, short: Math.max(0, Math.ceil(n.qty - onRig - inShop - c - 1e-9)), why: n.why };
-  });
+  const [rigs, check] = await Promise.all([loadRigs(supabase, co, true), checkStock(supabase, co, trips, { oneTrip: !!one })]);
+  const { rows, elsewhere, missing } = check;
+  const coming = { size: check.coming };
   const short = rows.filter((r) => r.short > 0);
   const toLoad = one ? rows.filter((r) => r.need > r.onRig && r.inShop > 0) : [];
   const rigName = (id: string | null) => rigs.find((r) => r.id === id)?.name ?? "the rig";
@@ -122,8 +98,8 @@ export default async function StockCheckPage({ searchParams }: { searchParams: P
           <PackageCheck size={16} style={{ verticalAlign: -3 }} /> {trips.length ? "The scheduled work doesn't need anything from AMBIT (or its lines have no sizes yet)." : "No scheduled trips here yet."}
         </div>
       )}
-      {needs.elsewhere.length ? <div className="alert info small"><span>Not from AMBIT: {needs.elsewhere.map((e) => `${e.name} (${qtyText(e.exact)} ${e.unit})`).join(", ")}.</span></div> : null}
-      {needs.missing.length ? <div className="alert warn small"><span>Couldn&apos;t match these to AMBIT&apos;s catalog: {needs.missing.join(", ")}.</span></div> : null}
+      {elsewhere.length ? <div className="alert info small"><span>Not from AMBIT: {elsewhere.map((e) => `${e.name} (${qtyText(e.exact)} ${e.unit})`).join(", ")}.</span></div> : null}
+      {missing.length ? <div className="alert warn small"><span>Couldn&apos;t match these to AMBIT&apos;s catalog: {missing.join(", ")}.</span></div> : null}
       {!one && trips.length ? (
         <section className="col" style={{ gap: 6 }}>
           <b className="small">Trips counted</b>

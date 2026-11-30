@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { CalendarPlus, ChevronLeft, ChevronRight, Clock, ExternalLink, GripVertical, Minus, PackageCheck, Plus, Truck, Users, X } from "lucide-react";
+import { CalendarCheck, CalendarPlus, ChevronLeft, ChevronRight, Clock, ExternalLink, GripVertical, Minus, PackageCheck, Plus, Truck, Users, X } from "lucide-react";
 import { saveTrip, scheduleTrip, unscheduleTrip } from "./actions";
+import { daysText, estimate, type RigRates } from "@/lib/ops/capacity";
 import {
   addDays, dayParts, daySpan, lineText, rangeText, suggestDays, timeText, workText,
   type CrewPerson, type JobLine, type Rig, type Trip,
@@ -20,6 +21,11 @@ export type BoardTrip = Trip & {
 };
 
 const NO_RIG = "none";
+
+/** Where a trip that needs a date fits soonest (lib/ops/fit.ts). */
+export type BoardFit = { rig_id: string; rig: string; start: string; days: number; exact: number; why: string; best: boolean };
+
+const CONFIRM: Record<string, string> = { asked: "Waiting on the customer", yes: "Customer confirmed", no: "Customer said no" };
 
 /** "1 OC · 2 CC sets a day" or "4,000 sq ft a day", from what the rig does. */
 function rigDay(r: Rig): string {
@@ -64,6 +70,11 @@ export function RigBoard({
   trips: initial,
   dispatch,
   openTrip,
+  rates = {},
+  rateText = {},
+  fits = {},
+  off = [],
+  weather = null,
 }: {
   from: string;
   today: string;
@@ -73,6 +84,11 @@ export function RigBoard({
   trips: BoardTrip[];
   dispatch: boolean;
   openTrip: string | null;
+  rates?: Record<string, RigRates>;
+  rateText?: Record<string, string>;
+  fits?: Record<string, BoardFit[]>;
+  off?: { crew_id: string; from: string; to: string }[];
+  weather?: { place: string; days: Record<string, { hi: number; lo: number; rain: number; sky: string }> } | null;
 }) {
   const router = useRouter();
   const [trips, setTrips] = useState(initial);
@@ -84,6 +100,12 @@ export function RigBoard({
   const [, start] = useTransition();
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(from, i)), [from]);
   const rigById = useMemo(() => new Map(rigs.map((r) => [r.id, r])), [rigs]);
+  const crewName = useMemo(() => new Map(crew.map((c) => [c.id, c.name.split(/\s+/)[0]])), [crew]);
+  /** Days on a rig: its crew's real rates (capacity.ts), else the rig's own numbers. */
+  const daysOn = (t: BoardTrip, rigId: string | null) => (rigId && rates[rigId] ? estimate(t.lines, rates[rigId]).days : suggestDays(t.lines, rigId ? rigById.get(rigId) ?? null : null));
+  /** Regular crew off on a day ("Kyle off"). */
+  const offOn = (rigId: string | null, d: string) =>
+    rigId ? (rigCrew[rigId] ?? []).filter((x) => off.some((o) => o.crew_id === x.crew_id && o.from <= d && o.to >= d)).map((x) => crewName.get(x.crew_id) ?? "Someone") : [];
 
   const waiting = trips.filter((t) => t.status === "unscheduled");
   const placed = trips.filter((t) => t.status !== "unscheduled" && t.start_date);
@@ -92,8 +114,7 @@ export function RigBoard({
   const put = (id: string, rigId: string | null, day: string) => {
     const t = trips.find((x) => x.id === id);
     if (!t || !dispatch) return;
-    const rig = rigId ? rigById.get(rigId) ?? null : null;
-    const days = t.status === "unscheduled" ? suggestDays(t.lines, rig) : t.days;
+    const days = t.status === "unscheduled" ? daysOn(t, rigId) : t.days;
     const before = trips;
     setTrips((all) => all.map((x) => (x.id === id ? { ...x, status: x.status === "in_progress" ? x.status : "scheduled", rig_id: rigId, start_date: day, days, end_date: addDays(day, days - 1) } : x)));
     setErr(null);
@@ -141,7 +162,7 @@ export function RigBoard({
           <span className="rig-dot" style={{ background: rig?.color ?? "#71717a" }} aria-hidden="true"><Truck size={14} /></span>
           <span className="col tight" style={{ minWidth: 0 }}>
             <b className="ellipsis">{rig ? rig.name : "No rig"}</b>
-            {rig ? <span className="tiny faint ellipsis" title="What it does in a day">{rigDay(rig)}</span> : <span className="tiny faint">Pick a rig for these</span>}
+            {rig ? <span className="tiny faint ellipsis" title="What it does in a day (its crew's real rates once there are enough work orders)">{rateText[rig.id] ?? rigDay(rig)}</span> : <span className="tiny faint">Pick a rig for these</span>}
           </span>
         </div>
         <div className="rb-lane" style={{ gridTemplateRows: `repeat(${count}, minmax(58px, auto))` }}>
@@ -156,6 +177,7 @@ export function RigBoard({
                 {...dropProps(rid, d)}
               >
                 {n > 1 ? <span className="rb-busy" title={`${n} trips this day`}>{n}</span> : null}
+                {offOn(rid, d).length ? <span className="rb-off">{offOn(rid, d).join(", ")} off</span> : null}
               </div>
             );
           })}
@@ -163,16 +185,16 @@ export function RigBoard({
             <button
               key={t.id}
               type="button"
-              className={`rb-bar${t.status === "done" ? " done" : ""}${t.status === "in_progress" ? " live" : ""}${drag === t.id ? " dragging" : ""}`}
+              className={`rb-bar${t.status === "done" ? " done" : ""}${t.status === "in_progress" ? " live" : ""}${drag === t.id ? " dragging" : ""}${t.confirm_state && t.confirm_state !== "none" && t.status === "scheduled" ? ` c-${t.confirm_state}` : ""}`}
               style={{ gridColumn: `${c0 + 1} / span ${span}`, gridRow: lane + 1, ["--rig" as string]: rig?.color ?? "#71717a" }}
               onClick={() => setPanel(t.id)}
-              title={`#${t.job_number} ${t.customer} · ${t.name} · ${rangeText(t.start_date, t.days)}`}
+              title={`#${t.job_number} ${t.customer} · ${t.name} · ${rangeText(t.start_date, t.days)}${t.confirm_state && CONFIRM[t.confirm_state] ? ` · ${CONFIRM[t.confirm_state]}` : ""}`}
               {...dragProps(t.id)}
             >
               {before ? <ChevronLeft size={13} className="rb-more" /> : null}
               <span className="col tight" style={{ minWidth: 0 }}>
                 <span className="rb-t ellipsis">#{t.job_number} {t.customer}</span>
-                <span className="rb-s ellipsis">{t.start_time ? `${timeText(t.start_time)} · ` : ""}{t.name}{t.place ? ` · ${t.place}` : ""}</span>
+                <span className="rb-s ellipsis">{t.status === "scheduled" && t.confirm_state === "yes" ? "✓ " : t.status === "scheduled" && (t.confirm_state === "asked" || t.confirm_state === "no") ? "? " : ""}{t.start_time ? `${timeText(t.start_time)} · ` : ""}{t.name}{t.place ? ` · ${t.place}` : ""}</span>
               </span>
               {after ? <ChevronRight size={13} className="rb-more" /> : null}
             </button>
@@ -195,17 +217,27 @@ export function RigBoard({
           </div>
           {dispatch && waiting.length ? <span className="tiny faint">Tap one to schedule it, or drag it onto a rig and day.</span> : null}
           {waiting.map((t) => {
-            const rig = bestRig(t, rigs);
-            const d = suggestDays(t.lines, rig);
+            const fit = (fits[t.id] ?? [])[0];
+            const rig = fit ? rigById.get(fit.rig_id) ?? null : bestRig(t, rigs);
+            const d = fit ? fit.days : daysOn(t, rig?.id ?? null);
             return (
-              <button key={t.id} type="button" className={`rb-card${drag === t.id ? " dragging" : ""}`} onClick={() => setPanel(t.id)} {...dragProps(t.id)}>
-                {dispatch ? <GripVertical size={15} className="faint rb-grip" aria-hidden="true" /> : null}
-                <span className="col tight" style={{ minWidth: 0, textAlign: "left" }}>
-                  <span className="rb-t ellipsis">#{t.job_number} {t.customer}</span>
-                  <span className="rb-s ellipsis">{t.name}{t.place ? ` · ${t.place}` : ""}</span>
-                  <span className="tiny faint ellipsis">{workText(t.lines)} · about {d} day{d === 1 ? "" : "s"}</span>
-                </span>
-              </button>
+              <div key={t.id} className={`rb-card-wrap${drag === t.id ? " dragging" : ""}`}>
+                <button type="button" className="rb-card" onClick={() => setPanel(t.id)} {...dragProps(t.id)}>
+                  {dispatch ? <GripVertical size={15} className="faint rb-grip" aria-hidden="true" /> : null}
+                  <span className="col tight" style={{ minWidth: 0, textAlign: "left" }}>
+                    <span className="rb-t ellipsis">#{t.job_number} {t.customer}</span>
+                    <span className="rb-s ellipsis">{t.name}{t.place ? ` · ${t.place}` : ""}</span>
+                    <span className="tiny faint ellipsis">{workText(t.lines)} · {fit ? daysText(fit.exact) : `about ${d} day${d === 1 ? "" : "s"}`}</span>
+                    {t.not_before ? <span className="tiny warn-text">Customer wants {rangeText(t.not_before, 1)} or later</span> : null}
+                  </span>
+                </button>
+                {dispatch && fit ? (
+                  <Link href={`/ops/schedule/book/${t.id}?rig=${fit.rig_id}&start=${fit.start}`} className="rb-fit" title={fit.why}>
+                    <CalendarCheck size={14} aria-hidden="true" />
+                    <span>Best fit: {fit.rig} · {rangeText(fit.start, fit.days)}</span>
+                  </Link>
+                ) : null}
+              </div>
             );
           })}
           {!waiting.length ? <span className="small muted">Everything sold is on the board. New jobs show up here when a customer signs.</span> : null}
@@ -217,10 +249,12 @@ export function RigBoard({
             <div className="rb-days">
               {days.map((d) => {
                 const p = dayParts(d);
+                const w = weather?.days[d];
                 return (
                   <div key={d} className={`rb-day${p.weekend ? " wk" : ""}${d === today ? " today" : ""}`}>
                     <span className="tiny">{p.dow}</span>
                     <b>{p.num}</b>
+                    {w ? <span className={`rb-wx${w.lo <= 35 ? " cold" : ""}`} title={`${weather?.place}: ${w.sky}, ${w.rain}% chance of rain`}>{w.hi}°/{w.lo}°{w.rain >= 40 ? ` · ${w.rain}%` : ""}</span> : null}
                   </div>
                 );
               })}
@@ -269,7 +303,8 @@ export function RigBoard({
           rigCrew={rigCrew}
           dispatch={dispatch}
           defaultDay={opened.start_date ?? (from <= today && today <= addDays(from, 6) ? today : from)}
-          defaultRig={opened.rig_id ?? bestRig(opened, rigs)?.id ?? null}
+          defaultRig={opened.rig_id ?? (fits[opened.id] ?? [])[0]?.rig_id ?? bestRig(opened, rigs)?.id ?? null}
+          rates={rates}
           onClose={() => setPanel(null)}
           onDone={() => { setPanel(null); router.refresh(); }}
         />
@@ -279,8 +314,9 @@ export function RigBoard({
 }
 
 function TripPanel({
-  t, rigs, crew, rigCrew, dispatch, defaultDay, defaultRig, onClose, onDone,
+  t, rigs, crew, rigCrew, dispatch, defaultDay, defaultRig, rates, onClose, onDone,
 }: {
+  rates: Record<string, RigRates>;
   t: BoardTrip;
   rigs: Rig[];
   crew: CrewPerson[];
@@ -293,7 +329,8 @@ function TripPanel({
 }) {
   const [rig, setRig] = useState<string>(defaultRig ?? "");
   const rigObj = rigs.find((r) => r.id === rig) ?? null;
-  const suggested = suggestDays(t.lines, rigObj);
+  const daysFor = (id: string) => (rates[id] ? estimate(t.lines, rates[id]).days : suggestDays(t.lines, rigs.find((r) => r.id === id) ?? null));
+  const suggested = rig ? daysFor(rig) : suggestDays(t.lines, null);
   const [day, setDay] = useState(defaultDay);
   const [days, setDays] = useState(t.status === "unscheduled" ? suggested : t.days);
   const [time, setTime] = useState(t.start_time?.slice(0, 5) ?? "");
@@ -313,7 +350,7 @@ function TripPanel({
       setPeople(new Set(list.map((c) => c.crew_id)));
       setLead(list.find((c) => c.lead)?.crew_id ?? list[0]?.crew_id ?? "");
     }
-    if (t.status === "unscheduled") setDays(suggestDays(t.lines, rigs.find((r) => r.id === id) ?? null));
+    if (t.status === "unscheduled") setDays(daysFor(id));
   };
   const toggle = (id: string) => {
     crewTouched.current = true;
@@ -364,6 +401,9 @@ function TripPanel({
           ))}
         </ul>
         <span className="tiny faint">{workText(t.lines)}</span>
+        {t.status !== "unscheduled" && t.confirm_state && CONFIRM[t.confirm_state] ? (
+          <span className={`pill ${t.confirm_state === "yes" ? "ok" : "warn"}`} style={{ alignSelf: "flex-start" }}>{CONFIRM[t.confirm_state]}</span>
+        ) : null}
 
         {dispatch ? (
           <>
@@ -423,6 +463,7 @@ function TripPanel({
                 <CalendarPlus size={15} /> {busy ? "Saving…" : t.status === "unscheduled" ? `Schedule ${rangeText(day, days)}` : "Save"}
               </button>
               {t.status === "scheduled" ? <button type="button" className="btn sm ghost" disabled={busy} onClick={off}>Take off the board</button> : null}
+              <Link className="btn sm dark" href={`/ops/schedule/book/${t.id}`}><CalendarCheck size={15} /> {t.status === "unscheduled" ? "Book and text the customer" : "Text the customer"}</Link>
               <Link className="btn sm dark" href={`/ops/stock/check?trip=${t.id}`}><PackageCheck size={15} /> Stock check</Link>
               <Link className="btn sm dark" href={`/ops/jobs/${t.job_id}`}><ExternalLink size={15} /> Job</Link>
             </div>
