@@ -15,11 +15,21 @@ export async function stockRows(db: SupabaseClient, branch: string): Promise<Sto
   return data as StockRow[];
 }
 
+/**
+ * Drop-shipped items (gun parts from CFS, 0104) never come off a location's shelf, so every location sells them
+ * whether or not they're on its spreadsheet.
+ */
+export async function dropShipIds(db: SupabaseClient): Promise<string[]> {
+  const { data, error } = await db.from("products").select("id").eq("active", true).not("drop_ship_partner", "is", null).range(0, 4999);
+  if (error || !data) return [];
+  return (data as { id: string }[]).map((r) => r.id);
+}
+
 /** The product ids a location carries, or null when it has no linked spreadsheet (everything shows). */
 export async function carriedAt(db: SupabaseClient, branch: string | null | undefined): Promise<Set<string> | null> {
   if (!branch) return null;
-  const rows = await stockRows(db, branch);
-  return rows.length ? new Set(rows.map((r) => r.product_id)) : null;
+  const [rows, drop] = await Promise.all([stockRows(db, branch), dropShipIds(db)]);
+  return rows.length ? new Set([...rows.map((r) => r.product_id), ...drop]) : null;
 }
 
 /** carriedAt for several locations at once: { branch: [product ids] } (locations with no spreadsheet are left out). */

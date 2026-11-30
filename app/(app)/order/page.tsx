@@ -94,6 +94,12 @@ export default async function OrderPage({ searchParams }: { searchParams: Promis
     }),
   );
 
+  // Gun parts drop shipped by CFS (0104) are sold at every location, on its spreadsheet or not: "Ships from supplier".
+  const dropShip = ((products ?? []) as (Product & { drop_ship_partner?: string | null })[]).filter((p) => p.drop_ship_partner);
+  for (const b of Object.keys(stock)) {
+    for (const p of dropShip) stock[b][p.id] ??= { on_hand: null, pending: null, net: null, label: null };
+  }
+
   const cats = (categories ?? []) as Category[];
   const cpByCat = new Map(cats.map((c) => [c.id, c.customer_priced]));
   const today = todayCentral();
