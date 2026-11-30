@@ -15,6 +15,10 @@ export default async function PublicFormPage({ params }: { params: Promise<{ tok
   const r = data as { id: number; form_key: string; status: string; data: Data; token_expires: string | null; submitted_name: string | null } | null;
   const spec = r ? SPECS[r.form_key] : null;
   const expired = r?.token_expires ? new Date(r.token_expires) < new Date() : false;
+  // Their AMBIT rep, filled in when the link was sent: shown by name (the customer can't pick from AMBIT's staff list).
+  const repId = typeof r?.data?.rep === "string" && /^[0-9a-f-]{36}$/i.test(r.data.rep) ? r.data.rep : null;
+  const rep = repId ? ((await serviceClient().from("profiles").select("id, full_name").eq("id", repId).maybeSingle()).data as { id: string; full_name: string | null } | null) : null;
+  const people = rep?.full_name ? [{ id: rep.id, name: rep.full_name }] : [];
   return (
     <div className="theme-light approve-page">
       <main className="shell no-tabs fx-shell">
@@ -34,7 +38,7 @@ export default async function PublicFormPage({ params }: { params: Promise<{ tok
               <h1 className="h1" style={{ margin: 0 }}>{spec.title}</h1>
               <span className="muted">{r.submitted_name ? `Hi ${r.submitted_name.split(" ")[0]}! ` : ""}It takes about 5 minutes. Your answers save as you go, so you can come back to this link.</span>
             </div>
-            <FormRunner formKey={r.form_key} initial={r.data} token={token} staff={false} />
+            <FormRunner formKey={r.form_key} initial={r.data} token={token} staff={false} people={people} />
             <p className="tiny faint center" style={{ margin: "8px 0 0" }}>AMBIT Polyurethane · 2925 Galleria Drive, Arlington, TX 76011 · (817) 677-1200. Private numbers are encrypted and only seen by our Accounting team.</p>
           </>
         )}

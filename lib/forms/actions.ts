@@ -160,8 +160,19 @@ export async function sendFormLink(input: { key: "credit_app" | "account_setup";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return { ok: false, error: "Type the customer's email." };
   const db = serviceClient();
   const token = newToken();
+  // The account setup asks who their AMBIT sales rep is: fill it in (the price request's rep, else whoever sends it),
+  // so the customer isn't stopped by a question only AMBIT can answer.
+  const prefill: Data = { ...(input.prefill ?? {}) };
+  if (input.key === "account_setup" && !UUID.test(str(prefill.rep))) {
+    let rep = s.profile.id;
+    if (input.prf) {
+      const { data: pr } = await db.from("price_requests").select("created_by").eq("id", input.prf).maybeSingle<{ created_by: string | null }>();
+      if (pr?.created_by) rep = pr.created_by;
+    }
+    prefill.rep = rep;
+  }
   const { data: row, error } = await db.from("form_submissions").insert({
-    form_key: input.key, status: "sent", data: tidy(spec, input.prefill ?? {}, false), public_token: token,
+    form_key: input.key, status: "sent", data: tidy(spec, prefill, false), public_token: token,
     token_expires: new Date(Date.now() + 30 * 864e5).toISOString(), company_id: input.company && UUID.test(input.company) ? input.company : null,
     price_request_id: input.prf ?? null, created_by: s.profile.id, submitted_name: input.name.trim().slice(0, 160) || null,
   }).select("id").single();
