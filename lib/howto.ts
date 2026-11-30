@@ -723,7 +723,7 @@ export const HOWTO: HowToVideo[] = [
       "admin"
     ],
     "blurb": "How AMBIT runs in A.I.: how information flows, the standard every employee is held to, leading your people in the system, where it's going, and what Jeremiah needs from you.",
-    "seconds": 673,
+    "seconds": 664,
     "chapters": [
       {
         "t": 0.0,
@@ -734,23 +734,23 @@ export const HOWTO: HowToVideo[] = [
         "label": "The system on one page"
       },
       {
-        "t": 143.5,
+        "t": 146.6,
         "label": "How information flows"
       },
       {
-        "t": 312.8,
+        "t": 312.5,
         "label": "The standard"
       },
       {
-        "t": 440.1,
+        "t": 435.6,
         "label": "Leading in the system"
       },
       {
-        "t": 529.5,
+        "t": 524.9,
         "label": "Where we're taking it"
       },
       {
-        "t": 624.4,
+        "t": 616.2,
         "label": "What I need from you"
       }
     ],
