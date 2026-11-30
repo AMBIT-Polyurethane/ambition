@@ -17,7 +17,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const day = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
 
 type Row = { id: number; form_key: string; ref_no: string | null; status: string; data: Data; secrets: string | null; company_id: string | null; price_request_id: number | null;
-  public_token: string | null; token_expires: string | null; submitted_by: string | null; created_by: string | null; for_day: string | null };
+  public_token: string | null; token_expires: string | null; submitted_by: string | null; submitted_name?: string | null; submitted_at?: string | null; created_by: string | null; for_day: string | null };
 
 /** Pull SSN / bank / license numbers out of the answers, encrypt them, and leave only "•••• 1234" behind. */
 function splitSecrets(key: string, data: Data, keep: Record<string, string>) {
@@ -121,13 +121,16 @@ export async function saveForm(input: { key: string; data: Data; id?: number; to
   if (row?.data && !staff) for (const st of spec.steps) if (st.staffOnly) for (const f of st.fields) if (f.k in row.data) data[f.k] = row.data[f.k];
   const score = spec.score?.(data) ?? null;
   const company = (input.company && UUID.test(input.company) ? input.company : null) ?? (UUID.test(str(data.company_id)) ? str(data.company_id) : null) ?? row?.company_id ?? null;
+  // Accounting filling in the AMBIT verification on a customer's submitted form: it stays the customer's (who sent
+  // it and when), and nobody is told about it again.
+  const keepSender = !!row && row.status === "submitted" && !input.draft && !!uid && row.submitted_by !== uid;
   const patch = {
     data, secrets: split.secrets, score: score ? score.pct : null, company_id: company,
     price_request_id: input.prf ?? row?.price_request_id ?? null,
     status: input.draft ? (row?.status === "sent" ? "sent" : "draft") : "submitted",
-    submitted_by: input.draft ? row?.submitted_by ?? null : uid ?? row?.submitted_by ?? null,
-    submitted_name: input.draft ? null : who,
-    submitted_at: input.draft ? null : new Date().toISOString(),
+    submitted_by: keepSender ? row!.submitted_by : input.draft ? row?.submitted_by ?? null : uid ?? row?.submitted_by ?? null,
+    submitted_name: keepSender ? row!.submitted_name ?? null : input.draft ? null : who,
+    submitted_at: keepSender ? row!.submitted_at ?? null : input.draft ? null : new Date().toISOString(),
     for_day: spec.group === "pulse" ? input.forDay ?? day() : row?.for_day ?? null,
     updated_at: new Date().toISOString(),
   };
@@ -142,7 +145,7 @@ export async function saveForm(input: { key: string; data: Data; id?: number; to
     if (error) return { ok: false, error: /form_submissions/.test(error.message) ? "Forms need the 0068 database update first." : error.message };
     saved = ins as Row;
   }
-  if (!input.draft) await tell(saved, who).catch(() => null);
+  if (!input.draft && !keepSender) await tell(saved, who).catch(() => null);
   revalidatePath("/forms", "layout");
   return { ok: true, id: saved.id, ref: saved.ref_no };
 }

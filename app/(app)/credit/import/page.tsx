@@ -18,7 +18,7 @@ export default async function CreditImportPage() {
       <TopBar title="Import balances" back="/credit" />
       <ol className="small muted" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>
         <li><b>Best: every open invoice.</b> In QuickBooks: <b>Reports › Accounts receivable aging detail</b>, set the date to today, <b>Export › Export to Excel</b>. Pick it under Open invoices below. Aging then updates by itself every day from each invoice&apos;s due date.</li>
-        <li>Pick it below, check any customer it couldn&apos;t match, then tap <b>Import</b>. Do this as often as you like (weekly is plenty): payments recorded here since the last import stay applied.</li>
+        <li>Pick it below, check any customer it couldn&apos;t match, then tap <b>Import</b>. Do this <b>twice a day</b>: first thing in the morning and again mid-afternoon. Payments recorded here since the last import stay applied.</li>
       </ol>
       <InvoiceImporter customers={(data ?? []) as { id: string; name: string; qb_name: string | null }[]} />
       <details className="card"><summary><b>Or: balances only (A/R Aging Summary) and credit limits</b></summary>

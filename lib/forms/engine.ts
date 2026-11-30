@@ -74,6 +74,8 @@ export function check(spec: Spec, d: Data, opts: { staff: boolean; step?: string
         continue;
       }
       const t = str(v).trim();
+      // A private number already saved shows as "•••• 1234": it's kept as it is, so there's nothing to check.
+      if (f.t === "secret" && t.startsWith("••••")) continue;
       if (f.t === "email" && !EMAIL.test(t)) err[f.k] = "That email doesn't look right.";
       if (f.t === "tel" && t.replace(/\D/g, "").length < 10) err[f.k] = "Type the full 10-digit number.";
       if (f.t === "zip" && !/^\d{5}(-\d{4})?$/.test(t)) err[f.k] = "Type a 5-digit ZIP.";

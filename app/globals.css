@@ -3797,6 +3797,7 @@ label.inv-plain.on { background: color-mix(in srgb, var(--red) 9%, transparent);
 .fx-review dt, .fx-dl dt { color: var(--text3); }
 .fx-review dd, .fx-dl dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .fx-dl-head { grid-column: 1 / -1; font-weight: 750; font-size: 13px; margin-top: 8px; color: var(--text2); }
+.fx-dl > div.fx-dl-head, .fx-review dl > div.fx-dl-head { display: block; } /* a sub-heading (Trade reference #2) spans both columns */
 .fx-score { display: flex; flex-direction: column; gap: 8px; background: var(--s2); border-radius: 12px; padding: 14px; }
 .fx-score-parts { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--text2); }
 .fx-score.big { align-items: center; background: none; }
