@@ -755,6 +755,422 @@ export const HOWTO: HowToVideo[] = [
       }
     ],
     "adminOnly": true
+  },
+  {
+    "n": 14,
+    "slug": "change-prices",
+    "title": "Prices: Change by %, by $, or for One Customer",
+    "who": "Admins and price approvers",
+    "roles": [
+      "admin"
+    ],
+    "blurb": "Change many prices at once on the pricing dashboard (by percent, by dollars, or one new price, from a start date, with undo), or set one customer's own prices.",
+    "seconds": 130,
+    "chapters": [
+      {
+        "t": 3.6,
+        "label": "Open the pricing dashboard"
+      },
+      {
+        "t": 14.6,
+        "label": "1. Who"
+      },
+      {
+        "t": 31.4,
+        "label": "2. Which items"
+      },
+      {
+        "t": 39.6,
+        "label": "3. Raise by %"
+      },
+      {
+        "t": 48.1,
+        "label": "Raise by $, or a new price"
+      },
+      {
+        "t": 60.5,
+        "label": "When it starts"
+      },
+      {
+        "t": 73.0,
+        "label": "Preview first"
+      },
+      {
+        "t": 83.0,
+        "label": "Apply"
+      },
+      {
+        "t": 89.4,
+        "label": "Undo"
+      },
+      {
+        "t": 97.6,
+        "label": "One customer"
+      },
+      {
+        "t": 105.4,
+        "label": "Type their price"
+      },
+      {
+        "t": 119.0,
+        "label": "Reps"
+      }
+    ]
+  },
+  {
+    "n": 15,
+    "slug": "inventory-hub",
+    "title": "The Inventory Hub: Stock, Foam Lots and Counts",
+    "who": "Warehouse managers",
+    "roles": [
+      "warehouse",
+      "crm",
+      "admin"
+    ],
+    "blurb": "Everything about stock in one place now the spreadsheets are retired: what needs you, stock, foam lots lot by lot, fixing a lot with a reason, spot checks and the full count.",
+    "seconds": 135,
+    "chapters": [
+      {
+        "t": 3.6,
+        "label": "Open the Inventory Hub"
+      },
+      {
+        "t": 12.4,
+        "label": "What needs you"
+      },
+      {
+        "t": 22.3,
+        "label": "The tabs"
+      },
+      {
+        "t": 32.0,
+        "label": "Stock"
+      },
+      {
+        "t": 46.9,
+        "label": "Find an item"
+      },
+      {
+        "t": 55.7,
+        "label": "Foam lots"
+      },
+      {
+        "t": 67.2,
+        "label": "Fix a lot"
+      },
+      {
+        "t": 84.9,
+        "label": "Every change is kept"
+      },
+      {
+        "t": 93.1,
+        "label": "Spot checks"
+      },
+      {
+        "t": 107.4,
+        "label": "Count everything"
+      },
+      {
+        "t": 123.3,
+        "label": "The rule"
+      }
+    ]
+  },
+  {
+    "n": 16,
+    "slug": "credit-import",
+    "title": "Credit: Import the QuickBooks Report",
+    "who": "Accounting and admins",
+    "roles": [
+      "accounting",
+      "admin"
+    ],
+    "blurb": "Import QuickBooks' A/R Aging Detail twice a day, so balances, past due, aging and every customer's available credit stay right.",
+    "seconds": 88,
+    "chapters": [
+      {
+        "t": 3.6,
+        "label": "Why it matters"
+      },
+      {
+        "t": 14.2,
+        "label": "In QuickBooks"
+      },
+      {
+        "t": 24.8,
+        "label": "Import balances"
+      },
+      {
+        "t": 35.2,
+        "label": "Pick the file"
+      },
+      {
+        "t": 42.2,
+        "label": "Check it"
+      },
+      {
+        "t": 53.8,
+        "label": "Names it can't match"
+      },
+      {
+        "t": 59.4,
+        "label": "Import"
+      },
+      {
+        "t": 67.3,
+        "label": "What updates"
+      },
+      {
+        "t": 79.2,
+        "label": "Twice a day"
+      }
+    ]
+  },
+  {
+    "n": 17,
+    "slug": "credit-limit",
+    "title": "Credit: Change a Customer's Credit Limit",
+    "who": "Accounting and admins",
+    "roles": [
+      "accounting",
+      "admin"
+    ],
+    "blurb": "Change a customer's credit status, line and terms, share a corporate line, set flags and leave a credit note the order desk sees.",
+    "seconds": 94,
+    "chapters": [
+      {
+        "t": 3.6,
+        "label": "Open the customer"
+      },
+      {
+        "t": 11.7,
+        "label": "Their credit at a glance"
+      },
+      {
+        "t": 24.3,
+        "label": "Credit settings"
+      },
+      {
+        "t": 30.1,
+        "label": "Credit status"
+      },
+      {
+        "t": 43.3,
+        "label": "New line and terms"
+      },
+      {
+        "t": 49.5,
+        "label": "Corporate accounts"
+      },
+      {
+        "t": 57.6,
+        "label": "Flags"
+      },
+      {
+        "t": 69.8,
+        "label": "Credit note"
+      },
+      {
+        "t": 75.3,
+        "label": "Save"
+      },
+      {
+        "t": 83.6,
+        "label": "Check it"
+      }
+    ]
+  },
+  {
+    "n": 18,
+    "slug": "new-customer-setup",
+    "title": "New Customers: Price Request to Account Setup",
+    "who": "Sales reps and Accounting",
+    "roles": [
+      "sales_rep",
+      "crm",
+      "accounting",
+      "admin"
+    ],
+    "blurb": "A new customer from start to first order: the price request, the credit application and account setup (together or by emailed link), and Accounting's approval with the line and terms.",
+    "seconds": 173,
+    "chapters": [
+      {
+        "t": 3.6,
+        "label": "From price request to open account"
+      },
+      {
+        "t": 13.8,
+        "label": "Start with a price request"
+      },
+      {
+        "t": 20.1,
+        "label": "Customer details"
+      },
+      {
+        "t": 32.9,
+        "label": "Will they need a credit line?"
+      },
+      {
+        "t": 42.9,
+        "label": "Prices, then send"
+      },
+      {
+        "t": 53.9,
+        "label": "Next: open the account"
+      },
+      {
+        "t": 64.4,
+        "label": "Send them the link"
+      },
+      {
+        "t": 73.9,
+        "label": "The customer's email"
+      },
+      {
+        "t": 80.2,
+        "label": "They fill it in"
+      },
+      {
+        "t": 89.3,
+        "label": "Accounting: Waiting on me"
+      },
+      {
+        "t": 96.4,
+        "label": "Review the account setup"
+      },
+      {
+        "t": 104.9,
+        "label": "Approve: create the customer"
+      },
+      {
+        "t": 115.4,
+        "label": "Review the credit application"
+      },
+      {
+        "t": 123.8,
+        "label": "AMBIT verification"
+      },
+      {
+        "t": 151.4,
+        "label": "Set the line and terms"
+      },
+      {
+        "t": 160.5,
+        "label": "Ready to order"
+      }
+    ]
+  },
+  {
+    "n": 19,
+    "slug": "expense-reports",
+    "title": "Expense Reports: Receipts, Approval and Payroll",
+    "who": "Everyone with an AMBIT card, and approvers",
+    "roles": [
+      "sales_rep",
+      "crm",
+      "warehouse",
+      "tech",
+      "accounting",
+      "admin"
+    ],
+    "blurb": "Snap every AMBIT card receipt, see your month, send it for approval; how approvers approve or send back, and how personal purchases go to payroll.",
+    "seconds": 117,
+    "chapters": [
+      {
+        "t": 3.6,
+        "label": "How expenses work"
+      },
+      {
+        "t": 14.8,
+        "label": "Expenses"
+      },
+      {
+        "t": 22.3,
+        "label": "Snap the receipt"
+      },
+      {
+        "t": 39.1,
+        "label": "Check what it read"
+      },
+      {
+        "t": 48.5,
+        "label": "Which customer"
+      },
+      {
+        "t": 60.1,
+        "label": "Save"
+      },
+      {
+        "t": 66.9,
+        "label": "Your month"
+      },
+      {
+        "t": 77.1,
+        "label": "Send it"
+      },
+      {
+        "t": 86.1,
+        "label": "Approvers"
+      },
+      {
+        "t": 96.4,
+        "label": "Approve or send back"
+      },
+      {
+        "t": 106.5,
+        "label": "Payroll"
+      }
+    ]
+  },
+  {
+    "n": 20,
+    "slug": "text-alerts",
+    "title": "Text Alerts for Staff and Customers",
+    "who": "Everyone",
+    "roles": [
+      "sales_rep",
+      "crm",
+      "warehouse",
+      "tech",
+      "accounting",
+      "admin"
+    ],
+    "blurb": "Turn on your text alerts, add a customer's mobile to an order (only with their OK), STOP, and the admin texting log.",
+    "seconds": 81,
+    "chapters": [
+      {
+        "t": 3.6,
+        "label": "Text alerts"
+      },
+      {
+        "t": 10.5,
+        "label": "Turn on your text alerts"
+      },
+      {
+        "t": 20.3,
+        "label": "What you'll get"
+      },
+      {
+        "t": 35.7,
+        "label": "Customer texts on an order"
+      },
+      {
+        "t": 42.5,
+        "label": "Only with their OK"
+      },
+      {
+        "t": 51.9,
+        "label": "What customers get"
+      },
+      {
+        "t": 57.2,
+        "label": "STOP"
+      },
+      {
+        "t": 66.6,
+        "label": "Admin: the texting log"
+      }
+    ]
   }
 ];
 
