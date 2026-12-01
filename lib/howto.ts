@@ -1171,6 +1171,104 @@ export const HOWTO: HowToVideo[] = [
         "label": "Admin: the texting log"
       }
     ]
+  },
+  {
+    "n": 21,
+    "slug": "drop-ship-orders",
+    "title": "Drop Ship Orders for Gun Parts",
+    "who": "Sales reps and CRMs",
+    "roles": [
+      "sales_rep",
+      "crm",
+      "admin"
+    ],
+    "blurb": "Order gun parts CFS ships for any customer, in stock or not: the selling location, ship to the customer or an AMBIT location, and how it goes to CFS.",
+    "seconds": 87,
+    "chapters": [
+      {
+        "t": 3.6,
+        "label": "Drop ship orders"
+      },
+      {
+        "t": 13.2,
+        "label": "Start a drop ship order"
+      },
+      {
+        "t": 21.2,
+        "label": "The selling location"
+      },
+      {
+        "t": 27.4,
+        "label": "The customer"
+      },
+      {
+        "t": 31.7,
+        "label": "Add the parts"
+      },
+      {
+        "t": 40.8,
+        "label": "Review it"
+      },
+      {
+        "t": 47.2,
+        "label": "Where CFS ships it"
+      },
+      {
+        "t": 55.4,
+        "label": "Send it"
+      },
+      {
+        "t": 66.2,
+        "label": "Same order desk steps"
+      },
+      {
+        "t": 73.6,
+        "label": "It goes to CFS"
+      }
+    ]
+  },
+  {
+    "n": 22,
+    "slug": "gun-parts-link",
+    "title": "Gun Parts Link: Customers Pick Their Parts",
+    "who": "Sales reps and CRMs",
+    "roles": [
+      "sales_rep",
+      "crm",
+      "admin"
+    ],
+    "blurb": "Save an order and send the customer a link: they tap their gun's parts on the diagram (English or Spanish, no prices) and you finish the order.",
+    "seconds": 76,
+    "chapters": [
+      {
+        "t": 3.6,
+        "label": "The gun parts link"
+      },
+      {
+        "t": 12.7,
+        "label": "Save the order"
+      },
+      {
+        "t": 24.0,
+        "label": "Send the link"
+      },
+      {
+        "t": 34.6,
+        "label": "The customer picks their gun"
+      },
+      {
+        "t": 46.0,
+        "label": "They tap the parts"
+      },
+      {
+        "t": 54.7,
+        "label": "Add to my order"
+      },
+      {
+        "t": 62.0,
+        "label": "You finish the order"
+      }
+    ]
   }
 ];
 
