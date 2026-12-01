@@ -88,7 +88,8 @@ export function OrderDetailsForm({
     if (!admin) return out;
     if (company && company !== (order.company_id ?? "")) out.company_id = company;
     if (method !== order.delivery_method) out.delivery_method = method;
-    if (method !== "dropship" && branch !== (order.branch_id ?? "")) out.branch_id = branch;
+    // A drop ship keeps the location that sold it (0125), so its location can change too (blank = none).
+    if (branch !== (order.branch_id ?? "")) out.branch_id = branch;
     if (t(po) !== t(order.po_number ?? "")) out.po_number = t(po);
     if (needed !== (order.needed_by ?? "")) out.needed_by = needed || null;
     if (t(notes) !== t(order.notes ?? "")) out.notes = t(notes);
@@ -103,7 +104,7 @@ export function OrderDetailsForm({
     if (noChecks !== order.pay_no_checks) out.pay_no_checks = noChecks;
     if (prepaid !== order.pay_prepaid) out.pay_prepaid = prepaid;
     // Changing to or from Ship from supplier always sends the location along (it's dropped or needed).
-    if ("delivery_method" in out && method !== "dropship") out.branch_id = branch;
+    if ("delivery_method" in out) out.branch_id = branch;
     return out;
   }, [admin, company, method, branch, ship, po, needed, notes, so, inv, cod, noChecks, prepaid, order]);
   const changed = Object.keys(set).length > 0;
@@ -180,7 +181,17 @@ export function OrderDetailsForm({
                   ))}
                 </select>
               </label>
-            ) : null}
+            ) : (
+              <label className="field">
+                <span className="label">Sold from (invoiced from this location)</span>
+                <select className="select" value={branch} onChange={(e) => setBranch(e.target.value)}>
+                  <option value="">No location</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             {moving ? (
               blocked ? (
                 <div className="alert err small"><CircleAlert size={16} style={{ flex: "none", marginTop: 2 }} /><span>{moveWhy}</span></div>

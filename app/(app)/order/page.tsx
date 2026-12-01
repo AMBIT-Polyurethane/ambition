@@ -131,6 +131,7 @@ export default async function OrderPage({ searchParams }: { searchParams: Promis
       sqft: p.sqft_per_unit != null && Number(p.sqft_per_unit) > 0 ? Number(p.sqft_per_unit) : null,
       foam: foamOf(p),
       custom: p.custom || undefined,
+      ds: (p as Product & { drop_ship_partner?: string | null }).drop_ship_partner || undefined,
     };
   });
 
@@ -176,8 +177,12 @@ export default async function OrderPage({ searchParams }: { searchParams: Promis
     if (company) draft = await smartDraft(supabase, company, sp.smart === "all", emp);
   }
 
+  // Staff: Submit Drop Ship Order (/order?ds=1): only drop-shipped items (gun parts from CFS), no stock limits.
+  const dsMode = emp && sp.ds === "1";
   return (
     <OrderBuilder
+      key={dsMode ? "dropship" : "order"}
+      dropShip={dsMode}
       products={catalog}
       categories={cats.filter((c) => catalog.some((p) => p.category_id === c.id))}
       branches={(branches ?? []) as Branch[]}

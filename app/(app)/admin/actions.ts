@@ -360,16 +360,21 @@ export async function saveProduct(form: FormData) {
     return l !== null && l > 0 && l < 100000 ? l : null;
   })();
   const hasLbs = form.has("drum_lbs");
+  // Drop shipped by a partner (0104): gun parts from CFS.
+  const hasDs = form.has("drop_ship_partner");
+  const drop_ship_partner = s(form, "drop_ship_partner") === "cfs" ? "cfs" : null;
   if (id) {
     await supabase.from("products").update(row).eq("id", id);
     if (hasShip) await supabase.from("products").update(ship).eq("id", id);
     if (hasMsrp) await supabase.from("products").update({ msrp }).eq("id", id);
     if (hasLbs) await supabase.from("products").update({ drum_lbs }).eq("id", id);
+    if (hasDs) await supabase.from("products").update({ drop_ship_partner }).eq("id", id);
   } else {
     const { data: made } = await supabase.from("products").insert(row).select("id").maybeSingle();
     if (hasShip && made) await supabase.from("products").update(ship).eq("id", (made as { id: string }).id);
     if (hasMsrp && made) await supabase.from("products").update({ msrp }).eq("id", (made as { id: string }).id);
     if (hasLbs && made) await supabase.from("products").update({ drum_lbs }).eq("id", (made as { id: string }).id);
+    if (hasDs && made) await supabase.from("products").update({ drop_ship_partner }).eq("id", (made as { id: string }).id);
   }
   revalidatePath("/admin/products");
   revalidatePath("/order");

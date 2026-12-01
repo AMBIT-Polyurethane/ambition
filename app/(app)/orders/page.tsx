@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { orderBoardCounts } from "@/lib/chat";
 import { OrderChatButton } from "@/components/chat/order-button";
-import { ChevronDown, ChevronLeft, ChevronRight, Clock, ClipboardList, Globe, OctagonAlert, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Clock, ClipboardList, Globe, OctagonAlert, Plus, RotateCcw, Search, Trash2, Truck, X } from "lucide-react";
 import { redirect } from "next/navigation";
 import { requireActive, isEmployee } from "@/lib/session";
 import { can, seesOrders } from "@/lib/access";
@@ -71,7 +71,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   if (filter === "open") query = query.not("stage", "in", "(completed,cancelled)");
   if (stages.length) query = query.in("stage", stages);
   if (open || stuck) query = query.not("stage", "in", "(completed,cancelled)");
-  if (branch === "dropship") query = query.is("branch_id", null);
+  // Drop ship: every drop ship (staff ones keep the location that sold them, 0125) and any order with no location.
+  if (branch === "dropship") query = query.or("branch_id.is.null,delivery_method.eq.dropship");
   else if (branch) query = query.eq("branch_id", branch);
   const col = done ? "completed_at" : "created_at";
   if (done) query = query.eq("status", "completed");
@@ -220,6 +221,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           </div>
           <div className="o2-head-r">
             {!emp || can(profile, "ordering") ? <Link href="/order" className="b2 sm"><Plus size={17} /> New order</Link> : null}
+            {emp && can(profile, "ordering") ? <Link href="/order?ds=1" className="b2 quiet sm"><Truck size={16} /> Drop ship order</Link> : null}
             {emp && webNew && access ? <Link href="/orders/web" className="b2 quiet sm"><Globe size={16} /> {webNew} web {webNew === 1 ? "order" : "orders"}</Link> : null}
             {emp && (access || keeper) ? (
               <MoreMenu label="More: order desk, return or exchange, deleted orders">

@@ -261,7 +261,7 @@ export default async function OrderDetailPage({
     order.delivery_method === "pickup"
       ? `Pickup at ${branch ? `${branch.name}, ${branch.state}` : branchName ?? "the branch"}`
       : order.delivery_method === "dropship"
-        ? `Drop ship${city ? ` to ${city}` : ""}`
+        ? `Drop ship${city ? ` to ${city}` : ""}${branch ? ` · sold from ${branch.name}` : ""}`
         : `Delivery${branch ? ` from ${branch.name}` : ""}${city ? ` to ${city}` : ""}`;
   const back = emp ? "/orders" : "/orders";
   const panelHead = (title: string) => (
@@ -572,6 +572,8 @@ export default async function OrderDetailPage({
   if (emp) kv.push({ k: "Invoice #", v: order.invoice_no ? <span className="col" style={{ gap: 6 }}>{order.invoice_no}<FileChips orderId={order.id} files={files.filter((f) => f.kind === "invoice")} label="Invoice" /></span> : <span className="faint">–</span> });
   if (order.delivery_method === "pickup") kv.push({ k: "Pickup at", v: branch ? `${branch.name}, ${branch.state}` : branchName ?? "–" });
   else kv.push({ k: "Ship to", v: order.ship_address ?? "–" });
+  // A staff drop ship keeps the location that sold it (0125): it's invoiced from there.
+  if (order.delivery_method === "dropship" && branch) kv.push({ k: "Sold from", v: `${branch.name}, ${branch.state}` });
   if (order.needed_by) kv.push({ k: "Needed by", v: dateShort(order.needed_by) });
   if (order.scheduled_for && order.status !== "cancelled") kv.push({ k: order.delivery_method === "pickup" ? "Pickup" : "Delivery", v: dateShort(order.scheduled_for) });
   kv.push({ k: "Placed by", v: `${order.placed_by_name ?? order.placed_by_email}${emp && order.placed_by_role !== "customer" ? " (AMBIT)" : ""}` });
@@ -685,10 +687,10 @@ export default async function OrderDetailPage({
                 ? `${orderNo(order.order_no)} went to AMBIT. A copy is in your inbox.`
                 : `${orderNo(order.order_no)} is saved and the AMBIT team can see it.`}
           </p>
-          <div className="row" style={{ gap: 10 }}>
+          <div className="row" style={{ gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
             <Link href="/" className="b2 quiet">Back home</Link>
             <Link href={`/orders/${order.id}`} className="b2 quiet">See the order</Link>
-            <Link href="/order" className="b2">Place another</Link>
+            <Link href={emp && order.delivery_method === "dropship" ? "/order?ds=1" : "/order"} className="b2">Place another</Link>
           </div>
         </div>
       ) : (

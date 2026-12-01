@@ -250,6 +250,9 @@ export type PlaceOrderInput = {
   /** 0118, employees only: the customer mobile for this order's texts, and that they agreed to texts. */
   smsPhone?: string;
   smsAgreed?: boolean;
+  /** Employees only: Submit Drop Ship Order. Every item must be drop shipped (gun parts from CFS); branchId is the
+   *  location selling it, and delivery is "dropship" (CFS ships to the customer) or "pickup" (to that location). */
+  dropShip?: boolean;
 };
 
 /** sent = went to orders@ (or saved, if email is off); approval = emailed to the customer to approve first. */
@@ -287,6 +290,22 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   if (emp && input.delivery !== "dropship" && !input.branchId) {
     return { ok: false, error: "Pick the AMBIT location this order is picked up or shipped from." };
   }
+  // Submit Drop Ship Order: the location selling it, and only drop-shipped items (in stock or not).
+  const dropShip = emp && Boolean(input.dropShip);
+  if (input.dropShip && !emp) return { ok: false, error: "Only AMBIT staff can submit drop ship orders." };
+  if (dropShip) {
+    if (input.delivery !== "dropship" && input.delivery !== "pickup") return { ok: false, error: "Pick where CFS ships it." };
+    if (!input.branchId) return { ok: false, error: "Pick the AMBIT location that's selling this drop ship order." };
+    const { data: br } = await s.supabase.from("branches").select("id").eq("id", input.branchId).maybeSingle();
+    if (!br) return { ok: false, error: "Pick the AMBIT location that's selling this drop ship order." };
+    const { data: prods } = await s.supabase.from("products").select("id, name, drop_ship_partner").in("id", items.map((i) => i.product_id));
+    const ds = new Map(((prods ?? []) as { id: string; name: string; drop_ship_partner: string | null }[]).map((p) => [p.id, p]));
+    const off = items.map((i) => ds.get(i.product_id)).filter((p) => !p?.drop_ship_partner);
+    if (off.length) {
+      const list = off.map((p) => p?.name ?? "an item no longer in the catalog").join(" · ");
+      return { ok: false, error: `Only drop-ship items can go on a drop ship order. Take ${off.length > 1 ? "these" : "this"} off: ${list}.` };
+    }
+  }
   // A location only sells what's on its own inventory spreadsheet.
   if (input.delivery !== "dropship" && input.branchId) {
     const here = await carriedAt(s.supabase, input.branchId);
@@ -323,7 +342,8 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   const { data: id, error } = await s.supabase.rpc("place_order", {
     p_items: items,
     p_delivery_method: input.delivery,
-    p_branch_id: input.delivery !== "dropship" ? input.branchId || null : null, // deliveries to the contractor ship from a branch too
+    // Deliveries to the contractor ship from a branch too. Staff drop ships keep the location that sold them (0125).
+    p_branch_id: input.delivery !== "dropship" || emp ? input.branchId || null : null,
     p_ship_address: input.delivery === "pickup" ? null : input.address,
     p_po_number: input.po || null,
     p_needed_by: neededBy,
@@ -343,7 +363,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   revalidatePath("/");
   revalidatePath("/orders");
   // Branches with a live inventory sheet: the order's lines go onto PENDING ORDERS right away.
-  if (input.delivery !== "dropship") kickSync(input.branchId, "order placed");
+  if (input.delivery !== "dropship" && !dropShip) kickSync(input.branchId, "order placed");
 
   // 0118: who gets this order's texts. Staff: the mobile typed, else the customer's number on file that agreed to
   // texts. Contractors: their own number, if they turned texts on in Profile.

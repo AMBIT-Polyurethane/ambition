@@ -319,7 +319,8 @@ function OrderPdf({ doc, approveUrl, qr, audience }: { doc: OrderDoc; approveUrl
     ["CUSTOMER PO", o.po_number ?? "None", 1],
     ["NEEDED BY", o.needed_by ? dateShort(o.needed_by) : "Not set", 1.05],
     ["DELIVERY", pickup ? "Branch pickup" : o.delivery_method === "jobsite" ? "Deliver to contractor" : "Drop ship", 1],
-    ["SHIPS FROM", doc.branch?.name ?? (o.delivery_method === "dropship" ? "Supplier" : "AMBIT"), 1.05],
+    // A drop ship comes from the supplier even when it keeps the location that sold it (0125).
+    ["SHIPS FROM", o.delivery_method === "dropship" ? "Supplier" : doc.branch?.name ?? "AMBIT", 1.05],
     ["PLACED BY", `${o.placed_by_name ?? o.placed_by_email ?? ""}${o.placed_by_role !== "customer" ? ", AMBIT" : ""}`, 1.45],
   ];
 

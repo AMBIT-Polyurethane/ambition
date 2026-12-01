@@ -75,8 +75,9 @@ export default async function OrderDeskPage({ searchParams }: { searchParams: Pr
   const since = stats?.since ?? new Date(Date.now() - 30 * 86400_000).toISOString();
   // A Supabase query narrowed to the chosen location.
   const where = <T,>(q: T): T => {
-    const b = q as unknown as { eq: (c: string, v: string) => unknown; is: (c: string, v: null) => unknown };
-    const scoped = (branchId === "dropship" ? b.is("branch_id", null) : branchId ? b.eq("branch_id", branchId) : q) as T;
+    const b = q as unknown as { eq: (c: string, v: string) => unknown; or: (f: string) => unknown };
+    // Drop ship: every drop ship (staff ones keep the location that sold them, 0125) and any order with no location.
+    const scoped = (branchId === "dropship" ? b.or("branch_id.is.null,delivery_method.eq.dropship") : branchId ? b.eq("branch_id", branchId) : q) as T;
     return (mine ? (scoped as unknown as { or: (f: string) => unknown }).or(`placed_by.eq.${profile.id},sales_rep_id.eq.${profile.id}`) : scoped) as T;
   };
 

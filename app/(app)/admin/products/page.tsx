@@ -65,6 +65,13 @@ function ProductFields({ p, cats }: { p?: Product; cats: Category[] }) {
         <span className="label">Vendor</span>
         <input className="input sm" name="vendor_name" defaultValue={p?.vendor_name ?? ""} placeholder="Who we buy it from" />
       </label>
+      <label className="field" title="Drop shipped: never comes off AMBIT's shelf. Every location sells it, it shows on Submit Drop Ship Order, and it goes to CFS when the order desk releases the order.">
+        <span className="label">Drop shipped by</span>
+        <select className="select sm" name="drop_ship_partner" defaultValue={(p as { drop_ship_partner?: string | null } | undefined)?.drop_ship_partner ?? ""}>
+          <option value="">No (AMBIT stocks it)</option>
+          <option value="cfs">CFS (gun parts)</option>
+        </select>
+      </label>
       <label className="field"><span className="label">Vendor ships from (ZIP)</span><input className="input sm" name="vendor_zip" inputMode="numeric" maxLength={5} defaultValue={p?.vendor_zip ?? ""} /></label>
       <label className="field"><span className="label">Vendor lead time (days)</span><input className="input sm" name="vendor_lead_days" type="number" min={0} max={180} defaultValue={p?.vendor_lead_days ?? ""} /></label>
       <label className="check" style={{ alignSelf: "end", paddingBottom: 8 }} title="Receiving asks for the Lot / Batch # and expiration date, and they go onto the spreadsheet.">

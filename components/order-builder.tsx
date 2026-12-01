@@ -5,7 +5,7 @@ import { HowToChip } from "@/components/howto-chip";
 import { ClosedWarning } from "@/components/holiday";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardPaste, Filter, FlaskConical, Layers, MapPin, Minus, Plus, Search, Trash2, UserRound, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardPaste, Filter, FlaskConical, Layers, MapPin, Minus, Plus, Search, Trash2, Truck, UserRound, X } from "lucide-react";
 import { Icon, categoryIcon } from "@/components/icons";
 import { CatIcon, lookFor } from "@/components/cat-icon";
 import { ProductPhoto } from "@/components/product-photo";
@@ -37,7 +37,12 @@ export type CatalogProduct = {
   foam?: "iso" | "resin";
   /** An ISO brand: only offered on the custom foam order (the store sells one "ISO A-Side"). */
   custom?: boolean;
+  /** Drop shipped by this partner (gun parts: "cfs", 0104). Never comes off AMBIT's shelf. */
+  ds?: string;
 };
+
+/** "CFS" for Contractors Foam Supply; other partners by their id. */
+const partnerShort = (id: string | undefined) => (!id ? "the supplier" : id === "cfs" ? "CFS" : id.toUpperCase());
 
 /** Staff: one lot / batch of an ISO brand or resin at a location (FOAM LOTS tab), with the drums still free to order. */
 export type FoamLot = {
@@ -107,6 +112,10 @@ type Props = {
   popular?: Record<string, { id: string; n: number }[]>;
   /** Staff: everyone who can get credit for an order (the required Sales rep box). */
   staff?: Staff[];
+  /** Staff: Submit Drop Ship Order. Only drop-shipped items (gun parts from CFS), ordered whether or not anything is in
+   *  stock. The location is the one selling it (it's invoiced from there); CFS ships it to the customer, or to that
+   *  AMBIT location for the customer to pick up. It goes to CFS when the order desk releases it at the credit check. */
+  dropShip?: boolean;
 };
 
 function PriceLine({ p }: { p: CatalogProduct }) {
@@ -204,6 +213,7 @@ export type OrderDraft = {
 
 export function OrderBuilder(props: Props) {
   const { products, categories, branches, companies, isEmployee, approvals, me } = props;
+  const dsMode = isEmployee && !!props.dropShip;
   const router = useRouter();
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
 
@@ -224,7 +234,8 @@ export function OrderBuilder(props: Props) {
   const [parts, setParts] = useState<Diagram | null>(null);
   const [partNote, setPartNote] = useState<string | null>(null);
 
-  const [delivery, setDelivery] = useState<"pickup" | "jobsite" | "dropship">("pickup");
+  // Drop ship order: CFS ships to the customer ("dropship"), or to the AMBIT location for pickup ("pickup").
+  const [delivery, setDelivery] = useState<"pickup" | "jobsite" | "dropship">(dsMode ? "dropship" : "pickup");
   const [branchId, setBranchId] = useState(isEmployee ? "" : me.defaultBranch ?? branches[0]?.id ?? "");
   const [lastBranch, setLastBranch] = useState<string | null>(null);
   const [address, setAddress] = useState("");
@@ -366,7 +377,8 @@ export function OrderBuilder(props: Props) {
   const repName = (v: string) => (v === HOUSE ? "House Account" : staffName(staff.find((p) => p.id === v) ?? { full_name: null, email: "someone no longer on staff" }));
 
   const branch = branches.find((b) => b.id === branchId) ?? null;
-  const stockHere = (props.stock ?? {})[delivery === "dropship" ? "" : branchId];
+  // A drop ship order never touches a location's stock, so no stock numbers show on it.
+  const stockHere = dsMode ? undefined : (props.stock ?? {})[delivery === "dropship" ? "" : branchId];
   const branchLabel = (b: Branch | null | undefined) => (b ? `${b.name}, ${b.state}` : "");
   const pickLocation = (id: string) => {
     setBranchId(id);
@@ -492,11 +504,20 @@ export function OrderBuilder(props: Props) {
   // location is switched to one that carries them) but are left off this order.
   const listHere = branchId ? (props.stock ?? {})[branchId] : undefined;
   const limited = !!listHere && Object.keys(listHere).length > 0;
-  const carried = (id: string) => !limited || Object.prototype.hasOwnProperty.call(listHere, id);
+  // A drop ship order: only drop-shipped items (every location sells them).
+  const carried = (id: string) => (dsMode ? !!byId.get(id)?.ds : !limited || Object.prototype.hasOwnProperty.call(listHere, id));
   const offList = Object.entries(cart)
     .filter(([id, n]) => n > 0 && byId.has(id) && !carried(id))
     .map(([id]) => byId.get(id)!);
-  const offNote = offList.length && branch ? (
+  const offNote = offList.length && dsMode ? (
+    <div className="alert warn small" role="status">
+      <CircleAlert size={16} style={{ flex: "none", marginTop: 2 }} />
+      <span>
+        Only drop-ship items go on a drop ship order, so {offList.length === 1 ? "this item is" : `these ${offList.length} items are`} left off it and stay in your cart for a regular order:{" "}
+        <b>{offList.map((p) => p.name).join(" · ")}</b>.
+      </span>
+    </div>
+  ) : offList.length && branch ? (
     <div className="alert warn small" role="status">
       <CircleAlert size={16} style={{ flex: "none", marginTop: 2 }} />
       <span>
@@ -518,13 +539,13 @@ export function OrderBuilder(props: Props) {
   const canFilterAvail = isEmployee && !!stockHere && Object.keys(stockHere).length > 0;
   const isAvail = (id: string) => (stockHere?.[id]?.net ?? 0) > 0;
   const availFilter = canFilterAvail && onlyAvail;
-  const here = (limited ? products.filter((p) => carried(p.id)) : products).filter((p) => !p.custom);
+  const here = (dsMode ? products.filter((p) => p.ds) : limited ? products.filter((p) => carried(p.id)) : products).filter((p) => !p.custom);
   // Custom foam order: every ISO brand and resin this location stocks.
-  const foamHere = products.filter((p) => p.foam && carried(p.id));
+  const foamHere = dsMode ? [] : products.filter((p) => p.foam && carried(p.id));
   const isoHere = foamHere.filter((p) => p.foam === "iso").sort((a, b) => a.name.localeCompare(b.name));
   const resinHere = foamHere.filter((p) => p.foam === "resin").sort((a, b) => a.name.localeCompare(b.name));
   const drumsOf = (list: CatalogProduct[]) => list.reduce((s, p) => s + (cart[p.id] ?? 0) * (/^totes?$/i.test(p.unit) ? 5 : 1), 0);
-  const catsHere = limited ? categories.filter((c) => here.some((p) => p.category_id === c.id)) : categories;
+  const catsHere = limited || dsMode ? categories.filter((c) => here.some((p) => p.category_id === c.id)) : categories;
   const catNow = cat === "all" || catsHere.some((c) => c.id === cat) ? cat : "all";
   const shown = here.filter(
     (p) =>
@@ -559,6 +580,7 @@ export function OrderBuilder(props: Props) {
         draftId: draftId ?? undefined,
         salesRep: isEmployee ? salesRep : undefined,
         repToCustomer: isEmployee && Boolean(companyId) && salesRep !== fileRep && repToCustomer,
+        dropShip: dsMode || undefined,
         lots:
           isEmployee && delivery !== "dropship"
             ? Object.entries(picksHere)
@@ -567,7 +589,8 @@ export function OrderBuilder(props: Props) {
             : [],
       });
       if (res.ok) {
-        writeCart({});
+        // A drop ship order leaves anything else in the cart for a regular order.
+        writeCart(dsMode ? Object.fromEntries(Object.entries(cart).filter(([id]) => !carried(id))) : {});
         writeLots(NO_LOTS);
         router.push(`/orders/${res.id}?sent=${res.mode === "approval" ? "approval" : "1"}${res.warning ? "&warn=1" : ""}${res.repError ? `&err=${encodeURIComponent(res.repError)}` : ""}`);
       } else {
@@ -644,10 +667,20 @@ export function OrderBuilder(props: Props) {
     return (
       <main className="shell">
         <header className="topbar">
-          <h1 className="title" style={{ margin: 0 }}>Order for a customer</h1>
-          {isEmployee ? <HowToChip slug="enter-an-order" /> : null}
+          <h1 className="title" style={{ margin: 0 }}>{dsMode ? "Drop ship order" : "Order for a customer"}</h1>
+          {isEmployee && !dsMode ? <HowToChip slug="enter-an-order" /> : null}
         </header>
-        {isEmployee ? <Link href="/order/intake" className="home-alert">
+        {dsMode ? (
+          <div className="alert info small ds-intro" role="note">
+            <Truck size={18} style={{ flex: "none", marginTop: 1 }} />
+            <span>
+              For gun parts and anything else CFS ships for AMBIT. Order what the customer needs, <b>in stock or not</b>. It goes through the
+              order desk like any order (Invoice #, credit check) and goes to CFS automatically when credit is released.{" "}
+              <Link href="/order" className="linkbtn small">Regular order instead</Link>
+            </span>
+          </div>
+        ) : null}
+        {isEmployee && !dsMode ? <Link href="/order/intake" className="home-alert">
           <span className="ic"><ClipboardPaste size={19} /></span>
           <span className="grow col tight">
             <span className="t">Got the order in a text, email or note?</span>
@@ -655,9 +688,23 @@ export function OrderBuilder(props: Props) {
           </span>
           <ChevronRight size={18} />
         </Link> : null}
+        {isEmployee && !dsMode ? (
+          <Link href="/order?ds=1" className="home-alert ds-alert">
+            <span className="ic"><Truck size={19} /></span>
+            <span className="grow col tight">
+              <span className="t">Gun parts from CFS? Submit Drop Ship Order</span>
+              <span className="s">CFS ships them straight to the customer. Order them even if they aren&apos;t in stock.</span>
+            </span>
+            <ChevronRight size={18} />
+          </Link>
+        ) : null}
         <section className="section">
-          <div className="h2">Which location?</div>
-          <p className="muted small" style={{ margin: 0 }}>Pick the AMBIT location this order will be picked up from or shipped from.</p>
+          <div className="h2">{dsMode ? "Which location is selling it?" : "Which location?"}</div>
+          <p className="muted small" style={{ margin: 0 }}>
+            {dsMode
+              ? "Pick the AMBIT location this sale belongs to. It's invoiced from there; CFS ships it, so that location's stock isn't touched."
+              : "Pick the AMBIT location this order will be picked up from or shipped from."}
+          </p>
           {branches.length === 0 ? (
             <div className="card muted small">No locations are set up yet. An admin can add them in the database.</div>
           ) : (
@@ -671,9 +718,14 @@ export function OrderBuilder(props: Props) {
                     <div className="grow col tight" style={{ minWidth: 0 }}>
                       <span className="t">{b.name}, {b.state}</span>
                       {b.address ? <span className="s loc-addr">{b.address}</span> : null}
+                      {/* Under the address (not beside it), so a phone keeps the address readable. */}
+                      {(props.stock?.[b.id] && !dsMode) || current || last ? (
+                        <span className="row" style={{ gap: 6, marginTop: 4, flexWrap: "wrap" }}>
+                          {props.stock?.[b.id] && !dsMode ? <span className="pill grey">Live stock</span> : null}
+                          {current ? <span className="pill ok">Picked</span> : last ? <span className="pill grey">Last used</span> : null}
+                        </span>
+                      ) : null}
                     </div>
-                    {props.stock?.[b.id] ? <span className="pill grey">Live stock</span> : null}
-                    {current ? <span className="pill ok">Picked</span> : last ? <span className="pill grey">Last used</span> : null}
                     <ChevronRight size={18} className="chev" />
                   </button>
                 );
@@ -701,7 +753,7 @@ export function OrderBuilder(props: Props) {
         </header>
         <button type="button" className="loc-bar" onClick={() => { setStep("location"); window.scrollTo(0, 0); }} aria-label={`Location: ${branchLabel(branch)}. Change location`}>
           <MapPin size={15} />
-          <span className="grow">From <b>{branch ? branchLabel(branch) : "no location"}</b></span>
+          <span className="grow">{dsMode ? "Sold from" : "From"} <b>{branch ? branchLabel(branch) : "no location"}</b></span>
           <span className="linkbtn small">Change</span>
         </button>
         <section className="section">
@@ -734,8 +786,8 @@ export function OrderBuilder(props: Props) {
           <button type="button" className="iconbtn" aria-label="Back to catalog" onClick={() => setStep("catalog")}>
             <ChevronLeft size={22} />
           </button>
-          <h1 className="title" style={{ margin: 0 }}>Review order</h1>
-          {isEmployee ? <HowToChip slug="enter-an-order" /> : null}
+          <h1 className="title" style={{ margin: 0 }}>{dsMode ? "Review drop ship order" : "Review order"}</h1>
+          {isEmployee && !dsMode ? <HowToChip slug="enter-an-order" /> : null}
         </header>
 
         {isEmployee ? (
@@ -863,6 +915,52 @@ export function OrderBuilder(props: Props) {
           </p>
         </section>
 
+        {dsMode ? (
+        <section className="section">
+          <div className="eyebrow">CFS ships it to</div>
+          <div className="seg" role="radiogroup" aria-label="Where CFS ships it">
+            {([
+              ["dropship", "The customer"],
+              ["pickup", branch ? `AMBIT ${branch.name}` : "The AMBIT location"],
+            ] as const).map(([id, label]) => (
+              <button key={id} type="button" role="radio" aria-checked={delivery === id} className={delivery === id ? "on" : ""} onClick={() => setDelivery(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="tiny faint" style={{ margin: 0 }}>
+            {delivery === "pickup"
+              ? `CFS ships it to AMBIT ${branch?.name ?? "the location"} and the customer picks it up there.`
+              : "CFS ships it straight to the customer at the address below."}
+          </p>
+          <div className="loc-line">
+            <MapPin size={18} />
+            <div className="grow col tight" style={{ minWidth: 0 }}>
+              <span className="tiny faint">Sold from (invoiced from this location)</span>
+              <b>{branch ? branchLabel(branch) : "No location picked"}</b>
+            </div>
+            <button type="button" className="linkbtn small" onClick={() => { setStep("location"); window.scrollTo(0, 0); }}>Change</button>
+          </div>
+          {delivery === "pickup" ? null : (
+            <label className="field">
+              <span className="label">Ship-to address</span>
+              <textarea className="textarea" rows={3} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Street, city, state, ZIP. Add a contact name and phone for the delivery." />
+              {fileAddress ? (
+                <span className="addr-hint tiny faint">
+                  {address === fileAddress ? (
+                    <>Filled in from the shipping address on file. Change it if this order goes somewhere else.</>
+                  ) : (
+                    <>
+                      Different from the address on file.
+                      <button type="button" className="linkbtn tiny" onClick={() => setAddress(fileAddress)}>Use address on file</button>
+                    </>
+                  )}
+                </span>
+              ) : null}
+            </label>
+          )}
+        </section>
+        ) : (
         <section className="section">
           <div className="eyebrow">Delivery</div>
           <div className="seg" role="radiogroup" aria-label="Delivery method">
@@ -929,6 +1027,7 @@ export function OrderBuilder(props: Props) {
             </label>
           )}
         </section>
+        )}
 
         <section className="section">
           <div className="grid2">
@@ -998,7 +1097,7 @@ export function OrderBuilder(props: Props) {
 
         <div className="col" style={{ gap: 8 }}>
           <button type="button" className="btn block" disabled={pending || lineCount === 0} onClick={submit}>
-            {pending ? "Sending…" : !isEmployee ? "Approve order" : approvals && !skipApproval ? "Send to customer for approval" : "Send order to AMBIT"}
+            {pending ? "Sending…" : !isEmployee ? "Approve order" : approvals && !skipApproval ? "Send to customer for approval" : dsMode ? "Submit drop ship order" : "Send order to AMBIT"}
           </button>
           <p className="tiny faint center" style={{ margin: 0 }}>
             {!isEmployee
@@ -1006,6 +1105,7 @@ export function OrderBuilder(props: Props) {
               : approvals && !skipApproval
                 ? `${forName ? `${forName} gets` : "The customer gets"} an email to approve. You get a copy at ${me.email}.`
                 : `Goes to orders@ambitpu.com${forName ? ` for ${forName}` : ""}. A copy goes to ${me.email}.`}
+            {dsMode ? " After the Invoice # and the credit check, it goes to CFS to ship." : ""}
           </p>
         </div>
         {lightbox}
@@ -1018,7 +1118,7 @@ export function OrderBuilder(props: Props) {
     <>
       <button type="button" className="loc-bar" onClick={() => { setFoamMode(false); setStep("location"); window.scrollTo(0, 0); }} aria-label={`Location: ${branchLabel(branch)}. Change location`}>
         <MapPin size={15} />
-        <span className="grow">From <b>{branch ? branchLabel(branch) : "no location"}</b></span>
+        <span className="grow">{dsMode ? "Sold from" : "From"} <b>{branch ? branchLabel(branch) : "no location"}</b></span>
         <span className="linkbtn small">Change</span>
       </button>
       <button type="button" className="loc-bar" onClick={() => { setFoamMode(false); setStep("customer"); window.scrollTo(0, 0); }} aria-label={`Customer: ${customer?.name ?? "none"}. Change customer`}>
@@ -1195,6 +1295,7 @@ export function OrderBuilder(props: Props) {
           {why ? <div className="pop-why">{why}</div> : null}
           <PriceLine p={p} />
           <StockTag s={stockHere?.[p.id]} staff={isEmployee} />
+          {dsMode && p.ds ? <div className="stock-tag none">Ships from {partnerShort(p.ds)}</div> : null}
           {p.sqft ? <SqftBox p={p} qty={qty} onQty={(n) => setQty(p.id, n)} /> : null}
           {diagramFor(p.sku) ? (
             <button type="button" className="b2 quiet sm pd-open" onClick={() => setParts(diagramFor(p.sku))}>
@@ -1258,7 +1359,7 @@ export function OrderBuilder(props: Props) {
     <main className="shell" style={{ paddingBottom: "calc(var(--tabbar) + env(safe-area-inset-bottom) + 100px)" }}>
       <div className="sticky-top">
         <div className="topbar">
-          <h1 className="title" style={{ margin: 0 }}>{isEmployee ? "Order for a customer" : "Place an order"}</h1>
+          <h1 className="title" style={{ margin: 0 }}>{dsMode ? "Drop ship order" : isEmployee ? "Order for a customer" : "Place an order"}</h1>
         </div>
         {foamHere.length ? (
           <button type="button" className="btn dark block custom-foam" onClick={() => { setFoamMode(true); window.scrollTo(0, 0); }}>
@@ -1293,6 +1394,12 @@ export function OrderBuilder(props: Props) {
       </div>
 
       {notice ? <div className="alert info">{notice}</div> : null}
+      {dsMode ? (
+        <div className="alert info small" role="note">
+          <Truck size={16} style={{ flex: "none", marginTop: 2 }} />
+          <span>Only items CFS ships for AMBIT show here. Stock doesn&apos;t matter: add what the customer needs.</span>
+        </div>
+      ) : null}
       {offNote}
 
       {popBox}
@@ -1318,7 +1425,9 @@ export function OrderBuilder(props: Props) {
         </section>
       ) : shown.length === 0 ? (
         <div className="card muted small center">
-          {products.length === 0
+          {dsMode && here.length === 0
+            ? "No drop-ship items are set up yet. An admin can turn on \"Drop shipped by CFS\" on a product in Admin → Products."
+            : products.length === 0
             ? "The catalog is empty. An admin can import products in Admin → Products."
             : availFilter
               ? <>Nothing available at {branch?.name ?? "this location"} matches. <button type="button" className="linkbtn" onClick={() => setOnlyAvail(false)}>Show all products</button></>

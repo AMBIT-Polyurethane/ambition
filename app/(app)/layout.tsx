@@ -40,6 +40,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         { href: "/chat", label: "Chat", icon: "chat", badge: chatUnread || undefined },
         G("orders", "Orders", "orders", [
           can(profile, "ordering") && { href: "/order", label: "Place an order", icon: "cart", sub: "Order for a customer" },
+          can(profile, "ordering") && { href: "/order?ds=1", label: "Submit drop ship order", icon: "dropship", sub: "Gun parts CFS ships to the customer" },
           canEstimate(profile) && { href: "/estimates", label: "Estimates", icon: "quotes", sub: "Unofficial estimates for customers", badge: needFreight || undefined },
           !!deskAccess(profile) && { href: "/orders/desk", label: "Order desk", icon: "desk", sub: "Every open order, by stage" },
           !!deskAccess(profile) && { href: "/orders", label: "All orders", icon: "orders", exact: true },

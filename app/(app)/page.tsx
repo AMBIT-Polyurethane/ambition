@@ -5,7 +5,7 @@ import { addDaysIso, closureText, closuresAround, greetingOn, seasonOn } from "@
 import { Festive, HolidayCard } from "@/components/holiday";
 import { unreadTotal } from "@/lib/chat";
 import { unstable_cache } from "next/cache";
-import { Bell, CalendarClock, ChevronRight, Landmark, Plus, RefreshCw, Sparkles, UserCheck } from "lucide-react";
+import { Bell, CalendarClock, ChevronRight, Landmark, Plus, RefreshCw, Sparkles, Truck, UserCheck } from "lucide-react";
 import { redirect } from "next/navigation";
 import { requireActive, isEmployee } from "@/lib/session";
 import { opsMember } from "@/lib/ops/roles";
@@ -229,6 +229,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
             {lastOrder ? (
               <Link href={`/order?reorder=${lastOrder.id}`} className="b2"><RefreshCw size={17} strokeWidth={2.4} /> Reorder</Link>
             ) : null}
+            {emp ? <Link href="/order?ds=1" className="b2"><Truck size={17} strokeWidth={2.4} /> Drop ship order</Link> : null}
           </div>
           {lastOrder ? (
             <Link href={`/orders/${lastOrder.id}`} className="last">
