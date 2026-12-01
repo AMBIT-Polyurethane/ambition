@@ -14,15 +14,18 @@ const WORDS = {
   en: { quote: "Request a quote", confirm: "Price to confirm", ask: "Ask AMBIT", every: "Every part", hide: "Hide part colors", show: "Show all parts", part: "Part", added: "Added", add: "Add to cart",
     addedCart: "Added to your cart", click: "Click to add to cart", notYet: "Not in our catalog yet. Ask AMBIT.", find: "Part name, number or #", findLabel: "Find a part", none: "No part matches.",
     src: (s: string) => `Drawing: ${s}. Point at any part to see it light up; click to add it to your cart.`, area: "Show one area of the gun", zoom: "Zoom the drawing", zin: "Zoom in", zout: "Zoom out", full: "Full screen", close: "Close full screen", turn: "Tap a part to see it. Tap again or Add to put it in the cart.",
-    choices: (n: number) => `${n} choices`, pickIn: (n: number) => `Comes in ${n} choices. Pick one in the list.`, every2: "Show every part" },
+    choices: (n: number) => `${n} choices`, pickIn: (n: number) => `Comes in ${n} choices. Pick one in the list.`, every2: "Show every part",
+    big: "Tap to open the drawing big" },
   es: { quote: "Pida una cotización", confirm: "Precio por confirmar", ask: "Pregunte a AMBIT", every: "Todas las piezas", hide: "Ocultar colores", show: "Mostrar todas las piezas", part: "Parte", added: "Agregado", add: "Agregar al carrito",
     addedCart: "Agregado al carrito", click: "Haga clic para agregarlo al carrito", notYet: "Aún no está en el catálogo. Pregunte a AMBIT.", find: "Nombre, número o # de la pieza", findLabel: "Buscar una pieza", none: "Ninguna pieza coincide.",
     src: (s: string) => `Dibujo: ${s}. Señale cualquier pieza para resaltarla; haga clic para agregarla al carrito.`, area: "Mostrar un área de la pistola", zoom: "Acercar el dibujo", zin: "Acercar", zout: "Alejar", full: "Pantalla completa", close: "Cerrar pantalla completa", turn: "Toque una pieza para verla. Toque otra vez o Agregar para ponerla en el carrito.",
-    choices: (n: number) => `${n} opciones`, pickIn: (n: number) => `Viene en ${n} opciones. Elija una en la lista.`, every2: "Ver todas las piezas" },
+    choices: (n: number) => `${n} opciones`, pickIn: (n: number) => `Viene en ${n} opciones. Elija una en la lista.`, every2: "Ver todas las piezas",
+    big: "Toque para ver el dibujo en grande" },
   zh: { quote: "询价", confirm: "价格待确认", ask: "咨询 AMBIT", every: "所有零件", hide: "隐藏零件颜色", show: "显示所有零件", part: "零件", added: "已加入", add: "加入购物车",
     addedCart: "已加入购物车", click: "点击加入购物车", notYet: "尚未列入我们的目录。请咨询 AMBIT。", find: "零件名称、编号或序号", findLabel: "查找零件", none: "没有匹配的零件。",
     src: (s: string) => `图纸：${s}。指向任意零件即可高亮显示；点击即可加入购物车。`, area: "显示喷枪的某个区域", zoom: "缩放图纸", zin: "放大", zout: "缩小", full: "全屏", close: "退出全屏", turn: "点击零件查看。再点一次或点击加入即可放入购物车。",
-    choices: (n: number) => `${n} 种选择`, pickIn: (n: number) => `共有 ${n} 种选择，请在列表中选择一种。`, every2: "显示所有零件" },
+    choices: (n: number) => `${n} 种选择`, pickIn: (n: number) => `共有 ${n} 种选择，请在列表中选择一种。`, every2: "显示所有零件",
+    big: "点击放大查看图纸" },
 };
 /** The customer's gun parts link (0126): no prices, and parts go on their list (not a cart). */
 const PICK_WORDS = {
@@ -89,6 +92,15 @@ export function PartsDiagram({
   const realFs = useRef(false);
   const [fs, setFs] = useState(false);
   const [vp, setVp] = useState({ w: 0, h: 0 });
+  // Phones: tapping the drawing opens it full screen and sideways (landscape), where the parts are big enough to tap.
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(pointer: coarse) and (max-width: 820px)");
+    const on = () => setPhone(mq.matches);
+    on();
+    mq.addEventListener?.("change", on);
+    return () => mq.removeEventListener?.("change", on);
+  }, []);
   const focus = hot ?? pinned;
 
   // A part's popup goes away by itself after 5 seconds, or when you tap or click anywhere that isn't a part.
@@ -359,8 +371,13 @@ export function PartsDiagram({
       </div>
 
       <div className="pd-body">
-        <div className="pd-stage" onMouseLeave={() => setHot(null)}>
+        <div className={`pd-stage${phone && !fs ? " tap-big" : ""}`} onMouseLeave={() => setHot(null)}>
           {fs ? null : canvas({ width: `${zoom * 100}%` })}
+          {phone && !fs ? (
+            <button type="button" className="pd-open-big" onClick={() => setFs(true)} aria-label={w.big}>
+              <span><Maximize2 size={16} aria-hidden="true" /> {w.big}</span>
+            </button>
+          ) : null}
         </div>
 
         <div className="pd-side" ref={side}>

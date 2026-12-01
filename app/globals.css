@@ -6104,3 +6104,7 @@ body:has(.adc) { background: #f4f4f2; }
 .chat-arch-t { display: flex; align-items: center; gap: 6px; background: none; border: 0; padding: 4px 10px; color: var(--text2); cursor: pointer; }
 .chat-arch-t .eyebrow { margin: 0; }
 .chat-readall { display: inline-flex; align-items: center; gap: 6px; align-self: flex-end; margin: -2px 10px 2px; }
+/* Phones: the drawing opens big (full screen, sideways) on the first tap. */
+.pd-stage.tap-big { position: relative; overflow: hidden; }
+.pd-open-big { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 14px; background: transparent; border: 0; cursor: pointer; }
+.pd-open-big span { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 999px; background: rgba(10, 10, 11, .82); color: #fff; font-weight: 700; font-size: 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, .25); }
