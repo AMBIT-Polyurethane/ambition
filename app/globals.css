@@ -6095,3 +6095,12 @@ body:has(.adc) { background: #f4f4f2; }
 .parts-link-box { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px dashed var(--line2, var(--line)); border-radius: 14px; background: var(--s1); }
 .parts-link-box .b2 { flex: none; }
 @media (max-width: 520px) { .parts-link-box { flex-wrap: wrap; } .parts-link-box .b2 { width: 100%; justify-content: center; } }
+/* Chat board: Mark as read (0127) and the folded Archived list. */
+.chat-li-row { position: relative; display: flex; align-items: center; }
+.chat-li-row > .chat-li { flex: 1; min-width: 0; }
+.chat-li-read { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line); background: var(--s2, var(--s1)); color: var(--text2); cursor: pointer; opacity: 0; transition: opacity .12s; }
+.chat-li-row:hover .chat-li-read, .chat-li-read:focus-visible { opacity: 1; }
+@media (hover: none) { .chat-li-read { opacity: 1; position: static; transform: none; margin-left: 4px; flex: none; } }
+.chat-arch-t { display: flex; align-items: center; gap: 6px; background: none; border: 0; padding: 4px 10px; color: var(--text2); cursor: pointer; }
+.chat-arch-t .eyebrow { margin: 0; }
+.chat-readall { display: inline-flex; align-items: center; gap: 6px; align-self: flex-end; margin: -2px 10px 2px; }

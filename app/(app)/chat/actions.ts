@@ -36,6 +36,16 @@ export async function chatRead(channel: string, upto: number): Promise<void> {
   await supabase.rpc("chat_read", { p_channel: channel, p_upto: upto });
 }
 
+/** 0127: Mark as read (one conversation) or Mark all as read (no channel), from the chat board. */
+export async function chatMarkRead(channel: string | null): Promise<R<{ n: number }>> {
+  const { supabase } = await requireEmployee();
+  const { data, error } = await supabase.rpc("chat_mark_read", { p_channel: channel });
+  if (error) return fail(error, /chat_mark_read|schema cache/i.test(error.message) ? "Run database update 0127 in Supabase first." : undefined);
+  revalidatePath("/chat", "layout");
+  revalidatePath("/", "layout");
+  return { ok: true, n: Number(data ?? 0) };
+}
+
 // ------------------------------------------------------------------ posting
 
 export type PostInput = { channel: string; body: string; parent?: number | null; files?: { path: string; name: string; type: string; size: number }[]; mentions?: string[]; ai?: boolean };

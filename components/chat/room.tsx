@@ -236,7 +236,8 @@ export function ChatRoom({
   const pins = msgs.filter((m) => m.pinned_at && !m.deleted_at);
   const unreadFrom = lastRead > 0 ? msgs.find((m) => m.id > lastRead && m.user_id !== me.id && m.kind !== "system")?.id ?? null : null;
   const who = Object.keys(typing);
-  const canPost = !room.archived;
+  // A completed order's chat is archived (0127); posting in it brings it back.
+  const canPost = !room.archived || room.kind === "order";
 
   return (
     <section className={`chat-room${thread ? " with-thread" : ""}`}>
@@ -349,6 +350,9 @@ export function ChatRoom({
             <span className="small muted">You&apos;re looking at #{room.title}.</span>
             <button type="button" className="btn sm" onClick={async () => { const r = await chatJoin(room.id, true); if (r.ok) setMember(true); else setError(r.error); }}>Join channel</button>
           </div>
+        ) : null}
+        {room.archived && room.kind === "order" ? (
+          <div className="chat-joinbar"><span className="small muted">This order is complete, so its chat is archived and read for everyone. Posting here brings it back.</span></div>
         ) : null}
         {canPost ? (
           <Composer
