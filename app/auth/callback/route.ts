@@ -10,14 +10,21 @@ export async function GET(request: NextRequest) {
   const code = url.searchParams.get("code");
   const tokenHash = url.searchParams.get("token_hash");
   const type = url.searchParams.get("type") as EmailOtpType | null;
+  // Emailed links (reset password, confirm email): don't use the one-time link yet. Email security scanners
+  // (Microsoft Safe Links) open every link to check it, which used it up before the person tapped it. The confirm
+  // page uses it when the person taps its button.
+  if (!code && tokenHash && type) {
+    const to = new URL("/auth/confirm", request.url);
+    to.searchParams.set("token_hash", tokenHash);
+    to.searchParams.set("type", type);
+    to.searchParams.set("next", next);
+    return NextResponse.redirect(to);
+  }
   const supabase = await createClient();
 
   let ok = false;
   if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
-    ok = !error;
-  } else if (tokenHash && type) {
-    const { error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
     ok = !error;
   }
 
