@@ -455,13 +455,24 @@ export async function setOrderPo(form: FormData) {
   // 0068: the credit step can release itself (customer has a line of credit, nothing past due, the order fits the line).
   let auto: { released?: boolean; reason?: string } = {};
   if (!before?.credit_status) {
-    const { data: ar, error: arErr } = await s.supabase.rpc("credit_auto_release", { p_order: id });
-    if (!arErr) auto = (ar ?? {}) as { released?: boolean; reason?: string };
+    // 0124: an order the customer already paid releases itself as the Invoice # goes in.
+    const { data: cur } = await s.supabase.from("orders").select("credit_status, credit_by_name").eq("id", id).maybeSingle<{ credit_status: string | null; credit_by_name: string | null }>();
+    if (cur?.credit_status === "approved" && /already paid/i.test(cur.credit_by_name ?? "")) auto = { released: true, reason: "paid" };
+    else {
+      const { data: ar, error: arErr } = await s.supabase.rpc("credit_auto_release", { p_order: id });
+      if (!arErr) auto = (ar ?? {}) as { released?: boolean; reason?: string };
+    }
     await sendDeskNotice(s.supabase, id, auto.released ? "ready_to_schedule" : "credit_needed");
   }
   if (fileErr) back(id, "err", `Invoice # saved, but the invoice file wasn't added: ${fileErr}`);
   if (auto.released) {
-    back(id, "msg", `Invoice # ${invoice}${prices ? " and prices" : ""} saved. Credit released automatically (line of credit, nothing past due, fits the line). Schedule it now.`);
+    back(
+      id,
+      "msg",
+      auto.reason === "paid"
+        ? `Invoice # ${invoice}${prices ? " and prices" : ""} saved. The customer already paid, so credit was released automatically. Schedule it now.`
+        : `Invoice # ${invoice}${prices ? " and prices" : ""} saved. Credit released automatically (line of credit, nothing past due, fits the line). Schedule it now.`,
+    );
   }
   const added = files.length ? ` ${files.length === 1 ? "Invoice file" : `${files.length} invoice files`} added.` : "";
   back(
@@ -862,6 +873,7 @@ async function detailsCore(input: { id: string; set: Record<string, string | boo
   const id = String(input.id ?? "");
   const set = Object.fromEntries(Object.entries(input.set ?? {}).filter(([, v]) => v !== undefined));
   if (!Object.keys(set).length) return { ok: false, error: "Nothing changed." };
+  const { data: was } = await s.supabase.from("orders").select("credit_status").eq("id", id).maybeSingle<{ credit_status: string | null }>();
   const { data, error } = await s.supabase.rpc("order_edit_details", { p_order: id, p_set: set, p_note: String(input.note ?? "").slice(0, 500) || null });
   if (error) {
     if (/order_edit_details/.test(error.message)) return { ok: false, error: "Editing order details needs the 0076 database update first (Supabase > SQL Editor)." };
@@ -880,6 +892,10 @@ async function detailsCore(input: { id: string; set: Record<string, string | boo
   const by = s.profile.full_name ?? s.profile.email ?? "AMBIT staff";
   // The order desk hears about it once the order is in QuickBooks (before that, the new details are simply on the order).
   const desk = r.stage && r.stage !== "customer" && r.stage !== "needs_po" ? await sendDeskNotice(s.supabase, id, "details", changes, by) : null;
+  // 0124: marked as already paid while it waited on credit (or sat on hold): it released itself.
+  const { data: now_ } = await s.supabase.from("orders").select("credit_status, credit_by_name").eq("id", id).maybeSingle<{ credit_status: string | null; credit_by_name: string | null }>();
+  const paidRelease = was?.credit_status !== "approved" && now_?.credit_status === "approved" && /already paid/i.test(now_.credit_by_name ?? "");
+  if (paidRelease) await sendDeskNotice(s.supabase, id, "ready_to_schedule");
   const parts = [
     `Saved: ${changes.length === 1 ? changes[0] : `${changes.length} details changed`}.`,
     r.restocked ? "The stock it holds moved too." : "",
@@ -887,6 +903,7 @@ async function detailsCore(input: { id: string; set: Record<string, string | boo
     r.customer ? "Prices on the items didn't change: check them against the new customer's pricing." : "",
     r.customer && r.approval_pending ? "It's still waiting on the customer: resend the approval below so it goes to the new customer." : "",
     r.scheduled && !r.customer ? "It's already scheduled: if the customer needs the new details, resend the scheduled email." : "",
+    paidRelease ? "The customer already paid, so credit was released automatically. It's ready to schedule." : "",
   ];
   return { ok: true, kind: "msg", text: parts.filter(Boolean).join(" ") };
 }

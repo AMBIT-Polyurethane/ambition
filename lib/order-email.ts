@@ -301,7 +301,7 @@ export function buildDeskEmail(kind: DeskNotice, doc: OrderDoc, link: string, ch
         o.status === "completed" ? "" : ", and if a packing slip was already printed, print a new one: only the newest counts"
       }.`,
     },
-    ready_to_schedule: { eyebrow: "READY TO SCHEDULE", subject: `Ready to schedule · ${no} · ${o.company_name}`, line: `${o.credit_by_name ?? "Accounting"} released this order. Set the ${o.delivery_method === "pickup" ? "pickup" : "delivery"} date and the customer is emailed.` },
+    ready_to_schedule: { eyebrow: "READY TO SCHEDULE", subject: `Ready to schedule · ${no} · ${o.company_name}`, line: `${/already paid/i.test(o.credit_by_name ?? "") ? "The customer already paid, so credit was released automatically." : `${o.credit_by_name ?? "Accounting"} released this order.`} Set the ${o.delivery_method === "pickup" ? "pickup" : "delivery"} date and the customer is emailed.` },
   }[kind];
   const rows: [string, string][] = [
     ["Order", no],
