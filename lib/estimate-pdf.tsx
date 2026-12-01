@@ -66,7 +66,7 @@ function EstimatePdf({ est, items, branchName, rep }: { est: Estimate; items: Es
           {/* eslint-disable-next-line jsx-a11y/alt-text */}
           <Image src={LOGO_PNG} style={s.logo} />
           <View style={s.ident}>
-            <Text style={s.kicker}>UNOFFICIAL ESTIMATE</Text>
+            <Text style={s.kicker}>{est.prf_id ? "SAMPLE ESTIMATE" : "UNOFFICIAL ESTIMATE"}</Text>
             <Text style={s.h1}>{no}</Text>
             <Text style={s.meta}>Priced {dateShort(est.priced_on ?? est.updated_at)}{est.valid_until ? `  ·  Good until ${dateShort(est.valid_until)}` : ""}</Text>
           </View>
@@ -74,7 +74,9 @@ function EstimatePdf({ est, items, branchName, rep }: { est: Estimate; items: Es
         <View style={s.warn}>
           <Text style={s.warnT}>ESTIMATE ONLY. NOT AN ORDER OR AN INVOICE</Text>
           <Text style={s.warnS}>
-            Prices are from your AMBIT price list on the day shown and can change. Freight and sales tax are estimates. Nothing ships until you place an order.
+            {est.prf_id
+              ? "One of each item on your price request, at the prices proposed for you. They are pending approval and become your prices once your account is set up. Freight and sales tax are estimates."
+              : "Prices are from your AMBIT price list on the day shown and can change. Freight and sales tax are estimates. Nothing ships until you place an order."}
           </Text>
         </View>
         <View style={s.parties}>
@@ -111,6 +113,7 @@ function EstimatePdf({ est, items, branchName, rep }: { est: Estimate; items: Es
               <View style={[s.td, s.cDesc]}>
                 <Text>{it.name}</Text>
                 {it.basis === "lb" && it.per_price !== null && !parts ? <Text style={s.small}>{money(it.per_price)}/lb</Text> : null}
+                {it.basis === "sqft" && it.per_price !== null ? <Text style={s.small}>${Number(it.per_price).toFixed(4)}/sq ft</Text> : null}
                 {parts ? <Text style={s.small}>{parts}</Text> : null}
               </View>
               <Text style={[s.td, s.cQty]}>{it.qty} {plural(it.unit, it.qty)}</Text>

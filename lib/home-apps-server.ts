@@ -42,6 +42,9 @@ export async function homeApps(
         // Sales CRM (0109 / 0113): the rep's hub and their call lists, right on the phone's home screen.
         canSalesHub(profile) && { key: "sales", label: "Sales hub", href: "/sales", icon: "sales", color: APP_COLOR.amber },
         canSalesHub(profile) && { key: "calls", label: "My calls", href: "/sales/calls", icon: "phone", color: APP_COLOR.green, badge: badges.calls || undefined },
+        // Commissions (0128): a rep's own, live; admins get every rep and the month-end statements.
+        profile.job_role === "sales_rep" && !admin && { key: "commissions", label: "My commissions", href: "/commissions", icon: "credit", color: APP_COLOR.green },
+        admin && { key: "commissions", label: "Commissions", href: "/commissions/admin", icon: "credit", color: APP_COLOR.green, folder: "admin" },
         // Team Chat (0063), with unread direct messages and @mentions.
         { key: "chat", label: "Chat", href: "/chat", icon: "chat", color: APP_COLOR.blue, badge: badges.chat || undefined },
         // Walkthrough videos of the app: AMBIT employees only (contractors never get this app).

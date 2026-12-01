@@ -8,6 +8,13 @@ export function sqftFromName(name: string): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** Bags in one bundle / master pack, read from the name ("... 16 PC/BG- 5 BG/BDL"). */
+export function bagsPerBundle(name: string): number | null {
+  const m = name.match(/(\d+)\s*BG\s*\/\s*(?:BDL|MP)/i);
+  const n = m ? Number(m[1]) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 /** Whole bags needed to cover the square feet (never rounds down). */
 export function bagsFor(sqft: number, perBag: number): number {
   if (!(sqft > 0) || !(perBag > 0)) return 0;

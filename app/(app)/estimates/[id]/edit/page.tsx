@@ -33,7 +33,7 @@ export default async function EditEstimatePage({ params }: { params: Promise<{ i
         initial={{
           id: e.id,
           est_no: e.est_no,
-          company_id: e.company_id,
+          company_id: e.company_id ?? undefined,
           delivery_method: e.delivery_method,
           branch_id: e.branch_id ?? "",
           ship_address: e.ship_address ?? "",

@@ -97,7 +97,7 @@ export function FreightForm({
 }
 
 /** Rep or CRM: email it to the customer (priced again at today's prices first), with a PDF attached. */
-export function SendForm({ id, companyId, sentTo, canSend, why }: { id: string; companyId: string; sentTo: string | null; canSend: boolean; why: string | null }) {
+export function SendForm({ id, companyId, sentTo, canSend, why }: { id: string; companyId: string | null; sentTo: string | null; canSend: boolean; why: string | null }) {
   const router = useRouter();
   const [to, setTo] = useState(sentTo ?? "");
   const [message, setMessage] = useState("");
@@ -107,7 +107,7 @@ export function SendForm({ id, companyId, sentTo, canSend, why }: { id: string; 
   const fill = () => {
     if (looked) return;
     setLooked(true);
-    void customerEmails(companyId).then((list) => setTo((t) => t || list.slice(0, 2).join(", ")));
+    if (companyId) void customerEmails(companyId).then((list) => setTo((t) => t || list.slice(0, 2).join(", ")));
   };
   const send = () =>
     go(async () => {

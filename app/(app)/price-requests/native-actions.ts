@@ -10,6 +10,7 @@ import { priceRules, prRef, tellApprovers, tellRep, type PrLine, type PrRow } fr
 import { scorePriceRequest, type Line, type PrScore, type Req } from "@/lib/prf-score";
 import { DETAIL_KEYS, type PrDetails } from "@/lib/pr-details";
 import { scoreAndDecide, scoreRuleOn } from "@/lib/prf-auto";
+import { sampleEstimateForPrf, type SampleResult } from "@/lib/prf-sample";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NEEDS = "Price requests in the app need the 0066 database update first. Ask Jeremiah to run it.";
@@ -45,7 +46,7 @@ export type SmartPrfInput = {
 };
 
 /** The smart price request (existing or new customer, every customer field, product lines, per-lb / per-sq-ft prices). */
-export async function submitSmartPrf(input: SmartPrfInput): Promise<{ ok: false; error: string } | { ok: true; id: number; auto: number; lines: number }> {
+export async function submitSmartPrf(input: SmartPrfInput): Promise<{ ok: false; error: string } | { ok: true; id: number; auto: number; lines: number; sample: SampleResult | null }> {
   const s = await getSession();
   if (!s?.profile || !(can(s.profile, "price_requests") || s.profile.role === "admin")) return { ok: false, error: "You don't have access to price requests." };
   const price = (v: string) => Math.round(Number(v) * 10000) / 10000;
@@ -64,8 +65,15 @@ export async function submitSmartPrf(input: SmartPrfInput): Promise<{ ok: false;
   }
   const res = data as { id: number; lines: number; auto: number };
   await notifyNew(s.supabase, res);
+  // A new customer gets a sample estimate right away (0128): one of each item at these prices, emailed to them.
+  let sample: SampleResult | null = null;
+  if (input.customer_kind !== "existing") {
+    sample = await sampleEstimateForPrf(s.supabase, s.profile, res.id, { email: String(input.customer.email ?? ""), name: String(input.customer.contact_first ?? "") })
+      .catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : "The sample estimate didn't work." }));
+    revalidatePath("/estimates");
+  }
   revalidatePath("/price-requests", "layout");
-  return { ok: true, id: res.id, auto: res.auto, lines: res.lines };
+  return { ok: true, id: res.id, auto: res.auto, lines: res.lines, sample };
 }
 
 /** What an existing customer pays now (shown beside each item while quoting). */

@@ -18,7 +18,7 @@ import { saveOrderForLink } from "@/app/(app)/order/parts-link-actions";
 import { HOUSE, RepOptions, staffName, type Staff } from "@/components/rep-options";
 import { CustomerPicker } from "@/components/customer-picker";
 import { addressOnFile, unpackCustomer, type OrderCustomer, type PackedCustomer } from "@/lib/customers";
-import { bagsFor, parseSqft, sqftText } from "@/lib/sqft";
+import { bagsFor, bagsPerBundle, parseSqft, sqftText } from "@/lib/sqft";
 import type { Branch, Category } from "@/lib/types";
 
 export type CatalogProduct = {
@@ -156,41 +156,67 @@ function Stepper({ qty, onChange, label, max }: { qty: number; onChange: (n: num
 }
 
 /**
- * Batts: type the square feet the job needs and the bag count fills in (always rounded up to whole bags).
- * Changing the bags with the + / - buttons clears the square feet so the two never disagree.
+ * Batts: type how much the job needs in square feet, bags or bundles (master packs), and the bag count fills in
+ * (square feet always round up to whole bags). Changing the bags with the + / - buttons clears the box so the two
+ * never disagree.
  */
 function SqftBox({ p, qty, onQty }: { p: CatalogProduct; qty: number; onQty: (n: number) => void }) {
   const per = p.sqft ?? 0;
+  const perBundle = bagsPerBundle(p.name);
   const [val, setVal] = useState("");
+  const [unit, setUnit] = useState<"sqft" | "bag" | "bundle">("sqft");
   const entered = parseSqft(val);
-  const bags = bagsFor(entered, per);
+  const toBags = (n: number, u: typeof unit) => (u === "sqft" ? bagsFor(n, per) : u === "bag" ? Math.ceil(n - 1e-9) : Math.ceil(n - 1e-9) * (perBundle ?? 1));
+  const bags = entered > 0 ? toBags(entered, unit) : 0;
   useEffect(() => {
     if (val && bags !== qty) setVal("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [qty]);
+  const apply = (v: string, u: typeof unit) => {
+    const n = parseSqft(v);
+    if (n > 0) onQty(toBags(n, u));
+  };
+  const bundles = perBundle && bags ? bags / perBundle : 0;
   return (
     <div className="sqft">
       <label className="sqft-in">
         <input
           inputMode="decimal"
-          placeholder="Sq ft"
+          placeholder={unit === "sqft" ? "Sq ft" : unit === "bag" ? "Bags" : "Bundles"}
           value={val}
-          aria-label={`Square feet of ${p.name}`}
+          aria-label={`How much ${p.name}`}
           onChange={(e) => {
             setVal(e.target.value);
-            const n = parseSqft(e.target.value);
-            if (n > 0) onQty(bagsFor(n, per));
+            apply(e.target.value, unit);
           }}
         />
-        <span>sq ft</span>
+        <select
+          className="sqft-unit"
+          value={unit}
+          aria-label="Order by"
+          onChange={(e) => {
+            const u = e.target.value as typeof unit;
+            setUnit(u);
+            apply(val, u);
+          }}
+        >
+          <option value="sqft">sq ft</option>
+          <option value="bag">bags</option>
+          {perBundle ? <option value="bundle">bundles</option> : null}
+        </select>
       </label>
       <span className="sqft-out">
         {entered > 0 ? (
           <>
-            = <b>{bags} {bags === 1 ? "bag" : "bags"}</b> <span className="faint">({sqftText(bags * per)} sq ft)</span>
+            = <b>{bags} {bags === 1 ? "bag" : "bags"}</b>{" "}
+            <span className="faint">
+              ({sqftText(bags * per)} sq ft{bundles ? ` · ${Number.isInteger(bundles) ? bundles : bundles.toFixed(1)} ${bundles === 1 ? "bundle" : "bundles"}` : ""})
+            </span>
           </>
         ) : (
-          <span className="faint">or order by square feet · {sqftText(per)} per bag</span>
+          <span className="faint">
+            {sqftText(per)} sq ft per bag{perBundle ? ` · ${perBundle} bags per bundle` : ""}
+          </span>
         )}
       </span>
     </div>

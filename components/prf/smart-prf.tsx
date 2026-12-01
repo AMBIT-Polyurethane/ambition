@@ -8,6 +8,8 @@ import { BASIS_LABEL, basisFor, type Basis } from "@/lib/prices";
 import { CUSTOMER_TYPES, EMPTY_CUSTOMER, linesOf, PRODUCT_LINES, QUOTE_TYPES, type LineKey, type PrfCustomer, type QuoteType } from "@/lib/prf";
 import { customerPricesFor, submitSmartPrf } from "@/app/(app)/price-requests/native-actions";
 import { SendLink } from "@/components/forms/send-link";
+import { FG_MARGINS, mid, type PriceHint, type Truck } from "@/lib/prf-suggest";
+import type { SampleResult } from "@/lib/prf-sample";
 
 export type PrfCo = { id: string; name: string; contact_name: string | null; phone: string | null; email: string | null; bill_address: string | null; city: string | null; state: string | null;
   terms: string | null; credit_limit: number | null; credit_status: string | null; sales_rep_id: string | null };
@@ -38,8 +40,10 @@ const money2 = (v: string) => v.replace(/[^\d.]/g, "");
  * pre-filled); pick the product lines and only those items show; foam is per lb and fiberglass per sq ft. A new
  * customer goes straight on to the Credit Application and Account Setup.
  */
-export function SmartPrf({ companies, items, rules, branch, startCompany }: {
+export function SmartPrf({ companies, items, rules, branch, startCompany, hints = {} }: {
   companies: PrfCo[]; items: PrfItem[]; branch: string; startCompany?: string;
+  /** Suggested prices (0128), keyed like the price boxes: "type:<key>" or the product id. */
+  hints?: Record<string, PriceHint>;
   rules: { max_pct: number; cat_pct: Record<string, number>; never: string[]; max_lines: number } | null;
 }) {
   const start = companies.find((c) => c.id === startCompany);
@@ -56,7 +60,8 @@ export function SmartPrf({ companies, items, rules, branch, startCompany }: {
   const [days, setDays] = useState(90);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState("");
-  const [done, setDone] = useState<{ id: number; auto: number; lines: number } | null>(null);
+  const [done, setDone] = useState<{ id: number; auto: number; lines: number; sample?: SampleResult | null } | null>(null);
+  const [truck, setTruck] = useState<Truck | null>(null);
   const [pending, go] = useTransition();
   const top = useRef<HTMLDivElement>(null);
   const scrollTop = () => setTimeout(() => top.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 30);
@@ -79,6 +84,61 @@ export function SmartPrf({ companies, items, rules, branch, startCompany }: {
   const theirsFor = (t: QuoteType) => {
     const got = (typeProducts.get(t.key) ?? []).map((p) => theirs[p.id]).filter(Boolean);
     return got.length && got.every((x) => x.price === got[0].price && x.basis === got[0].basis) ? got[0] : null;
+  };
+
+  /** A price the way its box shows it: per sq ft to 4 decimals, per lb up to 4, everything else in dollars and cents. */
+  const fmtP = (n: number, basis: Basis | "sqft" | "lb" | "unit") => (basis === "sqft" ? `$${n.toFixed(4)}` : basis === "lb" ? rate(n) : money(n));
+  /**
+   * The suggested price for a box (0128). Fiberglass: the middle of the margin range for Full truck or Partial.
+   * Foam, intumescents, coatings: what an existing customer pays now, else the base price.
+   */
+  const suggestion = (k: string, basis: "sqft" | "lb" | "unit", now?: number | null): { v: number; text: string } | null => {
+    const h = hints[k];
+    if (h?.fg) {
+      if (!truck) return null;
+      const r = h.fg[truck];
+      const m = FG_MARGINS[truck][k === "type:fg:BLOWIN" ? "blowin" : "batt"];
+      return { v: mid(r, basis === "sqft"), text: `${fmtP(r[0], basis)} to ${fmtP(r[1], basis)} (${m[0]}-${m[1]}% margin)` };
+    }
+    if (now && now > 0) return { v: now, text: `${fmtP(now, basis)} (what they pay now)` };
+    if (h?.base) return { v: h.base, text: `${fmtP(h.base, basis)} (base price)` };
+    return null;
+  };
+  /** Under the box: the suggestion (tap to use it) and a flag when the typed price is under AMBIT's cost. */
+  const hint = (k: string, basis: "sqft" | "lb" | "unit", now?: number | null, compact = false) => {
+    const sg = suggestion(k, basis, now);
+    const n = Number(prices[k]?.price);
+    const floor = hints[k]?.floor;
+    const under = n > 0 && floor !== undefined && n < floor;
+    const needTruck = Boolean(hints[k]?.fg) && !truck;
+    if (!sg && !under && !needTruck) return null;
+    return (
+      <span className="prf-hint">
+        {sg ? (
+          <button type="button" className="prf-sug" title={`Suggested ${sg.text}. Tap to use ${fmtP(sg.v, basis)}.`} onClick={() => setPrice(k, { price: String(sg.v) })}>
+            <Sparkles size={11} aria-hidden="true" /> {compact ? `Use ${fmtP(sg.v, basis)}` : `Suggested ${sg.text}`}
+          </button>
+        ) : null}
+        {needTruck && !compact ? <span className="faint">Pick Full truck or Partial above for a suggestion</span> : null}
+        {under ? <span className="prf-under"><CircleAlert size={11} aria-hidden="true" /> Under AMBIT&apos;s cost</span> : null}
+      </span>
+    );
+  };
+  /** Every empty foam and fiberglass box gets its suggestion (items stay one tap each, so only the ones quoted get a price). */
+  const fillSuggested = () => {
+    const next = { ...prices };
+    let n = 0;
+    const put = (k: string, basis: "sqft" | "lb" | "unit", now?: number | null) => {
+      if (Number(next[k]?.price) > 0) return;
+      const sg = suggestion(k, basis, now);
+      if (!sg) return;
+      next[k] = { ...(next[k] ?? { price: "", volume: "" }), price: String(sg.v) };
+      n += 1;
+    };
+    for (const t of QUOTE_TYPES.filter((x) => lines.includes(x.line))) put(`type:${t.key}`, t.basis, co ? theirsFor(t)?.price : null);
+    setPrices(next);
+    setErrs({});
+    setMsg(n ? "" : lines.includes("fiberglass") && !truck ? "Pick Full truck or Partial first." : "No suggestions to fill in.");
   };
 
   function rule(p: PrfItem, price: number): string | null {
@@ -108,9 +168,10 @@ export function SmartPrf({ companies, items, rules, branch, startCompany }: {
     }
     if (step === 2 && !lines.length) e.lines = "Pick at least one product line.";
     if (step === 3 && !anyPriced) e.prices = "Type a price for at least one item.";
+    if (step === 3 && lines.includes("fiberglass") && !truck) e.truck = "Pick how they buy fiberglass: Full truck or Partial.";
     if (step === 4 && !note.trim()) e.note = "Add a note.";
     setErrs(e);
-    setMsg(Object.keys(e).length ? (e.legal_name && Object.keys(e).length === 1 ? e.legal_name : "Fill in the boxes marked in red.") : "");
+    setMsg(Object.keys(e).length ? (e.legal_name && Object.keys(e).length === 1 ? e.legal_name : e.truck && Object.keys(e).length === 1 ? e.truck : "Fill in the boxes marked in red.") : "");
     return !Object.keys(e).length;
   }
   const next = () => { if (validate(at)) { setAt(at + 1); scrollTop(); } };
@@ -120,7 +181,7 @@ export function SmartPrf({ companies, items, rules, branch, startCompany }: {
     go(async () => {
       const r = await submitSmartPrf({
         customer_kind: kind!, company_id: kind === "existing" ? co?.id ?? null : null, product_lines: lines, branch, note, valid_days: days,
-        customer: { ...cu, wants_credit: kind === "new" ? (cu.wants_credit.startsWith("Yes") ? "Yes, they want terms" : "No, COD / prepay") : "", credit_requested: kind === "new" && cu.wants_credit.startsWith("Yes") ? money2(cu.credit_requested) : "" },
+        customer: { ...cu, fg_truck: lines.includes("fiberglass") && truck ? FG_MARGINS[truck].label : "", wants_credit: kind === "new" ? (cu.wants_credit.startsWith("Yes") ? "Yes, they want terms" : "No, COD / prepay") : "", credit_requested: kind === "new" && cu.wants_credit.startsWith("Yes") ? money2(cu.credit_requested) : "" },
         lines: [
           ...typesPriced.map((t) => ({ type: t.key, label: t.label, unit: t.unit, products: (typeProducts.get(t.key) ?? []).map((p) => p.id), price: prices[`type:${t.key}`].price, basis: t.basis, volume: prices[`type:${t.key}`].volume ?? "" })),
           ...priced.map((p) => ({ product_id: p.id, price: prices[p.id].price, basis: basisFor(p), volume: prices[p.id].volume })),
@@ -160,6 +221,20 @@ export function SmartPrf({ companies, items, rules, branch, startCompany }: {
           <span className="fx-done-icon"><CircleCheck size={34} /></span>
           <h2 className="h2" style={{ margin: 0 }}>Price request PR-{1000 + done.id} sent</h2>
           <span className="small muted center">{done.auto === done.lines ? "Every price met the rules and is approved." : done.auto ? `${done.auto} of ${done.lines} prices approved by the rules; the rest went to a manager.` : "It went to a manager for approval. You'll get a notification."}</span>
+          {done.sample ? (
+            done.sample.ok ? (
+              <div className={`alert ${done.sample.problem ? "warn" : "ok"} small`} role="status">
+                <CircleCheck size={16} style={{ flex: "none", marginTop: 2 }} />
+                <span>
+                  Sample estimate <Link href={`/estimates/${done.sample.id}`}>{done.sample.estNo}</Link>{" "}
+                  {done.sample.sentTo ? `(one of each item at these prices) was emailed to ${done.sample.sentTo}.` : "was made."}
+                  {done.sample.problem ? ` ${done.sample.problem} Open it to download the PDF or send it.` : ""}
+                </span>
+              </div>
+            ) : (
+              <div className="alert err small" role="alert"><CircleAlert size={16} style={{ flex: "none", marginTop: 2 }} /><span>The sample estimate didn&apos;t go out: {done.sample.error}</span></div>
+            )
+          ) : null}
           <div className="row wrap center" style={{ gap: 8 }}><Link href={`/price-requests/n/${done.id}`} className="btn dark">Open it</Link><Link href="/price-requests/new" className="btn dark">New request</Link></div>
         </div>
         {isNew ? (
@@ -273,6 +348,31 @@ export function SmartPrf({ companies, items, rules, branch, startCompany }: {
         ) : at === 3 ? (
           <>
             <header className="fx-card-head"><h2 className="h2">Prices</h2><span className="small muted">Type the price you need on each one you&apos;re quoting and leave the rest blank. Foam is <b>per lb</b>, fiberglass <b>per sq ft</b>, Blow In <b>per bag</b>.</span></header>
+            <div className="prf-suggest">
+              {lines.includes("fiberglass") ? (
+                <div className="row wrap" style={{ gap: 10, alignItems: "center" }}>
+                  <b className="small">How do they buy fiberglass?<i className="fx-req" aria-hidden="true">*</i></b>
+                  <div className={`seg sm${errs.truck ? " bad" : ""}`} role="radiogroup" aria-label="How they buy fiberglass">
+                    {(["full", "partial"] as const).map((k) => (
+                      <button key={k} type="button" role="radio" aria-checked={truck === k} className={truck === k ? "on" : ""} onClick={() => { setTruck(k); setErrs({}); setMsg(""); }}>{FG_MARGINS[k].label}</button>
+                    ))}
+                  </div>
+                  <span className="tiny faint">
+                    {truck ? `Suggested margins: Blow In ${FG_MARGINS[truck].blowin.join("-")}%, batts ${FG_MARGINS[truck].batt.join("-")}%` : "Full truck: Blow In 3-5%, batts 12-14% · Partial: Blow In 6-9%, batts 15-20%"}
+                  </span>
+                </div>
+              ) : null}
+              {errs.truck ? <span className="fx-err">{errs.truck}</span> : null}
+              <div className="row wrap" style={{ gap: 10, alignItems: "center" }}>
+                {lines.includes("foam") || lines.includes("fiberglass") ? (
+                  <button type="button" className="b2 quiet sm" onClick={fillSuggested}><Sparkles size={15} /> Fill foam &amp; fiberglass with the suggestions</button>
+                ) : null}
+                <span className="tiny faint">
+                  {lines.includes("foam") || lines.includes("fiberglass") ? "Fills the empty boxes; clear any type they don't need. " : ""}
+                  Tap a green suggestion to use it. {kind === "existing" ? "Foam and items suggest what they pay now (or the base price)." : "Foam and items suggest the base price."} A red flag means the price is under AMBIT&apos;s cost.
+                </span>
+              </div>
+            </div>
             {lines.includes("foam") ? (
               <div className="col" style={{ gap: 6 }}>
                 <b className="small">AMBIT Foam Products</b>
@@ -287,6 +387,7 @@ export function SmartPrf({ companies, items, rules, branch, startCompany }: {
                         <span className="col tight grow" style={{ minWidth: 0 }}>
                           <b className="small">{t.label}</b>
                           <span className="tiny faint">Price per lb{now ? ` · they pay ${rate(now.price)} ${BASIS_LABEL[now.basis]}` : ""}</span>
+                          {hint(k, "lb", now?.basis === "lb" ? now.price : null)}
                         </span>
                         <span className="cp-money"><span>$</span><input className="input sm" inputMode="decimal" placeholder="0.00/lb" value={v.price} aria-label={`${t.label} price per lb`}
                           onChange={(e) => setPrice(k, { price: money2(e.target.value) })} /></span>
@@ -315,6 +416,7 @@ export function SmartPrf({ companies, items, rules, branch, startCompany }: {
                             <span className={`cp-money${Number(v.price) > 0 ? " on" : ""}`}><span>$</span><input className="input sm" inputMode="decimal" placeholder="0.000/sq ft" value={v.price}
                               aria-label={`${t.label} price per sq ft`} onChange={(e) => setPrice(k, { price: money2(e.target.value) })} /></span>
                             {now ? <span className="tiny faint">they pay {rate(now.price)}</span> : null}
+                            {hint(k, "sqft", null, true)}
                           </span>
                         );
                       })}
@@ -331,6 +433,7 @@ export function SmartPrf({ companies, items, rules, branch, startCompany }: {
                       <span className="col tight grow" style={{ minWidth: 0 }}>
                         <b className="small">Blow In</b>
                         <span className="tiny faint">Price per bag{now ? ` · they pay ${rate(now.price)}` : ""}</span>
+                        {hint(k, "unit")}
                       </span>
                       <span className="cp-money"><span>$</span><input className="input sm" inputMode="decimal" placeholder="0.00/bag" value={v.price} aria-label="Blow In price per bag" onChange={(e) => setPrice(k, { price: money2(e.target.value) })} /></span>
                       <input className="input sm prf-vol" placeholder="Volume" value={v.volume} aria-label="Blow In volume" onChange={(e) => setPrice(k, { volume: e.target.value })} />
@@ -355,6 +458,7 @@ export function SmartPrf({ companies, items, rules, branch, startCompany }: {
                         <span className="col tight grow" style={{ minWidth: 0 }}>
                           <b className="small">{p.name}</b>
                           <span className="tiny faint">{p.sku}{p.list ? ` · list ${money(p.list)}` : ""}{now ? ` · they pay ${money(now.price)} ${BASIS_LABEL[now.basis]}` : ""}</span>
+                          {hint(p.id, "unit", now?.basis === "unit" ? now.price : null)}
                           {n > 0 && p.list ? <span className="tiny"><span className={n < p.list ? "warn-text" : "ok-text"}>{n < p.list ? `${(((p.list - n) / p.list) * 100).toFixed(1)}% under list` : "at or over list"}</span>{r ? <span className="ok-text"> · <Sparkles size={11} /> {r}</span> : null}</span> : null}
                         </span>
                         <span className="cp-money"><span>$</span><input className="input sm" inputMode="decimal" placeholder="0.00" value={v.price} aria-label={`${p.name} price per ${p.unit}`}
@@ -376,6 +480,7 @@ export function SmartPrf({ companies, items, rules, branch, startCompany }: {
               <div><dt>Customer</dt><dd><b>{cu.legal_name}</b> ({kind === "existing" ? "existing" : "new"}) · {cu.contact_first} {cu.contact_last} · {cu.phone} · {cu.email}</dd></div>
               <div><dt>Address</dt><dd>{cu.street}, {cu.city}, {cu.state} {cu.zip}</dd></div>
               <div><dt>Business</dt><dd>{cu.customer_type} · {cu.rigs} rigs · {cu.monthly_sets} sets a month · buying from {cu.current_mfr}</dd></div>
+              {lines.includes("fiberglass") && truck ? <div><dt>Fiberglass</dt><dd>{FG_MARGINS[truck].label}</dd></div> : null}
               {kind === "new" ? <div><dt>Credit</dt><dd>{cu.wants_credit.startsWith("Yes") ? `Will need a credit line: ${money(Number(money2(cu.credit_requested)))} requested` : "No credit line (COD / prepay)"}</dd></div> : null}
               <div><dt>Prices</dt><dd>{[
                 ...typesPriced.map((t) => `${t.label}: ${rate(Number(prices[`type:${t.key}`].price))} per ${t.unit}${prices[`type:${t.key}`].volume ? ` (${prices[`type:${t.key}`].volume})` : ""}`),

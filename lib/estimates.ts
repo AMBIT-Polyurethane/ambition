@@ -17,9 +17,12 @@ export const ESTIMATE_STATUS: Record<EstimateStatus, { label: string; pill: stri
 export type Estimate = {
   id: string;
   est_no: number;
-  company_id: string;
+  /** Empty on a new customer's sample estimate (0128): they aren't in the app yet. */
+  company_id: string | null;
   company_name: string;
   status: EstimateStatus;
+  /** The price request a sample estimate was made from (0128). */
+  prf_id?: number | null;
   created_by: string | null;
   created_by_name: string | null;
   created_by_email: string | null;

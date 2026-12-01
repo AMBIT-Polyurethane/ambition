@@ -4,6 +4,8 @@ import { can } from "@/lib/access";
 import { saleOn } from "@/lib/sale";
 import { priceRules } from "@/lib/price-requests";
 import { PRF_CATEGORIES } from "@/lib/prf";
+import { priceHints } from "@/lib/prf-suggest";
+import { serviceClient, serviceReady } from "@/lib/supabase/service";
 import { TopBar } from "@/components/ui";
 import { SmartPrf, type PrfCo, type PrfItem } from "@/components/prf/smart-prf";
 
@@ -25,10 +27,25 @@ export default async function NewPriceRequestPage({ searchParams }: { searchPara
   type P = { id: string; sku: string; name: string; unit: string; list_price: number | null; sale_price: number | null; sale_ends: string | null; category_id: string | null; admin_only?: boolean | null; sqft_per_unit: number | null };
   const items: PrfItem[] = ((prods ?? []) as P[]).filter((p) => !p.admin_only).map((p) => ({ id: p.id, sku: p.sku, name: p.name, unit: p.unit, category_id: p.category_id,
     list: saleOn(p.sale_price, p.sale_ends) ? Number(p.sale_price) : p.list_price === null ? null : Number(p.list_price), sqft_per_unit: p.sqft_per_unit === null ? null : Number(p.sqft_per_unit) }));
+  // Suggested prices (0128): fiberglass from AMBIT's cost, the rest from the base price; flagged when under cost.
+  // Costs are admin-only, so the server reads them and sends the page only the suggestions.
+  const ids = items.map((p) => p.id);
+  const db = serviceReady() ? serviceClient() : supabase;
+  const [{ data: costs }, { data: bases }] = ids.length
+    ? await Promise.all([
+        db.from("product_costs").select("product_id, cost").in("product_id", ids),
+        supabase.from("base_prices").select("product_id, price, basis").in("product_id", ids),
+      ])
+    : [{ data: [] }, { data: [] }];
+  const hints = priceHints(
+    items,
+    new Map(((costs ?? []) as { product_id: string; cost: number }[]).map((c) => [c.product_id, Number(c.cost)])),
+    new Map(((bases ?? []) as { product_id: string; price: number; basis: string }[]).map((b) => [b.product_id, { price: Number(b.price), basis: b.basis }])),
+  );
   return (
     <main className="shell fx-shell">
       <TopBar title="New price request" back="/price-requests" />
-      <SmartPrf companies={(companies ?? []) as PrfCo[]} items={items} branch={profile.branch_id ?? ""} startCompany={sp.c ?? sp.company}
+      <SmartPrf companies={(companies ?? []) as PrfCo[]} items={items} hints={hints} branch={profile.branch_id ?? ""} startCompany={sp.c ?? sp.company}
         rules={rules.enabled ? { max_pct: rules.max_pct, cat_pct: rules.cat_pct, never: rules.never, max_lines: rules.max_lines } : null} />
     </main>
   );

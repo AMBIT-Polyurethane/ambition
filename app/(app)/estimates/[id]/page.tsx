@@ -69,7 +69,9 @@ export default async function EstimatePage({ params }: { params: Promise<{ id: s
               <span className={`pill ${st.pill}`} title={st.hint}>{st.label}</span>
             </div>
             <div className="tiny faint">
-              Built by {e.created_by_name ?? "?"} on {dateShort(e.created_at)} · priced {dateShort(e.priced_on)} from {e.company_name}&apos;s price list
+              Built by {e.created_by_name ?? "?"} on {dateShort(e.created_at)} · {e.prf_id && !e.company_id
+                ? <>sample estimate at the prices on <Link href={`/price-requests/n/${e.prf_id}`}>PR-{1000 + e.prf_id}</Link> (new customer, pending approval)</>
+                : <>priced {dateShort(e.priced_on)} from {e.company_name}&apos;s price list</>}
               {e.valid_until ? ` · good until ${dateShort(e.valid_until)}` : ""}
             </div>
             <div className="cr-wrap">

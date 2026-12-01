@@ -3900,6 +3900,15 @@ label.inv-plain.on { background: color-mix(in srgb, var(--red) 9%, transparent);
 .prf-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .prf-item:last-child { border-bottom: 0; }
 .prf-item.on { background: var(--ok-soft); }
+/* Suggested prices on the price request (0128) */
+.prf-suggest { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 12px; background: var(--s1); }
+.prf-suggest .seg { min-width: 220px; }
+.prf-suggest .seg.bad { border-color: var(--red); }
+.prf-suggest .fx-req { color: var(--red); font-style: normal; margin-left: 2px; }
+.prf-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; line-height: 1.3; margin-top: 2px; }
+.prf-sug { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--ok-text); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.prf-sug:hover { text-decoration: underline; }
+.prf-under { display: inline-flex; align-items: center; gap: 3px; color: var(--err-text); font-weight: 700; }
 .prf-item .cp-money .input { width: 110px; }
 .prf-vol { width: 120px; }
 @media (max-width: 640px) { .prf-item { flex-wrap: wrap; } .prf-item > .col { flex-basis: 100%; } .prf-vol { flex: 1; } }
@@ -6108,3 +6117,34 @@ body:has(.adc) { background: #f4f4f2; }
 .pd-stage.tap-big { position: relative; overflow: hidden; }
 .pd-open-big { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 14px; background: transparent; border: 0; cursor: pointer; }
 .pd-open-big span { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 999px; background: rgba(10, 10, 11, .82); color: #fff; font-weight: 700; font-size: 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, .25); }
+/* Batts: order by sq ft, bags or bundles (master packs). */
+.sqft-unit { border: 0; background: transparent; color: var(--text2); font: inherit; font-size: 12.5px; font-weight: 800; padding: 0 2px; cursor: pointer; outline: 0; }
+.sqft-in { padding-right: 6px; }
+
+/* Commissions (0128) */
+.comm-table th, .comm-table td { text-align: left; }
+.comm-table td.strong { font-weight: 800; }
+.comm-table td:first-child { min-width: 110px; }
+.comm-table .comm-co { display: block; font-weight: 650; white-space: normal; }
+.comm-table td.left { white-space: normal; min-width: 180px; }
+.comm-table .comm-why { display: block; margin-top: 3px; white-space: normal; }
+.comm-table tfoot td { border-top: 2px solid var(--line); }
+.cr-table tr.on td { background: var(--ok-soft); }
+.comm-fix { min-width: 260px; white-space: normal; }
+.comm-how { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--text2); }
+.comm-statement + .comm-statement { margin-top: 20px; }
+@media print {
+  .comm-statement { break-after: page; }
+  .comm-statement:last-of-type { break-after: auto; }
+  .comm-statement + .comm-statement { margin-top: 0; }
+}
+.comm-fix-btn { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; }
+.comm-table .show-sm { display: none; }
+@media (max-width: 700px) {
+  .comm-table .hide-sm { display: none; }
+  .comm-table .show-sm { display: block; }
+  .comm-table td.left { min-width: 130px; }
+  .comm-table td:first-child { min-width: 0; }
+  .comm-table td:first-child .tiny { display: block; }
+  .comm-table th, .comm-table td { padding-left: 7px; padding-right: 7px; }
+}

@@ -27,8 +27,9 @@ export default async function EstimatesPage({ searchParams }: { searchParams: Pr
   const { supabase, profile } = await requireEmployee();
   if (!canEstimate(profile)) redirect("/");
   const crm = canFreight(profile);
-  // Reps start on their own; CRMs (and admins) on everyone's.
-  const mine = sp.who ? sp.who === "mine" : !crm;
+  // Sales reps only ever see their own (0128); CRMs, the order desk, sales managers and admins can see everyone's.
+  const seeAll = crm || profile.role === "admin" || can(profile, "order_desk") || can(profile, "sales_dashboard");
+  const mine = !seeAll || (sp.who ? sp.who === "mine" : !crm);
   const tab = TABS.find((t) => t.key === sp.tab) ?? (crm ? TABS[1] : TABS[0]);
   const q = (sp.q ?? "").trim();
 
@@ -82,10 +83,10 @@ export default async function EstimatesPage({ searchParams }: { searchParams: Pr
           })}
         </div>
         <div className="row" style={{ gap: 8 }}>
-          <div className="seg sm">
+          {seeAll ? <div className="seg sm">
             <Link href={href({ who: "mine" })} className={mine ? "on" : ""} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: 9, padding: "0 12px", height: 34, fontWeight: 700, fontSize: 12.5, background: mine ? "var(--red)" : "transparent", color: mine ? "#fff" : "var(--text2)" }}>Mine</Link>
             <Link href={href({ who: "all" })} className={!mine ? "on" : ""} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: 9, padding: "0 12px", height: 34, fontWeight: 700, fontSize: 12.5, background: !mine ? "var(--red)" : "transparent", color: !mine ? "#fff" : "var(--text2)" }}>Everyone&apos;s</Link>
-          </div>
+          </div> : null}
           <form action="/estimates" className="search" style={{ minWidth: 220 }}>
             <input type="hidden" name="tab" value={tab.key} />
             <input type="hidden" name="who" value={mine ? "mine" : "all"} />

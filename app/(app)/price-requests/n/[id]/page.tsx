@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 // The quality score waits for the AI the first time a request is opened.
 export const maxDuration = 60;
 
-const KNOWN = new Set(["legal_name", "contact_first", "contact_last", "email", "phone", "street", "city", "state", "zip", "customer_type", "rigs", "monthly_sets", "current_mfr", "tax_ack", "wants_credit", "credit_requested"]);
+const KNOWN = new Set(["legal_name", "contact_first", "contact_last", "email", "phone", "street", "city", "state", "zip", "customer_type", "rigs", "monthly_sets", "current_mfr", "tax_ack", "wants_credit", "credit_requested", "fg_truck"]);
 const human = (k: string) => k.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 const PILL: Record<string, string> = { pending: "warn", approved: "ok", partly: "warn", denied: "err", withdrawn: "" };
 
@@ -60,6 +60,7 @@ export default async function PriceRequestPage({ params, searchParams }: { param
   add("Sets a month", cu.monthly_sets);
   add("Buying from now", cu.current_mfr);
   add("Sales tax", cu.tax_ack);
+  add("Fiberglass", cu.fg_truck ? `${cu.fg_truck} customer` : null);
   if (cu.wants_credit) add("Credit", /^yes/i.test(cu.wants_credit) ? `Wants terms${cu.credit_requested ? ` · ${money(Number(String(cu.credit_requested).replace(/[^\d.]/g, "")) || 0)} line` : ""}` : "No credit line (COD / prepay)");
   for (const [k, v] of Object.entries(cu)) if (!KNOWN.has(k) && typeof v === "string" && v.trim()) add(human(k), v);
   add("Product lines", (req.product_lines ?? []).map((k) => PRODUCT_LINES.find((p) => p.key === k)?.label ?? k).join(", "), true);

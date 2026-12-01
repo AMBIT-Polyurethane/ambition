@@ -197,7 +197,7 @@ export async function sendEstimate(id: string, input: { to: string; message: str
 <tr><td style="padding:2px 18px 2px 0;color:#52525b;">Sales tax</td><td align="right">${e.tax_exempt ? "Exempt" : e.tax === null ? "To be added" : money(e.tax)}</td></tr>
 <tr><td style="padding:6px 18px 2px 0;font-weight:bold;">Estimated total</td><td align="right" style="padding-top:6px;font-weight:bold;">${money(e.total)}</td></tr>
 </table>
-<p style="margin:0 0 6px;color:#52525b;font-size:13px;">This is an estimate only, not an order or an invoice. Prices are from your AMBIT price list today${e.valid_until ? ` and this estimate is good until ${e.valid_until}` : ""}.</p>
+<p style="margin:0 0 6px;color:#52525b;font-size:13px;">This is an estimate only, not an order or an invoice. ${e.prf_id && !e.company_id ? "Prices are the ones proposed on your price request, pending approval" : "Prices are from your AMBIT price list today"}${e.valid_until ? ` and this estimate is good until ${e.valid_until}` : ""}.</p>
 <p style="margin:0;color:#52525b;font-size:13px;">Reply to this email to place the order or ask a question.</p>
 <p style="margin:16px 0 0;">${esc(who)}<br/>AMBIT Polyurethane</p>`,
     ),

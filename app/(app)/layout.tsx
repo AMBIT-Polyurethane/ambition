@@ -52,6 +52,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             { href: "/sales", label: canSalesAll(profile) ? "Sales hub" : "My sales hub", icon: "sales", exact: true, sub: "Customers, alerts, follow-ups, AI briefing" },
             { href: "/sales/pipeline", label: "New-customer pipeline", icon: "pipeline" },
             canSalesAll(profile) && { href: "/sales/dashboard", label: "Sales dashboard", icon: "salesdash", sub: "Every rep, side by side" },
+            profile.job_role === "sales_rep" && { href: "/commissions", label: "My commissions", icon: "commission", sub: "Pending and earned, live" },
+            profile.role === "admin" && { href: "/commissions/admin", label: "Commissions", icon: "commission", sub: "Every rep, statements, rates" },
           ]),
         G("customers", "Customers", "customers", [
           credit && { href: "/customers", label: "Customers", icon: "customers", sub: "Dashboards, balances, payments" },
