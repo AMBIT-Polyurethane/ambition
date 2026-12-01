@@ -6077,3 +6077,21 @@ body:has(.adc) { background: #f4f4f2; }
 .fb-answer { display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 .fb-tools { padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
 @media (max-width: 720px) { .fb-kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fb-grid { grid-template-columns: 1fr; } .fb-answer { grid-template-columns: 1fr; } .fb-list li { padding: 14px; } }
+
+/* ---- Gun parts link (0126): the customer's page ---- */
+.pick-lang { flex: none; }
+.pick-guns { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.pick-gun { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px; text-align: left; background: var(--s1); border: 1px solid var(--line); border-radius: 16px; cursor: pointer; color: var(--text); }
+.pick-gun:hover, .pick-gun:focus-visible { border-color: var(--red); }
+.pick-gun-ph { display: grid; place-items: center; aspect-ratio: 4 / 3; background: #fff; border-radius: 12px; overflow: hidden; }
+.pick-gun-ph img { width: 100%; height: 100%; object-fit: contain; }
+.pick-gun-n { font-size: 18px; font-weight: 800; }
+.pick-gun-s { display: inline-flex; align-items: center; gap: 4px; color: var(--red-text); font-weight: 700; font-size: 14px; }
+.pick-back { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; }
+.pick-thumb { width: 48px; height: 48px; object-fit: contain; border-radius: 8px; background: #fff; border: 1px solid var(--line); flex: none; }
+.pick-bar { bottom: calc(env(safe-area-inset-bottom) + 14px); }
+@media (max-width: 520px) { .pick-guns { grid-template-columns: 1fr 1fr; } .pick-gun-n { font-size: 15px; } .pick-gun-s { font-size: 12.5px; } }
+/* Order screen: save the order and send the customer the gun parts link (0126). */
+.parts-link-box { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px dashed var(--line2, var(--line)); border-radius: 14px; background: var(--s1); }
+.parts-link-box .b2 { flex: none; }
+@media (max-width: 520px) { .parts-link-box { flex-wrap: wrap; } .parts-link-box .b2 { width: 100%; justify-content: center; } }

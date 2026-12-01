@@ -5,7 +5,7 @@ import { HowToChip } from "@/components/howto-chip";
 import { ClosedWarning } from "@/components/holiday";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardPaste, Filter, FlaskConical, Layers, MapPin, Minus, Plus, Search, Trash2, Truck, UserRound, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardPaste, Filter, FlaskConical, Layers, Link2, MapPin, Minus, Plus, Search, Trash2, Truck, UserRound, X } from "lucide-react";
 import { Icon, categoryIcon } from "@/components/icons";
 import { CatIcon, lookFor } from "@/components/cat-icon";
 import { ProductPhoto } from "@/components/product-photo";
@@ -14,6 +14,7 @@ import { diagramFor, diagramSkus, type Diagram } from "@/lib/diagrams";
 import { readCart, writeCart, readOrderBranch, writeOrderBranch, readLots, writeLots, NO_LOTS, type Cart, type LotPicks } from "@/lib/cart";
 import { money, plural } from "@/lib/format";
 import { customerDetails, customerFavorites, customerRep, placeOrder, type Favorite } from "@/app/(app)/order/actions";
+import { saveOrderForLink } from "@/app/(app)/order/parts-link-actions";
 import { HOUSE, RepOptions, staffName, type Staff } from "@/components/rep-options";
 import { CustomerPicker } from "@/components/customer-picker";
 import { addressOnFile, unpackCustomer, type OrderCustomer, type PackedCustomer } from "@/lib/customers";
@@ -201,6 +202,8 @@ export type OrderDraft = {
   source: "intake" | "smart";
   /** Set when the draft came from an estimate (Turn into an order). */
   estimateNo?: string | null;
+  /** A saved order (0126: saved on the Order screen, maybe with parts the customer picked on the gun parts link). */
+  saved?: boolean;
   companyId: string | null;
   branchId: string | null;
   delivery: "pickup" | "jobsite" | "dropship" | null;
@@ -272,7 +275,8 @@ export function OrderBuilder(props: Props) {
       setCart(fresh);
       writeCart(fresh);
       writeLots(NO_LOTS);
-      if (d.delivery) setDelivery(d.delivery);
+      // A drop ship order: CFS ships to the customer, or to the AMBIT location for pickup.
+      if (d.delivery) setDelivery(dsMode ? (d.delivery === "pickup" ? "pickup" : "dropship") : d.delivery);
       if (d.branchId && branches.some((b) => b.id === d.branchId)) setBranchId(d.branchId);
       if (d.address) setAddress(d.address);
       if (d.po) setPo(d.po);
@@ -280,14 +284,14 @@ export function OrderBuilder(props: Props) {
       if (d.notes) setNotes(d.notes);
       setNotice(
         (d.source === "intake"
-          ? `Loaded from ${d.estimateNo ? `estimate ${d.estimateNo}` : "AI order intake"}. Check the customer, items and delivery, then send.`
+          ? `Loaded from ${d.estimateNo ? `estimate ${d.estimateNo}` : d.saved ? "your saved order" : "AI order intake"}. Check the customer, items and delivery, then send.`
           : "Your usual items are in the cart. Check the quantities and the date, then send.") +
           (missing ? ` ${missing} item${missing > 1 ? "s are" : " is"} no longer in the catalog.` : ""),
       );
       if (isEmployee && (d.branchId || d.delivery === "dropship")) setStep("review");
       // Smart reorder for a contractor: one tap from Home straight to the review screen.
       if (!isEmployee && d.source === "smart" && Object.keys(fresh).length) setStep("review");
-      router.replace("/order");
+      router.replace(dsMode ? "/order?ds=1" : "/order");
     } else if (props.reorder) {
       const fresh: Cart = {};
       let missing = 0;
@@ -302,7 +306,7 @@ export function OrderBuilder(props: Props) {
         `Loaded order ORD-${props.reorderNo}. Check the quantities, then review.` +
           (missing ? ` ${missing} item${missing > 1 ? "s are" : " is"} no longer in the catalog.` : ""),
       );
-      router.replace("/order");
+      router.replace(dsMode ? "/order?ds=1" : "/order");
     } else {
       const saved = readCart();
       const valid: Cart = {};
@@ -598,6 +602,46 @@ export function OrderBuilder(props: Props) {
       }
     });
   };
+
+  // Gun parts link (0126): save this order (blank or with items) and send the customer a link to pick their gun parts.
+  const [linkErr, setLinkErr] = useState<string | null>(null);
+  const saveForLink = () => {
+    setLinkErr(null);
+    if (!companyId) return setLinkErr("Pick the customer first.");
+    startTransition(async () => {
+      const res = await saveOrderForLink({
+        draftId,
+        items: Object.fromEntries(Object.entries(cart).filter(([id]) => carried(id))),
+        companyId,
+        branchId,
+        delivery,
+        address,
+        po,
+        neededBy,
+        notes,
+      });
+      if ("error" in res) return setLinkErr(res.error);
+      // The saved order has these items now; anything left off this order stays in the cart.
+      writeCart(Object.fromEntries(Object.entries(cart).filter(([id]) => !carried(id))));
+      writeLots(NO_LOTS);
+      router.push(`/order/intake/${res.id}?link=1`);
+    });
+  };
+  const linkBox = (where: "catalog" | "review") =>
+    isEmployee && companyId ? (
+      <div className="parts-link-box">
+        <Link2 size={18} style={{ flex: "none", marginTop: 1 }} />
+        <div className="grow col tight" style={{ minWidth: 0 }}>
+          <b className="small">Customer needs gun parts?</b>
+          <span className="tiny muted">
+            {where === "review" ? "Instead of sending it now, save" : "Save"} this order{lineCount ? ` (${lineCount} ${lineCount === 1 ? "item" : "items"})` : ""} and text or email them a link. They tap
+            their gun&apos;s parts on the diagram (English or Spanish, no prices) and the parts come back onto this order for you to finish.
+          </span>
+          {linkErr ? <span className="tiny" style={{ color: "var(--red-text)" }}>{linkErr}</span> : null}
+        </div>
+        <button type="button" className="b2 sm" disabled={pending} onClick={saveForLink}>{pending ? "Saving…" : "Save & send link"}</button>
+      </div>
+    ) : null;
 
   // Every product shows its photo big and clear next to it (tap for full size). No photo yet: its category icon, same size.
   const thumb = (p: CatalogProduct, size?: "sm") =>
@@ -1091,6 +1135,8 @@ export function OrderBuilder(props: Props) {
           </section>
         ) : null}
 
+        {linkBox("review")}
+
         {error ? (
           <div className="alert err" role="alert"><CircleAlert size={18} style={{ flex: "none", marginTop: 1 }} /><span>{error}</span></div>
         ) : null}
@@ -1401,6 +1447,7 @@ export function OrderBuilder(props: Props) {
         </div>
       ) : null}
       {offNote}
+      {linkBox("catalog")}
 
       {popBox}
 

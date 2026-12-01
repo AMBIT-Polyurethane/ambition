@@ -24,6 +24,14 @@ const WORDS = {
     src: (s: string) => `图纸：${s}。指向任意零件即可高亮显示；点击即可加入购物车。`, area: "显示喷枪的某个区域", zoom: "缩放图纸", zin: "放大", zout: "缩小", full: "全屏", close: "退出全屏", turn: "点击零件查看。再点一次或点击加入即可放入购物车。",
     choices: (n: number) => `${n} 种选择`, pickIn: (n: number) => `共有 ${n} 种选择，请在列表中选择一种。`, every2: "显示所有零件" },
 };
+/** The customer's gun parts link (0126): no prices, and parts go on their list (not a cart). */
+const PICK_WORDS = {
+  en: { add: "Add", addedCart: "Added to your list", click: "Click to add it to your list", turn: "Tap a part to see it. Tap again or Add to put it on your list.",
+    src: (s: string) => `Drawing: ${s}. Point at any part to see it light up; click to add it to your list.` },
+  es: { add: "Agregar", addedCart: "Agregado a su lista", click: "Haga clic para agregarlo a su lista", turn: "Toque una pieza para verla. Toque otra vez o Agregar para ponerla en su lista.",
+    src: (s: string) => `Dibujo: ${s}. Señale cualquier pieza para resaltarla; haga clic para agregarla a su lista.` },
+  zh: {},
+};
 const usd = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 /** The box around an SVG path ("M x y L x y ... Z"), in drawing pixels. */
@@ -49,6 +57,7 @@ export function PartsDiagram({
   canAddMissing,
   theme = "light",
   lang = "en",
+  listMode = false,
 }: {
   diagram: Diagram;
   info: Record<string, PartInfo | undefined>;
@@ -58,8 +67,10 @@ export function PartsDiagram({
   theme?: "light" | "dark";
   /** ADC store: the shopper's language (part names stay as printed). */
   lang?: "en" | "es" | "zh";
+  /** The customer's gun parts link (0126): no prices, "add to your list". */
+  listMode?: boolean;
 }) {
-  const w = WORDS[lang];
+  const w = listMode ? { ...WORDS[lang], ...PICK_WORDS[lang] } : WORDS[lang];
   const gname = (g: PartGroup) => (lang === "en" ? PART_GROUPS[g].label : groupName(PART_GROUPS[g].label, lang));
   const [hot, setHot] = useState<{ key: string; k: number } | null>(null);
   const [pinned, setPinned] = useState<{ key: string; k: number } | null>(null);
@@ -172,7 +183,8 @@ export function PartsDiagram({
     : rows.filter((p) => (!only || p.group === only) && words.every((w) => `${p.n} ${p.sku} ${p.name}`.toLowerCase().includes(w)));
   const groups = (Object.keys(PART_GROUPS) as PartGroup[]).filter((g) => rows.some((p) => p.group === g));
 
-  const priceText = (sku: string) => {
+  const priceText = (sku: string): string => {
+    if (listMode) return "";
     const i = info[sku];
     if (!i) return canAddMissing ? w.confirm : w.ask;
     if (i.quote || i.price === null) return w.quote;
@@ -252,7 +264,7 @@ export function PartsDiagram({
             <svg className="pd-svg" viewBox={`0 0 ${diagram.w} ${diagram.h}`} preserveAspectRatio="none" aria-label="Parts on the drawing">
               {diagram.parts.flatMap((p, i) => {
                 const color = PART_GROUPS[p.group].color;
-                const label = `${p.n ? `Item ${p.n}, ` : ""}${p.name}, part ${p.sku}, ${priceText(p.sku)}`;
+                const label = `${p.n ? `Item ${p.n}, ` : ""}${p.name}, part ${p.sku}${priceText(p.sku) ? `, ${priceText(p.sku)}` : ""}`;
                 const state = `${focus?.key === pk(p) ? " on" : ""}${only === p.group ? " tint" : ""}${addable(p.sku) ? "" : " off"}`;
                 const style = { ["--c" as string]: color } as React.CSSProperties;
                 const els: React.ReactNode[] = [];
@@ -302,7 +314,7 @@ export function PartsDiagram({
                 </span>
                 <b>{options(tipPart) > 1 ? choiceName(tipPart) : tipPart.name}</b>
                 {tipPart.note ? <span className="pd-tip-note">{lang === "es" && tipPart.noteEs ? tipPart.noteEs : tipPart.note}</span> : null}
-                <span className="pd-tip-p">{options(tipPart) > 1 ? w.choices(options(tipPart)) : priceText(tipPart.sku)}</span>
+                <span className="pd-tip-p">{options(tipPart) > 1 ? w.choices(options(tipPart)) : priceText(tipPart.sku) || tipPart.sku}</span>
                 {options(tipPart) > 1 ? (
                   <span className="pd-tip-a">{w.pickIn(options(tipPart))}</span>
                 ) : pinned && touch.current && pinned.key === pk(tipPart) && addable(tipPart.sku) ? (
@@ -375,7 +387,7 @@ export function PartsDiagram({
                 <span className="pd-n" style={{ background: PART_GROUPS[p.group].color }}>{p.n || "·"}</span>
                 <span className="pd-li">
                   <b>{p.name}</b>
-                  <span>{p.sku}{p.qty ? ` · ${p.qty}` : ""} · {priceText(p.sku)}</span>
+                  <span>{p.sku}{p.qty ? ` · ${p.qty}` : ""}{priceText(p.sku) ? ` · ${priceText(p.sku)}` : ""}</span>
                 </span>
                 <button
                   type="button"
@@ -385,7 +397,7 @@ export function PartsDiagram({
                     setPinned({ key: pk(p), k: 0 });
                     add(p);
                   }}
-                  aria-label={addable(p.sku) ? `Add ${p.name} (${p.sku}) to the cart` : `${p.name} isn't in the catalog yet`}
+                  aria-label={addable(p.sku) ? (listMode ? `${w.add}: ${p.name} (${p.sku})` : `Add ${p.name} (${p.sku}) to the cart`) : `${p.name} isn't in the catalog yet`}
                 >
                   {added[p.sku] ? <Check size={16} strokeWidth={3} /> : <ShoppingCart size={16} />}
                 </button>

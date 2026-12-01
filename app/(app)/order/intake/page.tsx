@@ -20,7 +20,7 @@ export default async function IntakePage() {
   const { supabase } = await requirePerm("ordering");
   const { data, error } = await supabase
     .from("order_drafts")
-    .select("id, created_at, created_by_name, customer_text, status, items, source_text, images, company:companies(name)")
+    .select("*, company:companies(name)")
     .neq("status", "discarded")
     .order("created_at", { ascending: false })
     .limit(25);
@@ -34,6 +34,8 @@ export default async function IntakePage() {
     source_text: string | null;
     images: string[];
     company: { name: string } | null;
+    parts_sent_at?: string | null;
+    parts_picked_at?: string | null;
   }[];
 
   return (
@@ -48,16 +50,21 @@ export default async function IntakePage() {
 
       {drafts.length ? (
         <section className="section">
-          <div className="eyebrow">Recent</div>
+          <div className="eyebrow">Saved orders and AI drafts</div>
           <div className="list">
             {drafts.map((d) => {
-              const st = STATUS[d.status] ?? STATUS.draft;
+              // Saved orders with a gun parts link (0126): where the customer is.
+              const st =
+                d.status !== "sent" && d.parts_picked_at ? { label: "Customer added parts", cls: "pill ok" }
+                : d.status !== "sent" && d.parts_sent_at ? { label: "Link sent", cls: "pill grey" }
+                : d.status === "draft" && d.source_text === "Saved order" ? { label: "Saved", cls: "pill grey" }
+                : STATUS[d.status] ?? STATUS.draft;
               return (
                 <Link key={d.id} href={`/order/intake/${d.id}`} className="item">
                   <div className="grow" style={{ minWidth: 0 }}>
                     <div className="t ellipsis">{d.company?.name ?? d.customer_text ?? "Customer not matched"}</div>
                     <div className="s ellipsis">
-                      {(d.items ?? []).length} line{(d.items ?? []).length === 1 ? "" : "s"} · {d.images?.length ? "photo" : "pasted"} · {d.created_by_name} · {dateTime(d.created_at)}
+                      {(d.items ?? []).length} line{(d.items ?? []).length === 1 ? "" : "s"} · {d.source_text === "Saved order" ? "saved order" : d.images?.length ? "photo" : "pasted"} · {d.created_by_name} · {dateTime(d.created_at)}
                     </div>
                   </div>
                   <span className={st.cls}>{st.label}</span>

@@ -11,7 +11,7 @@ import type { OrderCustomer } from "@/lib/customers";
 import type { DraftItem, CustomerMatch } from "@/lib/intake/read";
 import type { Branch } from "@/lib/types";
 
-export type PickProduct = { id: string; sku: string; name: string; unit: string; sqft_per_unit: number | null };
+export type PickProduct = { id: string; sku: string; name: string; unit: string; sqft_per_unit: number | null; drop_ship_partner?: string | null };
 export type DraftView = {
   id: string;
   status: string;
@@ -99,6 +99,7 @@ export function DraftReview({
   carried,
   suggestions,
   canAddCustomers = true,
+  top = null,
 }: {
   draft: DraftView;
   products: PickProduct[];
@@ -109,6 +110,8 @@ export function DraftReview({
   suggestions: CustomerMatch[];
   /** "Add new customers"; without it the picker sends a request to the credit team. */
   canAddCustomers?: boolean;
+  /** Saved orders: the gun parts link card (0126). */
+  top?: React.ReactNode;
 }) {
   const router = useRouter();
   const [customerList, setCustomerList] = useState(companies);
@@ -124,12 +127,15 @@ export function DraftReview({
   const [saved, setSaved] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const done = draft.status === "sent";
+  // Saved from the Order screen (0126), not read by AI.
+  const saved_order = draft.source_text === "Saved order";
 
   const setItem = (i: number, patch: Partial<DraftItem>) => setItems((list) => list.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const payload = () => ({
     id: draft.id,
     company_id: companyId || null,
-    branch_id: delivery === "dropship" ? null : branchId || null,
+    // A drop ship keeps the location that sold it (0125).
+    branch_id: branchId || null,
     delivery_method: delivery,
     ship_address: address || null,
     po_number: po || null,
@@ -155,13 +161,16 @@ export function DraftReview({
     start(async () => {
       const r = await saveDraft(payload(), true);
       if (r.error) return setError(r.error);
-      router.push(`/order?draft=${draft.id}`);
+      // Only drop-ship items (gun parts from CFS): it opens as a drop ship order.
+      const allDs = ready.every((i) => products.find((p) => p.id === i.product_id)?.drop_ship_partner);
+      router.push(`/order?draft=${draft.id}${allDs ? "&ds=1" : ""}`);
     });
   };
 
   return (
     <main className="shell wide">
-      <TopBar title="Check the order" back="/order/intake" />
+      <TopBar title={saved_order ? "Saved order" : "Check the order"} back="/order/intake" />
+      {top}
 
       {done ? (
         <div className="alert ok small">
@@ -177,8 +186,8 @@ export function DraftReview({
 
       <div className="intake-grid">
         <section className="card col" style={{ gap: 10 }}>
-          <div className="eyebrow">What they sent</div>
-          {draft.source_text ? <div className="intake-src">{draft.source_text}</div> : null}
+          <div className="eyebrow">{saved_order ? "Started on the Order screen" : "What they sent"}</div>
+          {draft.source_text && !saved_order ? <div className="intake-src">{draft.source_text}</div> : null}
           {draft.photos.length ? (
             <div className="photo-row">
               {draft.photos.map((u, i) => (
@@ -188,7 +197,7 @@ export function DraftReview({
               ))}
             </div>
           ) : null}
-          <span className="tiny faint">Read by AMBIT A.I. for {draft.created_by_name ?? "staff"}</span>
+          <span className="tiny faint">{saved_order ? `Saved by ${draft.created_by_name ?? "staff"}` : `Read by AMBIT A.I. for ${draft.created_by_name ?? "staff"}`}</span>
         </section>
 
         <div className="col" style={{ gap: 14, minWidth: 0 }}>

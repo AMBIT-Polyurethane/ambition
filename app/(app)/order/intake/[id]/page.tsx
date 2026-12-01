@@ -6,19 +6,25 @@ import { ORDER_CUSTOMER_COLUMNS, type OrderCustomer } from "@/lib/customers";
 import type { CustomerMatch } from "@/lib/intake/read";
 import type { Branch } from "@/lib/types";
 import { carriedByBranch } from "@/lib/inventory/carried";
+import { PartsLinkCard, type PartsLinkInfo } from "@/components/intake/parts-link-card";
+import { smsReady } from "@/lib/sms";
+import { usPhone } from "@/lib/sms-text";
+import { siteUrl } from "@/lib/env";
+import { pickPath } from "@/lib/parts-link";
 
 export const metadata = { title: "Check the order" };
 export const dynamic = "force-dynamic";
 
-export default async function DraftPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function DraftPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { id } = await params;
+  const sp = await searchParams;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const { supabase, profile } = await requirePerm("ordering");
   const { data: d } = await supabase.from("order_drafts").select("*").eq("id", id).maybeSingle();
   if (!d) notFound();
 
   const [{ data: prods }, { data: comps }, { data: branchRows }] = await Promise.all([
-    supabase.from("products").select("id, sku, name, unit, sqft_per_unit").eq("active", true).order("sort").order("name"),
+    supabase.from("products").select("id, sku, name, unit, sqft_per_unit, drop_ship_partner").eq("active", true).order("sort").order("name"),
     supabase.from("companies").select(ORDER_CUSTOMER_COLUMNS).eq("active", true).order("name"),
     supabase.from("branches").select("*").eq("active", true).order("sort"),
   ]);
@@ -53,8 +59,35 @@ export default async function DraftPage({ params }: { params: Promise<{ id: stri
     created_at: d.created_at,
   };
 
+  // Saved orders (0126): the gun parts link the customer picks parts on. The customer's email and texting number fill in.
+  const linked = Boolean(d.parts_token) || d.source_text === "Saved order";
+  let link: PartsLinkInfo | null = null;
+  if (linked) {
+    const co = companies.find((c) => c.id === d.company_id) ?? null;
+    const { data: ok } = d.company_id
+      ? await supabase.from("sms_consent").select("phone").eq("company_id", d.company_id).order("consented_at", { ascending: false }).limit(1).maybeSingle<{ phone: string }>()
+      : { data: null };
+    const phone = usPhone(ok?.phone ?? co?.phone ?? "") ?? "";
+    link = {
+      id: d.id,
+      url: d.parts_token ? `${siteUrl()}${pickPath(d.parts_token)}` : null,
+      lang: d.parts_lang === "es" ? "es" : "en",
+      sentAt: d.parts_sent_at ?? null,
+      sentTo: d.parts_sent_to ?? null,
+      pickedAt: d.parts_picked_at ?? null,
+      pickedN: Number(d.parts_picked_n ?? 0),
+      email: co?.email ?? "",
+      phone,
+      phoneOk: Boolean(ok?.phone && usPhone(ok.phone) === phone),
+      smsReady: smsReady(),
+      placed: d.status === "sent",
+      fresh: sp.link === "1",
+    };
+  }
+
   return (
     <DraftReview
+      top={link ? <PartsLinkCard info={link} /> : null}
       draft={draft}
       products={(prods ?? []) as PickProduct[]}
       companies={companies}

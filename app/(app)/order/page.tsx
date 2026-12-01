@@ -162,6 +162,7 @@ export default async function OrderPage({ searchParams }: { searchParams: Promis
         id: d.id,
         source: "intake",
         estimateNo: est?.est_no ? `EST-${est.est_no}` : null,
+        saved: d.source_text === "Saved order",
         companyId: d.company_id,
         branchId: d.branch_id,
         delivery: d.delivery_method,
