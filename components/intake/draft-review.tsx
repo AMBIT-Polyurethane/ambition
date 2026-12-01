@@ -117,7 +117,7 @@ export function DraftReview({
   const [customerList, setCustomerList] = useState(companies);
   const [companyId, setCompanyId] = useState(draft.company_id ?? "");
   const [branchId, setBranchId] = useState(draft.branch_id ?? "");
-  const [delivery, setDelivery] = useState(draft.delivery_method ?? "pickup");
+  const [delivery, setDelivery] = useState(draft.delivery_method ?? "");
   const [address, setAddress] = useState(draft.ship_address ?? "");
   const [po, setPo] = useState(draft.po_number ?? "");
   const [neededBy, setNeededBy] = useState(draft.needed_by ?? "");

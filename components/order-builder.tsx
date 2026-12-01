@@ -614,7 +614,9 @@ export function OrderBuilder(props: Props) {
         items: Object.fromEntries(Object.entries(cart).filter(([id]) => carried(id))),
         companyId,
         branchId,
-        delivery,
+        // Branch pickup is only the starting choice on a regular order: leave it unset, so a saved order that turns
+        // out to be all gun parts opens as a drop ship to the customer.
+        delivery: dsMode || delivery !== "pickup" ? delivery : null,
         address,
         po,
         neededBy,

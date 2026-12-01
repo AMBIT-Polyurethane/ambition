@@ -23,7 +23,7 @@ export type SaveForLinkInput = {
   items: Record<string, number>;
   companyId: string;
   branchId: string;
-  delivery: "pickup" | "jobsite" | "dropship";
+  delivery: "pickup" | "jobsite" | "dropship" | null;
   address: string;
   po: string;
   neededBy: string;
