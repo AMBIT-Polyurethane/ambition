@@ -13,14 +13,23 @@ async function keys(): Promise<Keys | null> {
   if (cached) return cached;
   if (!serviceReady()) return null;
   const db = serviceClient();
+  // The value is JSON, saved as text in production's app_secrets (jsonb elsewhere): read either.
+  const read = (v: unknown): Keys | null => {
+    try {
+      const o = typeof v === "string" ? JSON.parse(v) : v;
+      return o && typeof o === "object" && (o as Keys).publicKey && (o as Keys).privateKey ? (o as Keys) : null;
+    } catch {
+      return null;
+    }
+  };
   const { data } = await db.from("app_secrets").select("value").eq("key", "vapid").maybeSingle();
-  let k = (data?.value as Keys | undefined) ?? null;
-  if (!k?.publicKey || !k?.privateKey) {
+  let k = read(data?.value);
+  if (!k) {
     const made = webpush.generateVAPIDKeys();
     // Another request may have just made one: keep whichever got saved first.
-    await db.from("app_secrets").insert({ key: "vapid", value: made });
+    await db.from("app_secrets").insert({ key: "vapid", value: JSON.stringify(made) });
     const { data: again } = await db.from("app_secrets").select("value").eq("key", "vapid").maybeSingle();
-    k = (again?.value as Keys | undefined) ?? null;
+    k = read(again?.value);
   }
   if (!k) return null;
   cached = k;
