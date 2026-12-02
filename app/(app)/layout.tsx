@@ -9,6 +9,8 @@ import { opsCan, opsMember, opsRoleLabel } from "@/lib/ops/roles";
 import { AiPanel } from "@/components/ops/ai/panel";
 import { serverVoiceOn, voiceLabel } from "@/lib/ops/ai/voice-server";
 import { unreadTotal } from "@/lib/chat";
+import { extraPages } from "@/lib/page-index";
+import type { PageLink } from "@/components/page-search";
 
 export const dynamic = "force-dynamic";
 
@@ -131,6 +133,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         { href: "/academy", label: "Academy", icon: "academy" },
         { href: "/profile", label: "Profile", icon: "profile" },
       ];
+  // The page finder at the top of the menu: every menu page plus the ones people look for by name.
+  const pages: PageLink[] = [
+    ...(items.filter(Boolean) as SideEntry[]).flatMap((e): PageLink[] =>
+      "group" in e ? e.items.map((it) => ({ href: it.href, label: it.label, sub: it.sub, group: e.label })) : [{ href: e.href, label: e.label, sub: e.sub }],
+    ),
+    ...(emp ? extraPages(profile) : []),
+  ];
   const name = profile.full_name || profile.email;
   const sub = emp
     ? roleLabel(profile.job_role) ?? (profile.role === "admin" ? "Admin" : "AMBIT")
@@ -148,7 +157,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="app-frame">
       {userCss ? <style id="user-colors" dangerouslySetInnerHTML={{ __html: userCss }} /> : null}
-      <Sidebar items={items.filter(Boolean) as SideEntry[]} name={name} sub={sub} />
+      <Sidebar items={items.filter(Boolean) as SideEntry[]} name={name} sub={sub} pages={pages} />
       <div className="app-main">{children}</div>
       <TabBar
         showOrder={ops ? opsCan.order(profile.ops_role) : profile.role === "customer" || can(profile, "ordering")}

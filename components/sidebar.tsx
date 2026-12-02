@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { MessagesSquare, TrendingUp, Gauge, CirclePlay, Blocks, ClipboardCheck, NotebookPen, Boxes, CalendarRange, Package, PackageOpen, ClipboardList, Download, FileSignature, FileText, FileChartColumn, GraduationCap, House, Landmark, HandCoins, MessageSquareWarning, Receipt, Ruler, ShieldCheck, Contact, Settings, ShoppingCart, Sparkles, SquareKanban, Tag, Truck, User, Users, ChevronRight, ClipboardPen, BookOpen, type LucideIcon, BadgeDollarSign } from "lucide-react";
 import { cartCount, onCartChange, readCart } from "@/lib/cart";
 import { BrandImg } from "@/components/brand";
+import { PageSearch, type PageLink } from "@/components/page-search";
 
 // The computer layout: a menu down the left side instead of the phone's bottom tabs.
 // Same pages, same app; the screen width decides which one shows (globals.css, "Desktop").
@@ -65,7 +66,7 @@ function isOn(href: string, path: string, exact?: boolean) {
   return path === href || path.startsWith(href + "/");
 }
 
-export function Sidebar({ items: entries, name, sub }: { items: SideEntry[]; name: string; sub: string }) {
+export function Sidebar({ items: entries, name, sub, pages = [] }: { items: SideEntry[]; name: string; sub: string; pages?: PageLink[] }) {
   const path = usePathname() || "/";
   // Which group's flyout is open, and where (fixed to the screen so the menu's scrolling doesn't clip it).
   const [fly, setFly] = useState<{ key: string; top: number } | null>(null);
@@ -109,6 +110,7 @@ export function Sidebar({ items: entries, name, sub }: { items: SideEntry[]; nam
           <i>INTELLIGENCE</i>
         </span>
       </Link>
+      {!compact && pages.length ? <PageSearch pages={pages} className="side-search" /> : null}
       <nav className="side-nav">
         {entries.map((e) => {
           if (!isGroup(e)) return <Item key={e.href} it={e} path={path} compact={compact} cart={count} />;
