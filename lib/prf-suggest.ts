@@ -13,6 +13,9 @@ export const FG_MARGINS: Record<Truck, { blowin: [number, number]; batt: [number
   partial: { blowin: [6, 9], batt: [15, 20], label: "Partial" },
 };
 
+/** Fiberglass is priced from this brand's cost (AMBIT buys Knauf, not JM). */
+export const FG_PRICE_BRAND = /knauf/i;
+
 /** Suggested prices set by hand (by SKU), ahead of the base or list price. */
 export const PRF_SUGGEST: Record<string, number> = { "NOBURN-XD": 300 };
 
@@ -45,8 +48,11 @@ export function priceHints(items: Item[], cost: Map<string, number>, base: Map<s
     if (!prods.length) continue;
     const h: PriceHint = {};
     if (t.line === "fiberglass") {
-      // The highest cost per sq ft (or per bag) among the type's products, so every size keeps the margin.
-      const per = prods
+      // Priced from Knauf (AMBIT doesn't buy JM any more): the highest Knauf cost per sq ft (or per bag) in the type,
+      // so every Knauf size keeps the margin. Only a type with no Knauf cost falls back to the others.
+      const costed = (list: Item[]) => list.filter((p) => (cost.get(p.id) ?? 0) > 0 && (t.basis !== "sqft" || (p.sqft_per_unit ?? 0) > 0));
+      const knauf = costed(prods.filter((p) => FG_PRICE_BRAND.test(p.name)));
+      const per = (knauf.length ? knauf : prods)
         .map((p) => {
           const c = cost.get(p.id);
           if (!c || c <= 0) return null;

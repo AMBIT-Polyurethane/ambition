@@ -1,7 +1,7 @@
 -- 0130: (1) load a state's sales tax rates by ZIP from Avalara's free monthly rate table (CSV), on Estimates > Sales
 -- tax rates. Each ZIP's combined rate (state + county + city + special) replaces what was there; other ZIPs stay.
 -- (2) Every price request that comes in puts a to-do on the PRF owner's list (Jeremiah); it checks itself off when
--- the request is answered or withdrawn.
+-- the request is answered or withdrawn. (3) A new customer's sample estimate shows a Knauf product for fiberglass.
 
 create or replace function public.tax_rates_import(p_rows jsonb, p_state text, p_file text) returns jsonb
 language plpgsql security definer set search_path = public as $fn$
@@ -79,6 +79,65 @@ revoke all on function public.price_requests_todo() from public, anon, authentic
 drop trigger if exists price_requests_todo on public.price_requests;
 create trigger price_requests_todo after insert or update of status on public.price_requests
   for each row execute function public.price_requests_todo();
+
+-- ================================================================ 3. sample estimates show a Knauf product for fiberglass
+-- (AMBIT buys Knauf, not JM). Same as 0128 otherwise.
+create or replace function public.estimate_from_prf(p_request bigint) returns uuid
+language plpgsql security definer set search_path = public as $fn$
+declare
+  r    public.price_requests;
+  me   public.profiles;
+  e_id uuid;
+  l    record;
+  pid  uuid;
+  pr   public.products;
+  n    int := 0;
+  up   numeric;
+begin
+  select * into me from public.profiles where id = auth.uid();
+  select * into r from public.price_requests where id = p_request;
+  if r.id is null then raise exception 'Price request not found.'; end if;
+  if r.created_by is distinct from auth.uid() and not public.is_admin() then raise exception 'Only the rep who sent it can do that.'; end if;
+  if r.company_id is not null then raise exception 'Sample estimates are for new customers (existing ones get a normal estimate).'; end if;
+  select id into e_id from public.estimates where prf_id = r.id and status <> 'cancelled' order by created_at limit 1;
+  if e_id is not null then return e_id; end if;
+  insert into public.estimates (company_id, company_name, status, created_by, created_by_name, created_by_email, delivery_method, branch_id,
+                                customer_note, staff_note, valid_until, prf_id)
+  values (null, r.company_name, 'ready', auth.uid(), coalesce(public.my_name(), me.email), me.email, 'pickup',
+          coalesce(r.branch_id, me.branch_id),
+          'Sample estimate: one of each item on your price request, at the prices proposed for you. Prices are pending approval.',
+          'Made automatically from price request PR-' || (1000 + r.id) || '.',
+          coalesce(r.valid_until, (now() at time zone 'America/Chicago')::date + 30), r.id)
+  returning id into e_id;
+  for l in select * from public.price_request_lines where request_id = r.id and requested_price > 0 order by id loop
+    pid := l.product_id;
+    if coalesce(cardinality(l.applies_to), 0) > 0 then
+      select x.id into pid from public.products x
+       where x.id = any(l.applies_to) and x.active
+       order by case when l.basis = 'sqft' and x.sqft_per_unit is null then 1 when l.basis = 'lb' and public.price_lbs(x.id) is null then 1 else 0 end,
+                x.name !~* 'knauf', x.name ~* 'winter|arctic', coalesce(x.sort, 0), x.name
+       limit 1;
+    end if;
+    select * into pr from public.products where id = pid;
+    if pr.id is null then continue; end if;
+    up := case coalesce(l.basis, 'unit')
+            when 'lb' then round(l.requested_price * public.price_lbs(pr.id), 2)
+            when 'sqft' then round(l.requested_price * pr.sqft_per_unit, 2)
+            else round(l.requested_price, 2) end;
+    n := n + 1;
+    insert into public.estimate_items (estimate_id, sort, product_id, sku, name, unit, qty, unit_price, line_total, basis, per_price, price_source)
+    values (e_id, n, pr.id, pr.sku, pr.name, pr.unit, 1, up, up, coalesce(l.basis, 'unit'),
+            case when l.basis in ('lb', 'sqft') then l.requested_price end, 'price_request');
+  end loop;
+  if n = 0 then
+    delete from public.estimates where id = e_id;
+    return null;
+  end if;
+  perform public.estimate_recalc(e_id);
+  return e_id;
+end $fn$;
+revoke all on function public.estimate_from_prf(bigint) from public, anon;
+grant execute on function public.estimate_from_prf(bigint) to authenticated;
 
 notify pgrst, 'reload schema';
 
