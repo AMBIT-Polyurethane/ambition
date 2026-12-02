@@ -3,9 +3,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SUPABASE_KEY, SUPABASE_URL } from "@/lib/env";
 
 // /approve: customers approve orders from an emailed link without an account.
-// /api/inventory/sync, /api/tax/reminders, /api/expenses/daily, /api/inventory/holds and /api/ops/reminders: Vercel's timers (they check CRON_SECRET themselves).
+// /api/inventory/sync, /api/tax/reminders, /api/expenses/daily, /api/inventory/holds, /api/ops/reminders and /api/health: Vercel's timers (they check CRON_SECRET themselves).
 // /lead: a contractor's public "Request a quote" form (AMBIT-OPS).
-const PUBLIC_PATHS = ["/adc", "/pick", "/store", "/signin", "/request-access", "/forgot", "/auth", "/setup", "/approve", "/join", "/lead", "/p", "/f", "/api/forms/upload", "/api/inventory/sync", "/api/tax/reminders", "/api/expenses/daily", "/api/inventory/holds", "/api/ops/reminders", "/api/twilio"];
+const PUBLIC_PATHS = ["/adc", "/pick", "/store", "/signin", "/request-access", "/forgot", "/auth", "/setup", "/approve", "/join", "/lead", "/p", "/f", "/api/forms/upload", "/api/inventory/sync", "/api/tax/reminders", "/api/expenses/daily", "/api/inventory/holds", "/api/ops/reminders", "/api/health", "/api/twilio"];
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });

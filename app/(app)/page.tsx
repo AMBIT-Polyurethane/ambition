@@ -5,7 +5,7 @@ import { addDaysIso, closureText, closuresAround, greetingOn, seasonOn } from "@
 import { Festive, HolidayCard } from "@/components/holiday";
 import { unreadTotal } from "@/lib/chat";
 import { unstable_cache } from "next/cache";
-import { Bell, CalendarClock, ChevronRight, Landmark, Plus, RefreshCw, Sparkles, Truck, UserCheck } from "lucide-react";
+import { Bell, CalendarClock, ChevronRight, CircleAlert, Landmark, Plus, RefreshCw, Sparkles, Truck, UserCheck } from "lucide-react";
 import { redirect } from "next/navigation";
 import { requireActive, isEmployee } from "@/lib/session";
 import { opsMember } from "@/lib/ops/roles";
@@ -83,6 +83,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const canOrder = !emp || can(profile, "ordering");
 
   const w = widgetsFor(profile);
+  // Admins: anything the app runs on that's down right now (lib/health), in red at the top.
+  const healthDown = profile.role === "admin"
+    ? await supabase.from("app_settings").select("value").eq("key", "system_health").maybeSingle<{ value: { down?: Record<string, { since: string }>; checks?: { key: string; label: string }[] } }>()
+        .then(({ data }) => Object.keys(data?.value?.down ?? {}).map((k) => (data?.value?.checks ?? []).find((c) => c.key === k)?.label.split(" (")[0] ?? k), () => [] as string[])
+    : [];
   const desk = emp && can(profile, "order_desk");
   const credit = emp && can(profile, "credit_check");
   const count = (q: PromiseLike<{ count: number | null }>) => Promise.resolve(q).then((r) => r.count ?? 0, () => 0);
@@ -376,6 +381,13 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       {sp.outlook_err ? <div className="alert err small" role="alert">{sp.outlook_err}</div> : null}
       {sp.welcome ? (
         <div className="alert ok">You&apos;re all set. Welcome to AMBIT Intelligence! Tip: on your phone, use Share → &ldquo;Add to Home Screen&rdquo; to open it like an app.</div>
+      ) : null}
+      {healthDown.length ? (
+        <Link href="/admin/status" className="alert err" style={{ alignItems: "center" }}>
+          <CircleAlert size={18} />
+          <span className="grow"><b>Down right now:</b> {healthDown.join(", ")}. Tap for the fix.</span>
+          <ChevronRight size={18} />
+        </Link>
       ) : null}
       {/* Admins see these in the "Waiting on you" card instead. */}
       {pending > 0 && !w.admin ? (

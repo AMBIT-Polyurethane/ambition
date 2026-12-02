@@ -3,13 +3,28 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { modelInfo } from "@/lib/assistant/config";
 import { shrinkImage } from "@/lib/image-shrink";
+import { claudeTurnedAway } from "@/lib/health";
 
 // Shared pieces for the app's Claude features (Ask AMBIT, order intake, complaint reports).
 
 export const claudeReady = () => Boolean(process.env.ANTHROPIC_API_KEY?.trim());
 
+/**
+ * Every Claude call goes through this: when Anthropic turns one away (a bad key, no credit), the admins are
+ * alerted right then (lib/health), instead of finding out when someone in the warehouse hits it.
+ */
+export const watchedFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const res = await fetch(input, init);
+  if (res.status === 401 || res.status === 403) await claudeTurnedAway();
+  else if (res.status === 400) {
+    const body = await res.clone().text().catch(() => "");
+    if (/credit balance|billing/i.test(body)) await claudeTurnedAway();
+  }
+  return res;
+}) as typeof fetch;
+
 export function claude(opts?: { timeout?: number; maxRetries?: number }): Anthropic {
-  return new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: opts?.maxRetries ?? 2, timeout: opts?.timeout ?? 100_000 });
+  return new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: opts?.maxRetries ?? 2, timeout: opts?.timeout ?? 100_000, fetch: watchedFetch });
 }
 
 type UsageLike = {
@@ -45,8 +60,10 @@ export async function photoBlocks(supabase: SupabaseClient, paths: string[], own
 export function friendlyClaudeError(e: unknown): string {
   const status = (e as { status?: number })?.status;
   const msg = String((e as { message?: string })?.message ?? e);
-  if (status === 401 || /authentication|api[_ -]?key/i.test(msg)) return "The app's connection to Claude isn't working (an admin needs to check ANTHROPIC_API_KEY in Vercel).";
-  if (/credit balance|billing/i.test(msg)) return "The app's Claude account is out of credit. An admin needs to add credit in the Anthropic Console (Billing).";
+  // Staff just need to know it's not them, they can keep going, and the admins already know (lib/health alerts them).
+  if (status === 401 || status === 403 || /authentication|api[_ -]?key|credit balance|billing/i.test(msg)) {
+    return "The AI reader is down right now and the admins have been alerted. Everything you added is saved, so keep going and tap it again later.";
+  }
   if (status === 429 || status === 529 || /overloaded|rate limit/i.test(msg)) return "Claude is busy right now. Try again in a minute.";
   return "Something went wrong reading that. Try again in a moment.";
 }
@@ -139,7 +156,7 @@ export async function streamForm<T>(opts: {
   /** Ask the API to refuse (not shrink) a too-big image. Not needed for a picture every model takes as it is. */
   guardImages?: boolean;
 }): Promise<{ data: T; usage: Anthropic.Messages.Usage; ms: number }> {
-  const api = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 14 * 60_000 });
+  const api = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 14 * 60_000, fetch: watchedFetch });
   const t0 = Date.now();
   // What this model accepts is learned as we go: a request it turns down is asked again without that part.
   const opt = { effort: opts.effort ?? null, guard: opts.guardImages !== false, form: "schema" as "schema" | "tool" };

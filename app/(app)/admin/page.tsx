@@ -78,6 +78,7 @@ export default async function AdminPage() {
           tiles={[
             { key: "orders", href: "/orders?status=new", icon: "cart", title: "Orders", sub: `${newOrders.count ?? 0} new`, badge: newOrders.count ?? 0 },
             { key: "inventory", href: "/admin/inventory", icon: "boxes", title: "Inventory", sub: "Spreadsheet connection" },
+            { key: "status", href: "/admin/status", icon: "shield", title: "System status", sub: "Claude, database, email, texting: checked hourly" },
             { key: "check", href: "/admin/data-check", icon: "shield", title: "Data check", sub: "What needs fixing, and who" },
             { key: "expenses", href: "/admin/expenses", icon: "receipt", title: "Expense reports", sub: "Approvals and the Chase statement" },
             { key: "forms", href: "/admin/forms", icon: "form", title: "Forms hub", sub: "Credit apps, account setups" },

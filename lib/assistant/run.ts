@@ -1,5 +1,6 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import { watchedFetch } from "@/lib/ai/claude";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { COMPLAINT_MARK, KINDS, NO_SOURCE_MARK, modelInfo, type AiSettings, type AiSource } from "@/lib/assistant/config";
 import { photoBlocks } from "@/lib/ai/claude";
@@ -90,8 +91,9 @@ function historyMessages(rows: HistoryRow[]): Msg[] {
 function friendlyError(e: unknown): string {
   const status = (e as { status?: number })?.status;
   const msg = String((e as { message?: string })?.message ?? e);
-  if (status === 401 || /authentication|api[_ -]?key/i.test(msg)) return "Ask AMBIT's connection to Claude isn't working (an admin needs to check ANTHROPIC_API_KEY in Vercel).";
-  if (/credit balance|billing/i.test(msg)) return "Ask AMBIT is out of credit. An admin needs to add credit in the Anthropic Console (Billing).";
+  if (status === 401 || status === 403 || /authentication|api[_ -]?key|credit balance|billing/i.test(msg)) {
+    return "Ask AMBIT is down right now and the admins have been alerted. Try again a little later.";
+  }
   if (status === 429 || status === 529 || /overloaded|rate limit/i.test(msg)) return "Ask AMBIT is busy right now. Try again in a minute.";
   if (status === 404 || /not_found_error|model.*(not found|does not exist)/i.test(msg)) return "The AI model picked in Admin → Ask AMBIT isn't available. Pick another model there.";
   return "Something went wrong while answering. Try again in a moment.";
@@ -123,7 +125,7 @@ export async function runAnswer(opts: {
   extra?: ExtraTools;
 }): Promise<Answer> {
   const { supabase, profile, settings, question, emit, extra } = opts;
-  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 100_000 });
+  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 100_000, fetch: watchedFetch });
   const model = modelInfo(settings.model);
   let webOn = settings.web_lookups && settings.allowed_sites.length > 0;
   const base = systemPrompt(profile, settings, webOn);

@@ -6148,3 +6148,9 @@ body:has(.adc) { background: #f4f4f2; }
   .comm-table td:first-child .tiny { display: block; }
   .comm-table th, .comm-table td { padding-left: 7px; padding-right: 7px; }
 }
+
+/* System status (Admin) */
+.health-ok .health-ic { color: var(--ok); }
+.health-down { border-color: var(--red) !important; }
+.health-down .health-ic { color: var(--err-text); }
+.health-off .health-ic, .health-unknown .health-ic { color: var(--text3); }
