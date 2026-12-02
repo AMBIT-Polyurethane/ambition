@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireEmployee } from "@/lib/session";
 import { dateShort, money } from "@/lib/format";
-import { atRisk, buckets, cleanMonth, loadCommissions, loadRates, monthName, riskFirst, riskText, whatSold, type CommRow } from "@/lib/commissions";
+import { atRisk, buckets, cleanMonth, isSampleMonth, loadCommissions, loadRates, monthName, riskFirst, riskText, sampleBuckets, whatSold, type CommRow } from "@/lib/commissions";
 import { PrintButton } from "@/components/print-button";
 import { TopBar } from "@/components/ui";
 
@@ -18,9 +18,11 @@ export default async function CommissionStatementPage({ searchParams }: { search
   if (profile.role !== "admin") redirect("/commissions");
   const m = cleanMonth(sp.m);
   const one = sp.rep && /^[0-9a-f-]{36}$/i.test(sp.rep) ? sp.rep : null;
-  const [{ rows, error }, rates, { data: reps }] = await Promise.all([
-    loadCommissions(supabase, one),
-    loadRates(supabase),
+  // A month before the plan started shows as a sample statement: that month's orders, never owed (0129).
+  const rates = await loadRates(supabase);
+  const sample = isSampleMonth(m, rates);
+  const [{ rows, error }, { data: reps }] = await Promise.all([
+    loadCommissions(supabase, one, sample ? `${m}-01` : null),
     supabase.from("commission_reps").select("user_id, foam_per_set, active, profile:profiles(full_name, email)"),
   ]);
   if (error) return <main className="shell"><TopBar title="Commission statement" back="/commissions/admin" /><div className="alert err">{error}</div></main>;
@@ -69,12 +71,12 @@ export default async function CommissionStatementPage({ searchParams }: { search
       </div>
       {list.length === 0 ? <p className="muted">No reps on commission.</p> : null}
       {list.map((rep) => {
-        const b = buckets(rows.filter((r) => r.rep_id === rep.user_id), m);
+        const b = (sample ? sampleBuckets : buckets)(rows.filter((r) => r.rep_id === rep.user_id), m);
         return (
           <article key={rep.user_id} className="paper comm-statement">
             <header className="paper-head">
               <div>
-                <div className="paper-brand">AMBIT <span>POLYURETHANE</span> <i>COMMISSION STATEMENT</i></div>
+                <div className="paper-brand">AMBIT <span>POLYURETHANE</span> <i>COMMISSION STATEMENT{sample ? " · SAMPLE, NOT OWED" : ""}</i></div>
                 <h1>{rep.name}</h1>
                 <div className="paper-sub">{label}</div>
               </div>
@@ -84,14 +86,24 @@ export default async function CommissionStatementPage({ searchParams }: { search
                 <dt>Printed</dt><dd>{printed}</dd>
               </dl>
             </header>
+            {sample ? (
+              <p className="paper-warn">
+                Sample: commissions start {monthName(rates.start.slice(0, 7))}. This shows what {label}&apos;s completed orders would pay under the plan and where each
+                stands today. Nothing on this page is owed.
+              </p>
+            ) : null}
             <div className="paper-tiles">
-              <div><span>Commission earned</span><b>{money(b.earnedT)}</b><span>{b.earned.length} {b.earned.length === 1 ? "order" : "orders"} paid in {label}</span></div>
+              <div><span>{sample ? "Customer paid" : "Commission earned"}</span><b>{money(b.earnedT)}</b><span>{b.earned.length} {b.earned.length === 1 ? "order" : "orders"} {sample ? "paid so far" : `paid in ${label}`}</span></div>
               <div><span>Still pending</span><b>{money(b.pendingT)}</b><span>{b.pending.length} waiting on the customer</span></div>
               <div><span>No commission</span><b>{money(b.forfeitedT)}</b><span>Paid over {rates.late_days} days past due</span></div>
-              <div><span>This check</span><b>{money(b.earnedT)}</b><span>Commission earned</span></div>
+              {sample ? (
+                <div><span>All {label} orders</span><b>{money(b.earnedT + b.pendingT + b.forfeitedT)}</b><span>{b.earned.length + b.pending.length + b.forfeited.length} completed in {label}</span></div>
+              ) : (
+                <div><span>This check</span><b>{money(b.earnedT)}</b><span>Commission earned</span></div>
+              )}
             </div>
-            <h2>Earned in {label}</h2>
-            {b.earned.length ? table(b.earned, true) : <p className="paper-notes">No customer payments in {label}.</p>}
+            <h2>{sample ? `${label} orders the customer paid` : `Earned in ${label}`}</h2>
+            {b.earned.length ? table(b.earned, true) : <p className="paper-notes">{sample ? "None paid yet." : `No customer payments in ${label}.`}</p>}
             {b.forfeited.length ? (<><h2>No commission (more than {rates.late_days} days past due)</h2>{table(b.forfeited, true)}</>) : null}
             {b.pending.length ? (
               <>

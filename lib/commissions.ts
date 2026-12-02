@@ -67,8 +67,12 @@ export const COMM_STATUS: Record<CommStatus, { label: string; pill: string }> = 
 const NUMS = ["sales", "foam_sets", "foam_comm", "batt_sqft", "batt_comm", "blowin_bags", "blowin_comm", "other_sales", "other_comm", "commission"] as const;
 
 /** Every commissionable order (a rep gets only their own; admins pass a rep or null for everyone). */
-export async function loadCommissions(db: SupabaseClient, rep: string | null): Promise<{ rows: CommRow[]; error: string | null }> {
-  const { data, error } = await db.rpc("commission_orders", { p_rep: rep });
+export async function loadCommissions(db: SupabaseClient, rep: string | null, from?: string | null): Promise<{ rows: CommRow[]; error: string | null }> {
+  // from: admins only, a month before the plan started (0129). Without it the database uses the real start date.
+  const { data, error } = await db.rpc("commission_orders", from ? { p_rep: rep, p_from: from } : { p_rep: rep });
+  if (error && from && /p_from|function .*does not exist|schema cache/i.test(error.message)) {
+    return { rows: [], error: "Looking at months before the plan started needs database update 0129 first." };
+  }
   if (error) {
     return { rows: [], error: /commission_orders|schema cache|does not exist/i.test(error.message) ? "Commissions need database update 0128 first." : error.message };
   }
@@ -110,6 +114,24 @@ export function buckets(rows: CommRow[], m: string) {
   const earned = rows.filter((r) => r.status === "earned" && inMonth(r));
   const forfeited = rows.filter((r) => r.status === "forfeited" && inMonth(r));
   const pending = rows.filter((r) => r.status === "pending");
+  const sum = (list: CommRow[]) => Math.round(list.reduce((s, r) => s + r.commission, 0) * 100) / 100;
+  return { earned, forfeited, pending, earnedT: sum(earned), forfeitedT: sum(forfeited), pendingT: sum(pending) };
+}
+
+/** A month before the plan started (Dec 1, 2026): admins can see it as a sample, never owed. */
+export function isSampleMonth(m: string, rates: Pick<CommRates, "start">): boolean {
+  return m < rates.start.slice(0, 7);
+}
+
+/**
+ * A sample month: just that month's completed orders, and where each stands now (earned if the customer has paid,
+ * pending, or no commission). Shows what the month's business pays under the plan.
+ */
+export function sampleBuckets(rows: CommRow[], m: string) {
+  const mine = rows.filter((r) => r.completed_on.slice(0, 7) === m);
+  const earned = mine.filter((r) => r.status === "earned");
+  const forfeited = mine.filter((r) => r.status === "forfeited");
+  const pending = mine.filter((r) => r.status === "pending");
   const sum = (list: CommRow[]) => Math.round(list.reduce((s, r) => s + r.commission, 0) * 100) / 100;
   return { earned, forfeited, pending, earnedT: sum(earned), forfeitedT: sum(forfeited), pendingT: sum(pending) };
 }
