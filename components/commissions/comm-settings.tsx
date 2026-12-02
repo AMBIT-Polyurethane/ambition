@@ -69,6 +69,7 @@ export function CommRates({ rates }: { rates: Rates }) {
     blowin_per_bag: String(rates.blowin_per_bag),
     other_pct: String(rates.other_pct),
     late_days: String(rates.late_days),
+    warn_days: String(rates.warn_days),
     ...Object.fromEntries(BATT_RS.map((r) => [`r${r}`, String(rates.batt_psf[r] ?? "")])),
   });
   const [msg, setMsg] = useState<Msg>(null);
@@ -89,7 +90,8 @@ export function CommRates({ rates }: { rates: Rates }) {
         {num("blowin_per_bag", "Blow-in per bag")}
         <label className="field"><span className="label">Blow-in starts</span><input className="input sm" type="date" value={v.blowin_start} onChange={(e) => set("blowin_start", e.target.value)} /></label>
         {num("other_pct", "Everything else, % of sale", "", 70)}
-        {num("late_days", "No commission if paid this many days late", "", 70)}
+        {num("warn_days", "Red warning at this many days past due", "", 70)}
+        {num("late_days", "No commission at this many days past due", "", 70)}
         <label className="field"><span className="label">Orders count from</span><input className="input sm" type="date" value={v.start} onChange={(e) => set("start", e.target.value)} /></label>
       </div>
       <div className="row wrap" style={{ gap: 10, alignItems: "center" }}>

@@ -68,6 +68,7 @@ export async function saveCommissionRates(input: Record<string, string>): Promis
     blowin_per_bag: n(input.blowin_per_bag, cur.blowin_per_bag, 100),
     other_pct: n(input.other_pct, cur.other_pct, 50),
     late_days: Math.round(n(input.late_days, cur.late_days, 365)),
+    warn_days: Math.round(n(input.warn_days, cur.warn_days, 365)),
     batt_psf,
   };
   const { error } = await s.supabase

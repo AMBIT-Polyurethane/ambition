@@ -6154,3 +6154,12 @@ body:has(.adc) { background: #f4f4f2; }
 .health-down { border-color: var(--red) !important; }
 .health-down .health-ic { color: var(--err-text); }
 .health-off .health-ic, .health-unknown .health-ic { color: var(--text3); }
+/* Commissions: pending over 60 days past due (Al: lost at 90) */
+.comm-table tr.comm-risk td { background: var(--red-soft); }
+.comm-table tr.comm-risk td.strong { color: var(--err-text); }
+.comm-risk-note { display: inline-flex; align-items: flex-start; gap: 4px; margin-top: 3px; font-size: 12px; font-weight: 700; color: var(--err-text); white-space: normal; }
+.comm-risk-cell { color: var(--err-text); font-weight: 800; }
+.paper-table tr.comm-risk td { background: #fee2e2; color: #991b1b; }
+.paper-table tr.comm-risk .comm-risk-note { color: #b91c1c; font-size: 11.5px; }
+.paper .comm-risk-warn { background: #fee2e2; color: #991b1b; font-weight: 700; }
+@media print { .paper-table tr.comm-risk td { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .paper .comm-risk-warn { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }

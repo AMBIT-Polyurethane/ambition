@@ -3,7 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 // Sales commissions (0128). Worked out live by the database from completed orders, so it's always current:
 //   pending   = order complete, the customer hasn't paid
 //   earned    = the customer paid (counts in the month they paid)
-//   forfeited = paid more than 30 days past due (or still unpaid by then): no commission
+//   forfeited = paid more than 90 days past due (or still unpaid by then): no commission
+//   Pending over 60 days past due shows in red: the commission is lost at 90 (Al's rule).
 
 export type CommStatus = "pending" | "earned" | "forfeited";
 
@@ -41,6 +42,8 @@ export type CommRates = {
   blowin_per_bag: number;
   other_pct: number;
   late_days: number;
+  /** Pending this many days past due shows in red with a warning. */
+  warn_days: number;
   batt_psf: Record<string, number>;
 };
 
@@ -49,7 +52,8 @@ export const DEFAULT_RATES: CommRates = {
   blowin_start: "2027-01-01",
   blowin_per_bag: 0.45,
   other_pct: 1.5,
-  late_days: 30,
+  late_days: 90,
+  warn_days: 60,
   batt_psf: { "11": 0.005, "13": 0.0075, "15": 0.0075, "19": 0.01, "30": 0.015, "38": 0.02 },
 };
 export const BATT_RS = ["11", "13", "15", "19", "30", "38"];
@@ -118,4 +122,30 @@ export function whatSold(r: CommRow, money: (n: number) => string): string {
   if (r.blowin_bags) out.push(`${r.blowin_bags} ${r.blowin_bags === 1 ? "bag" : "bags"} blow-in${r.blowin_comm ? "" : " (not counted yet)"}`);
   if (r.other_sales) out.push(`${money(r.other_sales)} other`);
   return out.join(" · ") || "No commissionable items";
+}
+
+/** Days past due today (Central), or 0. */
+export function daysPastDue(due: string | null): number {
+  if (!due) return 0;
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+  const d = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${due.slice(0, 10)}T00:00:00Z`)) / 86_400_000);
+  return d > 0 ? d : 0;
+}
+
+/** Pending and far enough past due that the commission is about to be lost (shown in red). */
+export function atRisk(r: CommRow, rates: Pick<CommRates, "warn_days">): boolean {
+  return r.status === "pending" && daysPastDue(r.due_on) > rates.warn_days;
+}
+
+/** "75 days past due. Commission is lost at 90 days past due." */
+export function riskText(r: CommRow, rates: Pick<CommRates, "late_days">): string {
+  return `${daysPastDue(r.due_on)} days past due. Commission is lost if it goes ${rates.late_days} days past due.`;
+}
+
+/** Orders about to lose their commission first (most days past due on top), then the rest as they were. */
+export function riskFirst(rows: CommRow[], rates: Pick<CommRates, "warn_days">): CommRow[] {
+  return rows
+    .map((r, i) => ({ r, i, risk: atRisk(r, rates) ? daysPastDue(r.due_on) : -1 }))
+    .sort((a, b) => b.risk - a.risk || a.i - b.i)
+    .map((x) => x.r);
 }

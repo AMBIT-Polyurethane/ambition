@@ -208,7 +208,8 @@ insert into public.app_settings (key, value) values ('commission_rates', jsonb_b
   'blowin_start', '2027-01-01',
   'blowin_per_bag', 0.45,
   'other_pct', 1.5,
-  'late_days', 30,
+  'late_days', 90,
+  'warn_days', 60,
   'batt_psf', jsonb_build_object('11', 0.005, '13', 0.0075, '15', 0.0075, '19', 0.01, '30', 0.015, '38', 0.02)
 )) on conflict (key) do nothing;
 
@@ -222,8 +223,9 @@ on conflict (user_id) do nothing;
 
 -- Every completed order since the start date, with its commission and where it stands:
 --   pending   = order complete, the customer hasn't paid yet
---   earned    = the customer paid (no more than 30 days past the due date)
---   forfeited = paid more than 30 days late, or still unpaid 30 days past due: no commission
+--   earned    = the customer paid (no more than 90 days past the due date)
+--   forfeited = paid more than 90 days past due, or still unpaid 90 days past due: no commission
+-- (Over 60 days past due, the reports show it in red: the commission is lost at 90.)
 -- Paid date: an admin's date, else prepaid / COD (paid at the order), else the QuickBooks invoice closing in an A/R
 -- import, else the invoice was entered before the last A/R import but wasn't open in it (paid by then).
 -- A rep gets only their own (p_rep is ignored); admins get one rep or everyone (p_rep null).
@@ -254,7 +256,7 @@ begin
   v_blow := coalesce(nullif(cfg->>'blowin_start', '')::date, date '2027-01-01');
   v_bag := coalesce((cfg->>'blowin_per_bag')::numeric, 0.45);
   v_pct := coalesce((cfg->>'other_pct')::numeric, 1.5);
-  v_late := coalesce((cfg->>'late_days')::int, 30);
+  v_late := coalesce((cfg->>'late_days')::int, 90);
   return query
   with o as (
     select o.id, o.order_no, o.sales_rep_id, coalesce(pf.full_name, pf.email) as rname, o.company_name as cname,
@@ -374,6 +376,10 @@ begin
 end $fn$;
 revoke all on function public.commission_rep_set(uuid, numeric, boolean) from public, anon;
 grant execute on function public.commission_rep_set(uuid, numeric, boolean) to authenticated;
+
+-- Al's rule: lost at 90 days past due (red warning from 60). Fixes the setting if an earlier copy of this file said 30.
+update public.app_settings set value = value || '{"late_days": 90, "warn_days": 60}'::jsonb
+ where key = 'commission_rates' and coalesce((value->>'late_days')::int, 30) = 30;
 
 notify pgrst, 'reload schema';
 

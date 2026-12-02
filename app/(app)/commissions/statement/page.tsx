@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireEmployee } from "@/lib/session";
 import { dateShort, money } from "@/lib/format";
-import { buckets, cleanMonth, loadCommissions, loadRates, monthName, whatSold, type CommRow } from "@/lib/commissions";
+import { atRisk, buckets, cleanMonth, loadCommissions, loadRates, monthName, riskFirst, riskText, whatSold, type CommRow } from "@/lib/commissions";
 import { PrintButton } from "@/components/print-button";
 import { TopBar } from "@/components/ui";
 
@@ -40,11 +40,11 @@ export default async function CommissionStatementPage({ searchParams }: { search
           <tr><th>Order</th><th>Customer</th><th>What sold</th><th>Completed</th>{paidCol ? <th>Paid</th> : <th>Due</th>}<th className="r">Commission</th></tr>
         </thead>
         <tbody>
-          {list.map((r) => (
-            <tr key={r.order_id}>
+          {riskFirst(list, rates).map((r) => (
+            <tr key={r.order_id} className={atRisk(r, rates) ? "comm-risk" : undefined}>
               <td className="strong">#{r.order_no}{r.invoice_no ? <div className="muted">Inv {r.invoice_no}</div> : null}</td>
               <td>{r.company_name}</td>
-              <td className="muted">{whatSold(r, money)}{r.status === "forfeited" ? <div>{r.reason}</div> : null}</td>
+              <td className="muted">{whatSold(r, money)}{r.status === "forfeited" ? <div>{r.reason}</div> : null}{atRisk(r, rates) ? <div className="comm-risk-note">{riskText(r, rates)}</div> : null}</td>
               <td>{dateShort(r.completed_on)}</td>
               <td>{paidCol ? (r.paid_on ? dateShort(r.paid_on) : "") : dateShort(r.due_on)}</td>
               <td className="r strong">{money(r.commission)}</td>
@@ -87,17 +87,27 @@ export default async function CommissionStatementPage({ searchParams }: { search
             <div className="paper-tiles">
               <div><span>Commission earned</span><b>{money(b.earnedT)}</b><span>{b.earned.length} {b.earned.length === 1 ? "order" : "orders"} paid in {label}</span></div>
               <div><span>Still pending</span><b>{money(b.pendingT)}</b><span>{b.pending.length} waiting on the customer</span></div>
-              <div><span>No commission</span><b>{money(b.forfeitedT)}</b><span>Paid over {rates.late_days} days late</span></div>
+              <div><span>No commission</span><b>{money(b.forfeitedT)}</b><span>Paid over {rates.late_days} days past due</span></div>
               <div><span>This check</span><b>{money(b.earnedT)}</b><span>Commission earned</span></div>
             </div>
             <h2>Earned in {label}</h2>
             {b.earned.length ? table(b.earned, true) : <p className="paper-notes">No customer payments in {label}.</p>}
-            {b.forfeited.length ? (<><h2>No commission (paid more than {rates.late_days} days late)</h2>{table(b.forfeited, true)}</>) : null}
-            {b.pending.length ? (<><h2>Pending: paid when the customer pays</h2>{table(b.pending, false)}</>) : null}
+            {b.forfeited.length ? (<><h2>No commission (more than {rates.late_days} days past due)</h2>{table(b.forfeited, true)}</>) : null}
+            {b.pending.length ? (
+              <>
+                <h2>Pending: paid when the customer pays</h2>
+                {b.pending.some((r) => atRisk(r, rates)) ? (
+                  <p className="paper-warn comm-risk-warn">
+                    Orders in red are more than {rates.warn_days} days past due. The commission will be lost if the customer goes {rates.late_days} days past due.
+                  </p>
+                ) : null}
+                {table(b.pending, false)}
+              </>
+            ) : null}
             <p className="paper-foot">
               Rates: foam {money(rep.foam_per_set)} a set (2 drums; a tote is 5 drums) · batts per sq ft {psf} · blow-in {money(rates.blowin_per_bag)} a bag from{" "}
               {dateShort(rates.blowin_start)} · everything else {rates.other_pct}% of the sale price. Commission is earned when the customer pays, and isn&apos;t paid
-              when they pay more than {rates.late_days} days past due. Questions: ask Al.
+              when they pay more than {rates.late_days} days past due (red from {rates.warn_days} days past due). Questions: ask Al.
             </p>
           </article>
         );

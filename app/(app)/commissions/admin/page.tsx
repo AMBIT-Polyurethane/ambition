@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { ChevronLeft, ChevronRight, Printer, Radio } from "lucide-react";
 import { requireEmployee } from "@/lib/session";
 import { money } from "@/lib/format";
-import { buckets, cleanMonth, loadCommissions, loadRates, monthName, shiftMonth, type CommRow } from "@/lib/commissions";
+import { atRisk, buckets, cleanMonth, loadCommissions, loadRates, monthName, shiftMonth, type CommRow } from "@/lib/commissions";
 import { TopBar } from "@/components/ui";
 import { CommTable } from "@/components/commissions/comm-table";
 import { LiveRefresh } from "@/components/commissions/live";
@@ -63,8 +63,8 @@ export default async function CommissionsAdminPage({ searchParams }: { searchPar
 
       <div className="ihub-kpis">
         <div className="ihub-kpi"><span className="l">Earned in {label}</span><b>{money(all.earnedT)}</b><span className="s">To pay with this month&apos;s checks</span></div>
-        <div className="ihub-kpi warn"><span className="l">Pending (all reps)</span><b>{money(all.pendingT)}</b><span className="s">{all.pending.length} orders waiting on the customer to pay</span></div>
-        <div className="ihub-kpi"><span className="l">No commission in {label}</span><b>{money(all.forfeitedT)}</b><span className="s">Paid over {rates.late_days} days late</span></div>
+        <div className="ihub-kpi warn"><span className="l">Pending (all reps)</span><b>{money(all.pendingT)}</b><span className="s">{all.pending.length} orders waiting on the customer to pay{all.pending.some((r) => atRisk(r, rates)) ? ` · ${all.pending.filter((r) => atRisk(r, rates)).length} over ${rates.warn_days} days past due` : ""}</span></div>
+        <div className="ihub-kpi"><span className="l">No commission in {label}</span><b>{money(all.forfeitedT)}</b><span className="s">Paid over {rates.late_days} days past due</span></div>
         <div className="ihub-kpi"><span className="l">Reps on commission</span><b>{repList.filter((r) => r.active).length}</b><span className="s">Rates below</span></div>
       </div>
 
@@ -72,7 +72,7 @@ export default async function CommissionsAdminPage({ searchParams }: { searchPar
         <b>By rep, {label}</b>
         <div className="cr-wrap">
           <table className="cr-table">
-            <thead><tr><th>Rep</th><th>Earned</th><th>Pending</th><th>No commission</th><th>Foam per set</th><th aria-label="Statement" /></tr></thead>
+            <thead><tr><th>Rep</th><th>Earned</th><th>Pending</th><th>Over {rates.warn_days} days past due</th><th>No commission</th><th>Foam per set</th><th aria-label="Statement" /></tr></thead>
             <tbody>
               {repList.map((r) => {
                 const x = byRep(r.user_id);
@@ -81,13 +81,14 @@ export default async function CommissionsAdminPage({ searchParams }: { searchPar
                     <td><Link href={q({ rep: rep === r.user_id ? null : r.user_id })}>{r.name}</Link>{r.active ? null : <span className="tiny faint"> · off</span>}</td>
                     <td className="strong">{money(x.earnedT)}</td>
                     <td>{money(x.pendingT)}</td>
+                    {(() => { const r = x.pending.filter((o) => atRisk(o, rates)); return <td className={r.length ? "comm-risk-cell" : undefined}>{r.length ? `${r.length} · ${money(r.reduce((t, o) => t + o.commission, 0))}` : "None"}</td>; })()}
                     <td>{money(x.forfeitedT)}</td>
                     <td>{money(r.foam_per_set)}</td>
                     <td><Link className="b2 quiet sm" href={`/commissions/statement?m=${m}&rep=${r.user_id}`} target="_blank"><Printer size={14} /> Statement</Link></td>
                   </tr>
                 );
               })}
-              {!repList.length ? <tr><td colSpan={6} className="muted">No reps on commission yet. Add them below.</td></tr> : null}
+              {!repList.length ? <tr><td colSpan={7} className="muted">No reps on commission yet. Add them below.</td></tr> : null}
             </tbody>
           </table>
         </div>
@@ -98,15 +99,15 @@ export default async function CommissionsAdminPage({ searchParams }: { searchPar
           <b>{rep ? `${nameOf(rep)}: ` : ""}Pending</b>
           {rep ? <Link className="small" href={q({ rep: null })}>Show every rep</Link> : null}
         </div>
-        <CommTable rows={sb.pending} admin showRep={!rep} empty="Nothing pending." />
+        <CommTable rows={sb.pending} rates={rates} admin showRep={!rep} empty="Nothing pending." />
       </section>
       <section className="card col" style={{ gap: 10 }}>
         <b>{rep ? `${nameOf(rep)}: ` : ""}Earned in {label}</b>
-        <CommTable rows={sb.earned} admin showRep={!rep} empty={`Nothing paid in ${label}.`} />
+        <CommTable rows={sb.earned} rates={rates} admin showRep={!rep} empty={`Nothing paid in ${label}.`} />
       </section>
       <section className="card col" style={{ gap: 10 }}>
         <b>{rep ? `${nameOf(rep)}: ` : ""}No commission in {label}</b>
-        <CommTable rows={sb.forfeited} admin showRep={!rep} empty="None." />
+        <CommTable rows={sb.forfeited} rates={rates} admin showRep={!rep} empty="None." />
       </section>
 
       <section className="card col" style={{ gap: 12 }}>
