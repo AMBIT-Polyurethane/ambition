@@ -54,8 +54,25 @@ const s = StyleSheet.create({
 
 const AMBIT_PHONE = "(817) 677-1200";
 
+/** A price request's batt prices by R-value and facing (per sq ft), for the second page of a sample estimate. */
+function battTable(est: Estimate, items: EstimateItem[]): { r: number; K?: number; U?: number }[] {
+  if (!est.prf_id) return [];
+  const by = new Map<number, { r: number; K?: number; U?: number }>();
+  for (const it of items) {
+    if (it.basis !== "sqft" || it.per_price === null) continue;
+    const m = /^R-?\s*(\d{2})\s*([KU])/i.exec(it.name.trim());
+    if (!m) continue;
+    const r = Number(m[1]);
+    const row = by.get(r) ?? { r };
+    row[m[2].toUpperCase() as "K" | "U"] = Number(it.per_price);
+    by.set(r, row);
+  }
+  return [...by.values()].sort((a, b) => a.r - b.r);
+}
+
 function EstimatePdf({ est, items, branchName, rep }: { est: Estimate; items: EstimateItem[]; branchName: string | null; rep: { name: string | null; email: string | null } }) {
   const no = estNo(est.est_no);
+  const batts = battTable(est, items);
   const taxLine =
     est.tax_exempt ? "Sales tax (exempt)" : est.tax_rate === null ? "Sales tax" : `Sales tax (${Number(est.tax_rate).toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}%)`;
   return (
@@ -112,7 +129,11 @@ function EstimatePdf({ est, items, branchName, rep }: { est: Estimate; items: Es
               <Text style={[s.td, s.cSku, s.skuText]}>{it.sku}</Text>
               <View style={[s.td, s.cDesc]}>
                 <Text>{it.name}</Text>
-                {it.basis === "lb" && it.per_price !== null && !parts ? <Text style={s.small}>{money(it.per_price)}/lb</Text> : null}
+                {it.basis === "lb" && it.per_price !== null && !parts ? (
+                  <Text style={s.small}>
+                    {money(it.per_price)}/lb{it.unit === "set" && it.unit_price ? ` x ${Math.round(it.unit_price / it.per_price).toLocaleString("en-US")} lb (A + B)` : ""}
+                  </Text>
+                ) : null}
                 {it.basis === "sqft" && it.per_price !== null ? <Text style={s.small}>${Number(it.per_price).toFixed(4)}/sq ft</Text> : null}
                 {parts ? <Text style={s.small}>{parts}</Text> : null}
               </View>
@@ -153,6 +174,41 @@ function EstimatePdf({ est, items, branchName, rep }: { est: Estimate; items: Es
         <Text style={s.foot} fixed>AMBIT Polyurethane · {no} · Unofficial estimate</Text>
         <Text style={s.pageNo} fixed render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
       </Page>
+      {batts.length ? (
+        <Page size="LETTER" style={s.page}>
+          <View style={s.topbar} fixed />
+          <View style={s.head}>
+            {/* eslint-disable-next-line jsx-a11y/alt-text */}
+            <Image src={LOGO_PNG} style={s.logo} />
+            <View style={s.ident}>
+              <Text style={s.kicker}>FIBERGLASS BATTS</Text>
+              <Text style={s.h1}>Your batt prices</Text>
+              <Text style={s.meta}>{no} · {est.company_name}</Text>
+            </View>
+          </View>
+          <Text style={[s.warnS, { marginTop: 12, fontSize: 8.4 }]}>
+            {est.prf_id ? "Proposed for you on your price request, pending approval. " : ""}Priced per square foot by R-value and facing; MSF is per 1,000 square feet. A bag is its square feet times the price per square foot.
+          </Text>
+          <View style={s.thead}>
+            <Text style={[s.th, { width: 70 }]}>R-VALUE</Text>
+            <Text style={[s.th, { flex: 1, textAlign: "right" }]}>KFT (KRAFT) / SQ FT</Text>
+            <Text style={[s.th, { flex: 1, textAlign: "right" }]}>KFT / MSF</Text>
+            <Text style={[s.th, { flex: 1, textAlign: "right" }]}>UNF (UNFACED) / SQ FT</Text>
+            <Text style={[s.th, { flex: 1, textAlign: "right" }]}>UNF / MSF</Text>
+          </View>
+          {batts.map((b) => (
+            <View key={b.r} style={s.tr} wrap={false}>
+              <Text style={[s.td, { width: 70, fontFamily: "Helvetica-Bold" }]}>R-{b.r}</Text>
+              <Text style={[s.td, { flex: 1, textAlign: "right" }]}>{b.K === undefined ? "–" : `$${b.K.toFixed(4)}`}</Text>
+              <Text style={[s.td, { flex: 1, textAlign: "right", fontFamily: "Helvetica-Bold" }]}>{b.K === undefined ? "–" : money(b.K * 1000)}</Text>
+              <Text style={[s.td, { flex: 1, textAlign: "right" }]}>{b.U === undefined ? "–" : `$${b.U.toFixed(4)}`}</Text>
+              <Text style={[s.td, { flex: 1, textAlign: "right", fontFamily: "Helvetica-Bold" }]}>{b.U === undefined ? "–" : money(b.U * 1000)}</Text>
+            </View>
+          ))}
+          <Text style={s.foot} fixed>AMBIT Polyurethane · {no} · Unofficial estimate</Text>
+          <Text style={s.pageNo} fixed render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
+        </Page>
+      ) : null}
     </Document>
   );
 }

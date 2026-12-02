@@ -93,6 +93,7 @@ declare
   pr   public.products;
   n    int := 0;
   up   numeric;
+  iso  numeric := coalesce((select public.price_lbs(i.id) from public.products i where upper(i.sku) = 'ISO' and i.active limit 1), 500);
 begin
   select * into me from public.profiles where id = auth.uid();
   select * into r from public.price_requests where id = p_request;
@@ -120,11 +121,21 @@ begin
     end if;
     select * into pr from public.products where id = pid;
     if pr.id is null then continue; end if;
+    n := n + 1;
+    -- Foam: one set (the B resin drum + the A ISO drum, both at the per-lb price), named for the foam only
+    -- ("AMBI-SEAL 5.0 Open Cell", no summer or winter).
+    if coalesce(l.basis, 'unit') = 'lb' then
+      up := round(l.requested_price * (coalesce(public.price_lbs(pr.id), 0) + iso), 2);
+      insert into public.estimate_items (estimate_id, sort, product_id, sku, name, unit, qty, unit_price, line_total, basis, per_price, price_source)
+      values (e_id, n, pr.id, coalesce(nullif(split_part(l.sku, ':', 2), ''), pr.sku),
+              coalesce(nullif(trim(l.name), ''), trim(regexp_replace(pr.name, '\s*[(,]?\s*(summer|winter|arctic)( blend)?\)?', '', 'gi'))),
+              'set', 1, up, up, 'lb', l.requested_price, 'price_request');
+      continue;
+    end if;
     up := case coalesce(l.basis, 'unit')
             when 'lb' then round(l.requested_price * public.price_lbs(pr.id), 2)
             when 'sqft' then round(l.requested_price * pr.sqft_per_unit, 2)
             else round(l.requested_price, 2) end;
-    n := n + 1;
     insert into public.estimate_items (estimate_id, sort, product_id, sku, name, unit, qty, unit_price, line_total, basis, per_price, price_source)
     values (e_id, n, pr.id, pr.sku, pr.name, pr.unit, 1, up, up, coalesce(l.basis, 'unit'),
             case when l.basis in ('lb', 'sqft') then l.requested_price end, 'price_request');
