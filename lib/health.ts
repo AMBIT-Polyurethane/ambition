@@ -77,7 +77,11 @@ async function checkEmail(): Promise<Check> {
   try {
     const res = await fetch("https://api.resend.com/domains", { headers: { Authorization: `Bearer ${key}` }, signal: timeout(15_000) });
     if (res.ok) return { ...base, state: "ok", detail: "Working." };
-    if (res.status === 401 || res.status === 403) return { ...base, state: "down", detail: `Resend turned the key away (${res.status}).` };
+    const body = (await res.text().catch(() => "")).slice(0, 300);
+    // A "Sending access" key (the safer kind) may send email but not list domains: Resend says restricted_api_key.
+    // That's a working key, not an outage.
+    if (/restricted_api_key|restricted to only send/i.test(body)) return { ...base, state: "ok", detail: "Working (a sending-only key)." };
+    if (/api key is invalid|invalid_api_key|missing_api_key/i.test(body)) return { ...base, state: "down", detail: "Resend says the key is invalid." };
     return { ...base, state: "unknown", detail: `Resend answered ${res.status}.` };
   } catch {
     return { ...base, state: "unknown", detail: "Couldn't reach Resend." };
