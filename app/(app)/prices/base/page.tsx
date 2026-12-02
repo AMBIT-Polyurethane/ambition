@@ -24,6 +24,21 @@ export default async function BasePricesPage() {
     allRows<{ product_id: string; price: number; basis: Basis; updated_by_name: string | null; updated_at: string }>((f, t) => supabase.from("base_prices").select("*").range(f, t)),
     supabase.from("price_changes").select("batch_id, company_id, product_id, new_price, basis, effective_on").is("company_id", null).is("applied_at", null).is("cancelled_at", null).order("effective_on"),
   ]);
+  // Admins: what we pay for each item, for the cost and margin columns (like the Black Friday sheet).
+  const admin = profile.role === "admin";
+  const costs: Record<string, number> = {};
+  if (admin) {
+    const [costRows, vendRes] = await Promise.all([
+      allRows<{ product_id: string; cost: number }>((f, t) => supabase.from("product_costs").select("product_id, cost").range(f, t)),
+      supabase.from("vendor_costs").select("product_id, cost").limit(5000),
+    ]);
+    for (const c of costRows) costs[c.product_id] = Number(c.cost);
+    const vend = new Map(((vendRes.data ?? []) as { product_id: string; cost: number }[]).map((v) => [v.product_id, Number(v.cost)]));
+    for (const p of items) {
+      const v = vend.get(p.id);
+      if (v !== undefined && ((p as { drop_ship_partner?: string | null }).drop_ship_partner || costs[p.id] === undefined)) costs[p.id] = v;
+    }
+  }
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
   const byId = new Map(baseRows.map((b) => [b.product_id, b]));
   // Foam and batts: their base price per lb / sq ft. Everything else: the list price.
@@ -41,7 +56,7 @@ export default async function BasePricesPage() {
         A customer&apos;s own price always wins. To raise many at once, use the pricing dashboard.
       </p>
       {pendRes.error ? <div className="alert warn small">Base prices need the 0106 database update first (Supabase &gt; SQL Editor).</div> : null}
-      <CustomerPrices mode="base" company="base" items={items} cats={(cats ?? []) as { id: string; name: string }[]} prices={prices} editable today={today} pending={(pendRes.data ?? []) as PendingChange[]} />
+      <CustomerPrices mode="base" company="base" admin={admin} costs={costs} items={items} cats={(cats ?? []) as { id: string; name: string }[]} prices={prices} editable today={today} pending={(pendRes.data ?? []) as PendingChange[]} />
     </main>
   );
 }

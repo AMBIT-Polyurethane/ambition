@@ -6165,3 +6165,7 @@ body:has(.adc) { background: #f4f4f2; }
 @media print { .paper-table tr.comm-risk td { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .paper .comm-risk-warn { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 /* ADC web orders: delete, after a second tap */
 .webo-del { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--red-soft); }
+/* PRF: suggested price in use; intumescent brand checkboxes */
+.prf-sug.on { cursor: default; color: var(--text3); font-weight: 600; }
+.prf-items:empty { display: none; }
+.prf-brands button { min-width: 0; }

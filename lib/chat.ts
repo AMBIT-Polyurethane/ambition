@@ -144,7 +144,7 @@ export async function unreadTotal(db: SupabaseClient): Promise<number> {
   return error ? 0 : Number(data ?? 0);
 }
 
-export type Todo = { id: number; text: string; due_on: string | null; channel_id: string | null; message_id: number | null; parent_id?: number | null; from_name: string | null; source: string; done_at: string | null; created_at: string };
+export type Todo = { id: number; text: string; due_on: string | null; channel_id: string | null; message_id: number | null; parent_id?: number | null; from_name: string | null; source: string; done_at: string | null; created_at: string; /** Where a to-do from somewhere else in the app opens (a price request, 0130). */ link?: string | null };
 export async function myTodos(db: SupabaseClient, uid: string, opts: { done?: boolean; limit?: number } = {}): Promise<Todo[]> {
   const cols = "id, text, due_on, channel_id, message_id, from_name, source, done_at, created_at";
   const run = (select: string) => {
@@ -153,7 +153,8 @@ export async function myTodos(db: SupabaseClient, uid: string, opts: { done?: bo
     return q.limit(opts.limit ?? 50);
   };
   // With the message's thread, so a to-do from a reply opens that thread.
-  let { data, error } = await run(`${cols}, message:chat_messages(parent_id)`);
+  let { data, error } = await run(`${cols}, link, message:chat_messages(parent_id)`);
+  if (error) ({ data, error } = await run(`${cols}, message:chat_messages(parent_id)`));
   if (error) ({ data, error } = await run(cols));
   if (error) return [];
   return ((data ?? []) as unknown as (Todo & { message?: { parent_id: number | null } | null })[]).map(({ message, ...t }) => ({ ...t, parent_id: message?.parent_id ?? null }));

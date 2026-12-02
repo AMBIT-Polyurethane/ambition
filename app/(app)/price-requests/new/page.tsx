@@ -3,7 +3,7 @@ import { requireEmployee } from "@/lib/session";
 import { can } from "@/lib/access";
 import { saleOn } from "@/lib/sale";
 import { priceRules } from "@/lib/price-requests";
-import { PRF_CATEGORIES } from "@/lib/prf";
+import { PRF_CATEGORIES, PRF_HIDE_SKUS } from "@/lib/prf";
 import { priceHints } from "@/lib/prf-suggest";
 import { serviceClient, serviceReady } from "@/lib/supabase/service";
 import { TopBar } from "@/components/ui";
@@ -25,7 +25,7 @@ export default async function NewPriceRequestPage({ searchParams }: { searchPara
     priceRules(supabase),
   ]);
   type P = { id: string; sku: string; name: string; unit: string; list_price: number | null; sale_price: number | null; sale_ends: string | null; category_id: string | null; admin_only?: boolean | null; sqft_per_unit: number | null };
-  const items: PrfItem[] = ((prods ?? []) as P[]).filter((p) => !p.admin_only).map((p) => ({ id: p.id, sku: p.sku, name: p.name, unit: p.unit, category_id: p.category_id,
+  const items: PrfItem[] = ((prods ?? []) as P[]).filter((p) => !p.admin_only && !PRF_HIDE_SKUS.includes(p.sku.toUpperCase())).map((p) => ({ id: p.id, sku: p.sku, name: p.name, unit: p.unit, category_id: p.category_id,
     list: saleOn(p.sale_price, p.sale_ends) ? Number(p.sale_price) : p.list_price === null ? null : Number(p.list_price), sqft_per_unit: p.sqft_per_unit === null ? null : Number(p.sqft_per_unit) }));
   // Suggested prices (0128): fiberglass from AMBIT's cost, the rest from the base price; flagged when under cost.
   // Costs are admin-only, so the server reads them and sends the page only the suggestions.

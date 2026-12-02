@@ -1,12 +1,12 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Building2, Check, CircleAlert, CircleCheck, FileSignature, LoaderCircle, Send, Sparkles, UserPlus } from "lucide-react";
 import { money, rate } from "@/lib/format";
 import { BASIS_LABEL, basisFor, type Basis } from "@/lib/prices";
-import { CUSTOMER_TYPES, EMPTY_CUSTOMER, linesOf, PRODUCT_LINES, QUOTE_TYPES, type LineKey, type PrfCustomer, type QuoteType } from "@/lib/prf";
-import { customerPricesFor, submitSmartPrf } from "@/app/(app)/price-requests/native-actions";
+import { brandOf, CUSTOMER_TYPES, EMPTY_CUSTOMER, INTUMESCENT_BRANDS, linesOf, PRODUCT_LINES, QUOTE_TYPES, type LineKey, type PrfCustomer, type QuoteType } from "@/lib/prf";
+import { customerPricesFor, foamSuggestions, submitSmartPrf, type FoamHint } from "@/app/(app)/price-requests/native-actions";
 import { SendLink } from "@/components/forms/send-link";
 import { FG_MARGINS, mid, type PriceHint, type Truck } from "@/lib/prf-suggest";
 import type { SampleResult } from "@/lib/prf-sample";
@@ -62,6 +62,12 @@ export function SmartPrf({ companies, items, rules, branch, startCompany, hints 
   const [msg, setMsg] = useState("");
   const [done, setDone] = useState<{ id: number; auto: number; lines: number; sample?: SampleResult | null } | null>(null);
   const [truck, setTruck] = useState<Truck | null>(null);
+  // Intumescents are picked by brand (all unchecked to start); foam suggestions come from nearby approved requests.
+  const [brands, setBrands] = useState<string[]>([]);
+  const [foamHints, setFoamHints] = useState<Record<string, FoamHint>>({});
+  const foamFor = useRef("");
+  /** What each box was filled with automatically: a box the rep clears or changes is left alone after that. */
+  const auto = useRef<Record<string, string>>({});
   const [pending, go] = useTransition();
   const top = useRef<HTMLDivElement>(null);
   const scrollTop = () => setTimeout(() => top.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 30);
@@ -89,56 +95,95 @@ export function SmartPrf({ companies, items, rules, branch, startCompany, hints 
   /** A price the way its box shows it: per sq ft to 4 decimals, per lb up to 4, everything else in dollars and cents. */
   const fmtP = (n: number, basis: Basis | "sqft" | "lb" | "unit") => (basis === "sqft" ? `$${n.toFixed(4)}` : basis === "lb" ? rate(n) : money(n));
   /**
-   * The suggested price for a box (0128). Fiberglass: the middle of the margin range for Full truck or Partial.
-   * Foam, intumescents, coatings: what an existing customer pays now, else the base price.
+   * The suggested price for a box (0128). Fiberglass: from AMBIT's cost for Full truck or Partial. Foam: what was
+   * approved lately for similar-size customers within 250 miles. Then what an existing customer pays now, else the
+   * base price. Only the price shows.
    */
-  const suggestion = (k: string, basis: "sqft" | "lb" | "unit", now?: number | null): { v: number; text: string } | null => {
+  const suggestion = (k: string, basis: "sqft" | "lb" | "unit", now?: number | null): { v: number } | null => {
     const h = hints[k];
-    if (h?.fg) {
-      if (!truck) return null;
-      const r = h.fg[truck];
-      const m = FG_MARGINS[truck][k === "type:fg:BLOWIN" ? "blowin" : "batt"];
-      return { v: mid(r, basis === "sqft"), text: `${fmtP(r[0], basis)} to ${fmtP(r[1], basis)} (${m[0]}-${m[1]}% margin)` };
-    }
-    if (now && now > 0) return { v: now, text: `${fmtP(now, basis)} (what they pay now)` };
-    if (h?.base) return { v: h.base, text: `${fmtP(h.base, basis)} (base price)` };
+    if (h?.fg) return truck ? { v: mid(h.fg[truck], basis === "sqft") } : null;
+    const fh = foamHints[k.replace(/^type:/, "")];
+    if (fh) return { v: fh.price };
+    if (now && now > 0) return { v: now };
+    if (h?.base) return { v: h.base };
     return null;
   };
-  /** Under the box: the suggestion (tap to use it) and a flag when the typed price is under AMBIT's cost. */
-  const hint = (k: string, basis: "sqft" | "lb" | "unit", now?: number | null, compact = false) => {
+  /** Under the box: the suggested price (tap to put it back) and a flag when the price is under AMBIT's cost. */
+  const hint = (k: string, basis: "sqft" | "lb" | "unit", now?: number | null) => {
     const sg = suggestion(k, basis, now);
     const n = Number(prices[k]?.price);
     const floor = hints[k]?.floor;
     const under = n > 0 && floor !== undefined && n < floor;
-    const needTruck = Boolean(hints[k]?.fg) && !truck;
-    if (!sg && !under && !needTruck) return null;
+    if (!sg && !under) return null;
+    const same = sg && n > 0 && Math.abs(n - sg.v) < 1e-9;
     return (
       <span className="prf-hint">
         {sg ? (
-          <button type="button" className="prf-sug" title={`Suggested ${sg.text}. Tap to use ${fmtP(sg.v, basis)}.`} onClick={() => setPrice(k, { price: String(sg.v) })}>
-            <Sparkles size={11} aria-hidden="true" /> {compact ? `Use ${fmtP(sg.v, basis)}` : `Suggested ${sg.text}`}
-          </button>
+          same ? (
+            <span className="prf-sug on"><Sparkles size={11} aria-hidden="true" /> Suggested</span>
+          ) : (
+            <button type="button" className="prf-sug" title={`Use ${fmtP(sg.v, basis)}`} onClick={() => setPrice(k, { price: String(sg.v) })}>
+              <Sparkles size={11} aria-hidden="true" /> Suggested {fmtP(sg.v, basis)}
+            </button>
+          )
         ) : null}
-        {needTruck && !compact ? <span className="faint">Pick Full truck or Partial above for a suggestion</span> : null}
         {under ? <span className="prf-under"><CircleAlert size={11} aria-hidden="true" /> Under AMBIT&apos;s cost</span> : null}
       </span>
     );
   };
-  /** Every empty foam and fiberglass box gets its suggestion (items stay one tap each, so only the ones quoted get a price). */
-  const fillSuggested = () => {
+  /** The boxes that fill in on their own: foam and fiberglass types, and the colors of each checked intumescent brand. */
+  const fillable = (): [string, "sqft" | "lb" | "unit", number | null][] => [
+    ...QUOTE_TYPES.filter((t) => lines.includes(t.line)).map((t): [string, "sqft" | "lb" | "unit", number | null] => [`type:${t.key}`, t.basis, co ? theirsFor(t)?.price ?? null : null]),
+    ...items
+      .filter((p) => linesOf(p).includes("intumescent") && brands.includes(brandOf(p)))
+      .map((p): [string, "sqft" | "lb" | "unit", number | null] => [p.id, "unit", theirs[p.id]?.basis === "unit" ? theirs[p.id].price : null]),
+  ];
+  // Fill in the suggested prices (and move them along when the suggestion changes, unless the rep changed the box).
+  useEffect(() => {
+    if (at !== 3) return;
     const next = { ...prices };
-    let n = 0;
-    const put = (k: string, basis: "sqft" | "lb" | "unit", now?: number | null) => {
-      if (Number(next[k]?.price) > 0) return;
+    let changed = false;
+    for (const [k, basis, now] of fillable()) {
       const sg = suggestion(k, basis, now);
-      if (!sg) return;
-      next[k] = { ...(next[k] ?? { price: "", volume: "" }), price: String(sg.v) };
-      n += 1;
-    };
-    for (const t of QUOTE_TYPES.filter((x) => lines.includes(x.line))) put(`type:${t.key}`, t.basis, co ? theirsFor(t)?.price : null);
+      if (!sg) continue;
+      const v = String(sg.v);
+      const cur = next[k]?.price ?? "";
+      const had = auto.current[k];
+      if ((cur === "" && had === undefined) || (had !== undefined && cur === had && cur !== v)) {
+        next[k] = { ...(next[k] ?? { price: "", volume: "" }), price: v };
+        auto.current[k] = v;
+        changed = true;
+      }
+    }
+    if (changed) setPrices(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [at, truck, foamHints, brands, lines, theirs]);
+  // Foam: ask for the nearby suggestions once the customer's ZIP and size are in.
+  useEffect(() => {
+    if (at !== 3 || !lines.includes("foam")) return;
+    const key = `${cu.zip}|${cu.monthly_sets}`;
+    if (foamFor.current === key) return;
+    foamFor.current = key;
+    void foamSuggestions(cu.zip, Number(cu.monthly_sets) || 0).then(setFoamHints).catch(() => null);
+  }, [at, lines, cu.zip, cu.monthly_sets]);
+  /** Check a brand to price its colors; unchecking takes its prices off the request. */
+  const toggleBrand = (b: string) => {
+    if (!brands.includes(b)) return setBrands([...brands, b]);
+    const next = { ...prices };
+    for (const p of items.filter((x) => linesOf(x).includes("intumescent") && brandOf(x) === b)) {
+      delete next[p.id];
+      delete auto.current[p.id];
+    }
     setPrices(next);
-    setErrs({});
-    setMsg(n ? "" : lines.includes("fiberglass") && !truck ? "Pick Full truck or Partial first." : "No suggestions to fill in.");
+    setBrands(brands.filter((x) => x !== b));
+  };
+  const clearFiberglass = () => {
+    const next = { ...prices };
+    for (const t of QUOTE_TYPES.filter((x) => x.line === "fiberglass")) {
+      const k = `type:${t.key}`;
+      if (next[k]) next[k] = { ...next[k], price: "" };
+    }
+    setPrices(next);
   };
 
   function rule(p: PrfItem, price: number): string | null {
@@ -357,21 +402,13 @@ export function SmartPrf({ companies, items, rules, branch, startCompany, hints 
                       <button key={k} type="button" role="radio" aria-checked={truck === k} className={truck === k ? "on" : ""} onClick={() => { setTruck(k); setErrs({}); setMsg(""); }}>{FG_MARGINS[k].label}</button>
                     ))}
                   </div>
-                  <span className="tiny faint">
-                    {truck ? `Suggested margins: Blow In ${FG_MARGINS[truck].blowin.join("-")}%, batts ${FG_MARGINS[truck].batt.join("-")}%` : "Full truck: Blow In 3-5%, batts 12-14% · Partial: Blow In 6-9%, batts 15-20%"}
-                  </span>
+                  <span className="tiny faint">{truck ? "Fiberglass prices are filled in for this." : "Pick one to fill in the fiberglass prices."}</span>
                 </div>
               ) : null}
               {errs.truck ? <span className="fx-err">{errs.truck}</span> : null}
-              <div className="row wrap" style={{ gap: 10, alignItems: "center" }}>
-                {lines.includes("foam") || lines.includes("fiberglass") ? (
-                  <button type="button" className="b2 quiet sm" onClick={fillSuggested}><Sparkles size={15} /> Fill foam &amp; fiberglass with the suggestions</button>
-                ) : null}
-                <span className="tiny faint">
-                  {lines.includes("foam") || lines.includes("fiberglass") ? "Fills the empty boxes; clear any type they don't need. " : ""}
-                  Tap a green suggestion to use it. {kind === "existing" ? "Foam and items suggest what they pay now (or the base price)." : "Foam and items suggest the base price."} A red flag means the price is under AMBIT&apos;s cost.
-                </span>
-              </div>
+              <span className="tiny faint">
+                <Sparkles size={12} aria-hidden="true" /> Suggested prices are filled in. Change any of them, or clear a box to leave it off the request. A red flag means the price is under AMBIT&apos;s cost.
+              </span>
             </div>
             {lines.includes("foam") ? (
               <div className="col" style={{ gap: 6 }}>
@@ -400,7 +437,10 @@ export function SmartPrf({ companies, items, rules, branch, startCompany, hints 
             ) : null}
             {lines.includes("fiberglass") ? (
               <div className="col" style={{ gap: 6 }}>
-                <b className="small">Fiberglass</b>
+                <div className="row between" style={{ gap: 8 }}>
+                  <b className="small">Fiberglass</b>
+                  <button type="button" className="linkbtn small" onClick={clearFiberglass}>Clear all fiberglass</button>
+                </div>
                 <div className="prf-fg" role="table" aria-label="Fiberglass prices per sq ft">
                   <div className="prf-fg-row head" role="row"><span role="columnheader" /><span role="columnheader">KFT (kraft faced)</span><span role="columnheader">UNF (unfaced)</span></div>
                   {BATT_RS.map((r) => (
@@ -416,7 +456,7 @@ export function SmartPrf({ companies, items, rules, branch, startCompany, hints 
                             <span className={`cp-money${Number(v.price) > 0 ? " on" : ""}`}><span>$</span><input className="input sm" inputMode="decimal" placeholder="0.000/sq ft" value={v.price}
                               aria-label={`${t.label} price per sq ft`} onChange={(e) => setPrice(k, { price: money2(e.target.value) })} /></span>
                             {now ? <span className="tiny faint">they pay {rate(now.price)}</span> : null}
-                            {hint(k, "sqft", null, true)}
+                            {hint(k, "sqft")}
                           </span>
                         );
                       })}
@@ -446,8 +486,30 @@ export function SmartPrf({ companies, items, rules, branch, startCompany, hints 
             {PRODUCT_LINES.filter((l) => lines.includes(l.key) && (l.key === "intumescent" || l.key === "coatings")).map((l) => (
               <div key={l.key} className="col" style={{ gap: 6 }}>
                 <b className="small">{l.label}</b>
+                {l.key === "intumescent" ? (() => {
+                  const ours = items.filter((p) => linesOf(p).includes("intumescent"));
+                  const list = [...INTUMESCENT_BRANDS.map((b) => ({ key: b.key as string, label: b.label as string })), ...(ours.some((p) => brandOf(p) === "other") ? [{ key: "other", label: "Other" }] : [])];
+                  return (
+                    <div className="col" style={{ gap: 6 }}>
+                      <span className="small muted">Check the brands you&apos;re quoting. Their colors show below.</span>
+                      <div className="fx-pills prf-brands" role="group" aria-label="Intumescent brands">
+                        {list.map((b) => {
+                          const on = brands.includes(b.key);
+                          return (
+                            <button key={b.key} type="button" role="checkbox" aria-checked={on} className={on ? "on" : ""} onClick={() => toggleBrand(b.key)}>
+                              <span className="fx-tick">{on ? <Check size={13} /> : null}</span>{b.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {brands.filter((b) => !ours.some((p) => brandOf(p) === b)).map((b) => (
+                        <span key={b} className="tiny faint">No {list.find((x) => x.key === b)?.label} colors are in the catalog yet (Admin › Products).</span>
+                      ))}
+                    </div>
+                  );
+                })() : null}
                 <div className="prf-items">
-                  {items.filter((p) => linesOf(p).includes(l.key))
+                  {items.filter((p) => linesOf(p).includes(l.key) && (l.key !== "intumescent" || brands.includes(brandOf(p))))
                     .filter((p) => !find.trim() || Number(prices[p.id]?.price) > 0 || find.toLowerCase().split(/\s+/).filter(Boolean).every((w) => `${p.sku} ${p.name}`.toLowerCase().includes(w))).map((p) => {
                     const v = prices[p.id] ?? { price: "", volume: "" };
                     const n = Number(v.price);

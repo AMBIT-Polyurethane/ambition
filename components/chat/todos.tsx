@@ -45,7 +45,7 @@ export function TodoList({ todos: start, compact = false, adding = true }: { tod
         todos.map((t) => {
           const d = due(t.due_on);
           // Where it came from: the message in its chat (a reply opens its thread).
-          const href = !t.channel_id ? null : t.parent_id ? `/chat/${t.channel_id}?m=${t.parent_id}&t=${t.parent_id}` : `/chat/${t.channel_id}${t.message_id ? `?m=${t.message_id}` : ""}`;
+          const href = t.link && t.link.startsWith("/") ? t.link : !t.channel_id ? null : t.parent_id ? `/chat/${t.channel_id}?m=${t.parent_id}&t=${t.parent_id}` : `/chat/${t.channel_id}${t.message_id ? `?m=${t.message_id}` : ""}`;
           const body = (
             <>
               <span className="todo-t">{t.text}</span>
@@ -62,14 +62,14 @@ export function TodoList({ todos: start, compact = false, adding = true }: { tod
                 {busy === t.id ? <LoaderCircle size={19} className="spin" /> : t.done_at ? <CheckCircle2 size={20} /> : <Circle size={20} />}
               </button>
               {href ? (
-                <Link className="grow col todo-go" style={{ gap: 2, minWidth: 0 }} href={href} title="Open the message this came from">
+                <Link className="grow col todo-go" style={{ gap: 2, minWidth: 0 }} href={href} title={t.link ? "Open it" : "Open the message this came from"}>
                   {body}
                 </Link>
               ) : (
                 <div className="grow col" style={{ gap: 2, minWidth: 0 }}>{body}</div>
               )}
               {href ? (
-                <Link className="iconbtn sm" href={href} aria-label="Open the message"><MessageSquare size={15} /></Link>
+                <Link className="iconbtn sm" href={href} aria-label={t.link ? "Open it" : "Open the message"}><MessageSquare size={15} /></Link>
               ) : null}
             </div>
           );

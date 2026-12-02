@@ -35,7 +35,9 @@ export function CustomerPrices({ company, items, cats, prices, editable, today, 
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, go] = useTransition();
   // Markup on our cost for a whole group (admins): typed per group, applied to the price boxes, remembered on Save.
-  const showCost = admin && !isBase;
+  // Cost and margin columns (admins, on a customer and on the base list); the markup tool is per customer.
+  const showCost = admin;
+  const showMarkup = admin && !isBase;
   const [markIn, setMarkIn] = useState<Record<string, string>>({});
   const [applied, setApplied] = useState<{ cat: string; pct: number; n: number } | null>(null);
 
@@ -107,7 +109,7 @@ export function CustomerPrices({ company, items, cats, prices, editable, today, 
         {cats.filter((c) => count(c.id)).map((c) => <button key={c.id} type="button" className={`chip sm${cat === c.id ? " on" : ""}`} onClick={() => setCat(c.id)}>{c.name} · {count(c.id)}</button>)}
         <button type="button" className={`chip sm${cat === "all" ? " on" : ""}`} onClick={() => setCat("all")}>Every item · {count("all")}</button>
       </div>
-      {showCost && editable && cat !== "all" && cat !== "priced" ? (() => {
+      {showMarkup && editable && cat !== "all" && cat !== "priced" ? (() => {
         const inCat = items.filter((p) => p.category_id === cat);
         const withCost = inCat.filter((p) => (costs[p.id] ?? 0) > 0).length;
         const m = markups[cat];

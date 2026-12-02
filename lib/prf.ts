@@ -25,6 +25,18 @@ export const INTUMESCENT_CATS = ["intumescent-coatings", "intumescent"];
 export const COATING_CATS = ["roof-coatings-and-sealants", "roof"];
 export const PRF_CATEGORIES = ["ambit-foam", ...FIBERGLASS_CATS, ...INTUMESCENT_CATS, ...COATING_CATS];
 
+/** Items that never go on a price request. */
+export const PRF_HIDE_SKUS = ["FLAMESEAL-TB", "NOBURN-BLACKTINT"];
+
+/** Intumescents are picked by brand first (all unchecked); a checked brand shows its colors to price. */
+export const INTUMESCENT_BRANDS = [
+  { key: "dc315", label: "DC315", match: (p: { sku: string; name?: string }) => /^DC315/i.test(p.sku) || /\bDC ?315\b/i.test(p.name ?? "") },
+  { key: "flamecontrol", label: "Flame Control", match: (p: { sku: string; name?: string }) => /^FLAME60/i.test(p.sku) || /flame control/i.test(p.name ?? "") },
+  { key: "flameseal", label: "Flameseal", match: (p: { sku: string; name?: string }) => /flame ?seal/i.test(`${p.sku} ${p.name ?? ""}`) },
+  { key: "noburn", label: "No-Burn", match: (p: { sku: string; name?: string }) => /no-?burn/i.test(`${p.sku} ${p.name ?? ""}`) },
+] as const;
+export const brandOf = (p: { sku: string; name?: string }): string => INTUMESCENT_BRANDS.find((b) => b.match(p))?.key ?? "other";
+
 type P = { sku: string; name?: string; category_id: string | null };
 /** The product lines quoted item by item (foam and fiberglass are quoted by type instead, below). */
 export function linesOf(p: P): LineKey[] {

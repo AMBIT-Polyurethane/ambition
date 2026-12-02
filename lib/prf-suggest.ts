@@ -13,6 +13,9 @@ export const FG_MARGINS: Record<Truck, { blowin: [number, number]; batt: [number
   partial: { blowin: [6, 9], batt: [15, 20], label: "Partial" },
 };
 
+/** Suggested prices set by hand (by SKU), ahead of the base or list price. */
+export const PRF_SUGGEST: Record<string, number> = { "NOBURN-XD": 300 };
+
 /** One price box's hint: the fiberglass ranges, the base price, and the cost floor (no suggestion under it). */
 export type PriceHint = { fg?: Record<Truck, [number, number]>; base?: number; floor?: number };
 
@@ -70,7 +73,9 @@ export function priceHints(items: Item[], cost: Map<string, number>, base: Map<s
     if (!linesOf(p).length) continue;
     const h: PriceHint = {};
     const b = base.get(p.id);
-    if (b && b.basis === "unit" && b.price > 0) h.base = Number(b.price);
+    const fixed = PRF_SUGGEST[p.sku.toUpperCase()];
+    if (fixed) h.base = fixed;
+    else if (b && b.basis === "unit" && b.price > 0) h.base = Number(b.price);
     else if (p.list && p.list > 0) h.base = p.list;
     const c = cost.get(p.id);
     if (c && c > 0) h.floor = Math.round(c * 100) / 100;

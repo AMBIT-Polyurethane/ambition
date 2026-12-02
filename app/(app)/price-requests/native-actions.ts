@@ -11,6 +11,8 @@ import { scorePriceRequest, type Line, type PrScore, type Req } from "@/lib/prf-
 import { DETAIL_KEYS, type PrDetails } from "@/lib/pr-details";
 import { scoreAndDecide, scoreRuleOn } from "@/lib/prf-auto";
 import { sampleEstimateForPrf, type SampleResult } from "@/lib/prf-sample";
+import { zipPoint } from "@/lib/zip3";
+import { serviceClient, serviceReady } from "@/lib/supabase/service";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NEEDS = "Price requests in the app need the 0066 database update first. Ask Jeremiah to run it.";
@@ -74,6 +76,58 @@ export async function submitSmartPrf(input: SmartPrfInput): Promise<{ ok: false;
   }
   revalidatePath("/price-requests", "layout");
   return { ok: true, id: res.id, auto: res.auto, lines: res.lines, sample };
+}
+
+export type FoamHint = { price: number; n: number; sameSize: boolean };
+
+const miles = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+  const r = Math.PI / 180;
+  const h = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lng - a.lng) * r) / 2) ** 2;
+  return 3958.8 * 2 * Math.asin(Math.sqrt(h));
+};
+const median = (xs: number[]) => {
+  const v = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+
+/**
+ * Suggested foam prices per lb for a price request (0128): the middle of what was approved in the last 60 days for
+ * customers within 250 miles of this one's ZIP and about the same size (half to double their sets a month). With
+ * none that size nearby, any size within 250 miles. Only the suggestion comes back, never anyone's name or price list.
+ */
+export async function foamSuggestions(zip: string, sets: number): Promise<Record<string, FoamHint>> {
+  const s = await getSession();
+  if (!s?.profile || !(can(s.profile, "price_requests") || s.profile.role === "admin")) return {};
+  const here = zipPoint(zip);
+  if (!here) return {};
+  const db = serviceReady() ? serviceClient() : s.supabase;
+  const { data } = await db
+    .from("price_request_lines")
+    .select("quote_type, approved_price, request:price_requests(created_at, decided_at, customer, company:companies(bill_address))")
+    .like("quote_type", "foam:%")
+    .eq("status", "approved")
+    .not("approved_price", "is", null)
+    .limit(3000);
+  type Row = { quote_type: string; approved_price: number; request: { created_at: string; decided_at: string | null; customer: Record<string, string> | null; company: { bill_address: string | null } | null } | null };
+  const since = Date.now() - 60 * 86_400_000;
+  const near: Record<string, { price: number; sets: number }[]> = {};
+  for (const r of (data ?? []) as unknown as Row[]) {
+    const q = r.request;
+    if (!q || new Date(q.decided_at ?? q.created_at).getTime() < since) continue;
+    const z = String(q.customer?.zip ?? "").trim() || (q.company?.bill_address?.match(/\b\d{5}\b(?!.*\b\d{5}\b)/s)?.[0] ?? "");
+    const pt = zipPoint(z);
+    if (!pt || miles(here, pt) > 250) continue;
+    (near[r.quote_type] ??= []).push({ price: Number(r.approved_price), sets: Number(q.customer?.monthly_sets) || 0 });
+  }
+  const out: Record<string, FoamHint> = {};
+  for (const [type, list] of Object.entries(near)) {
+    const like = sets > 0 ? list.filter((x) => x.sets > 0 && x.sets >= sets / 2 && x.sets <= sets * 2) : [];
+    const use = like.length ? like : list;
+    if (!use.length) continue;
+    out[type] = { price: Math.round(median(use.map((x) => x.price)) * 100) / 100, n: use.length, sameSize: like.length > 0 };
+  }
+  return out;
 }
 
 /** What an existing customer pays now (shown beside each item while quoting). */

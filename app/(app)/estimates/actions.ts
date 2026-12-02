@@ -229,6 +229,18 @@ export async function saveTaxRate(input: { kind: string; key: string; rate: stri
   return { ok: true };
 }
 
+/** Accounting / admins: load one state's ZIP rates from Avalara's free rate table (0130). Rates are percents. */
+export async function importTaxRates(input: { state: string; file: string; rows: { zip: string; rate: number; label: string }[] }): Promise<Res<{ rows: number }>> {
+  const s = await getSession();
+  if (!s?.profile || !(s.profile.role === "admin" || can(s.profile, "credit_check"))) return { ok: false, error: "Only Accounting and admins change tax rates." };
+  const rows = (input.rows ?? []).filter((r) => /^\d{5}$/.test(r.zip) && Number.isFinite(r.rate) && r.rate >= 0 && r.rate < 30).slice(0, 60000);
+  if (!rows.length) return { ok: false, error: "No ZIP rates found in that file." };
+  const { data, error } = await s.supabase.rpc("tax_rates_import", { p_rows: rows, p_state: input.state, p_file: input.file });
+  if (error) return { ok: false, error: /tax_rates_import|schema cache|does not exist/i.test(error.message) ? "Importing needs database update 0130 first." : nice(error) };
+  revalidatePath("/estimates/tax-rates");
+  return { ok: true, rows: Number((data as { rows?: number } | null)?.rows ?? rows.length) };
+}
+
 export type PricedLine = { product_id: string; unit_price: number | null; line_total: number | null; basis: string | null; per: number | null; source: string | null };
 
 /** Today's prices for these items for this customer (shown while the estimate is built; nothing is saved). */
