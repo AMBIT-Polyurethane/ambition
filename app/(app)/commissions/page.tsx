@@ -18,21 +18,26 @@ export const dynamic = "force-dynamic";
 export default async function MyCommissionsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const { supabase, profile } = await requireEmployee();
-  // Admins land on the hub with every rep (they can still open their own here with ?me=1).
-  if (profile.role === "admin" && !sp.me) redirect(`/commissions/admin${sp.m ? `?m=${sp.m}` : ""}`);
+  // Admins can preview exactly what one rep sees (?rep=<id>). Otherwise they land on the hub with every rep
+  // (they can still open their own here with ?me=1).
+  const asRep = profile.role === "admin" && /^[0-9a-f-]{36}$/i.test(sp.rep ?? "") ? sp.rep! : null;
+  if (profile.role === "admin" && !sp.me && !asRep) redirect(`/commissions/admin${sp.m ? `?m=${sp.m}` : ""}`);
+  const who = asRep ?? profile.id;
   const m = cleanMonth(sp.m);
-  const [{ data: me }, rates, { rows, error }] = await Promise.all([
-    supabase.from("commission_reps").select("foam_per_set, active").eq("user_id", profile.id).maybeSingle<{ foam_per_set: number; active: boolean }>(),
+  const [{ data: me }, rates, { rows, error }, { data: whoP }] = await Promise.all([
+    supabase.from("commission_reps").select("foam_per_set, active").eq("user_id", who).maybeSingle<{ foam_per_set: number; active: boolean }>(),
     loadRates(supabase),
-    loadCommissions(supabase, profile.id),
+    loadCommissions(supabase, who),
+    asRep ? supabase.from("profiles").select("full_name, email").eq("id", asRep).maybeSingle<{ full_name: string | null; email: string | null }>() : Promise.resolve({ data: null }),
   ]);
+  const keep = asRep ? `&rep=${asRep}` : sp.me ? "&me=1" : "";
 
   if (error) return <main className="shell"><TopBar title="My commissions" /><div className="alert err">{error}</div></main>;
   if (!me?.active) {
     return (
       <main className="shell">
         <TopBar title="My commissions" />
-        <Empty icon="tag" title="You're not set up for commissions">Ask an admin to add you on the Commissions page.</Empty>
+        <Empty icon="tag" title={asRep ? "This person isn't on commissions" : "You're not set up for commissions"}>{asRep ? "Add them on the Commissions page (Reps on commission)." : "Ask an admin to add you on the Commissions page."}</Empty>
       </main>
     );
   }
@@ -45,12 +50,17 @@ export default async function MyCommissionsPage({ searchParams }: { searchParams
   return (
     <main className="shell full crm">
       <LiveRefresh />
-      <TopBar title="My commissions" />
+      <TopBar title={asRep ? `${whoP?.full_name || whoP?.email || "Rep"}: commissions` : "My commissions"} back={asRep ? `/commissions/admin?m=${m}` : undefined} />
+      {asRep ? (
+        <div className="alert info small" role="status">
+          Preview: this is exactly what {whoP?.full_name || "this rep"} sees on their My commissions page. Only admins can open someone else&apos;s.
+        </div>
+      ) : null}
       <div className="row between wrap" style={{ gap: 10, alignItems: "center" }}>
         <div className="row" style={{ gap: 6, alignItems: "center" }}>
-          <Link className="b2 quiet sm" href={`/commissions?m=${shiftMonth(m, -1)}${sp.me ? "&me=1" : ""}`} aria-label="Month before"><ChevronLeft size={16} /></Link>
+          <Link className="b2 quiet sm" href={`/commissions?m=${shiftMonth(m, -1)}${keep}`} aria-label="Month before"><ChevronLeft size={16} /></Link>
           <b style={{ fontSize: 17, minWidth: 150, textAlign: "center" }}>{label}</b>
-          <Link className="b2 quiet sm" href={`/commissions?m=${shiftMonth(m, 1)}${sp.me ? "&me=1" : ""}`} aria-label="Next month" aria-disabled={m >= now}><ChevronRight size={16} /></Link>
+          <Link className="b2 quiet sm" href={`/commissions?m=${shiftMonth(m, 1)}${keep}`} aria-label="Next month" aria-disabled={m >= now}><ChevronRight size={16} /></Link>
         </div>
         <span className="pill ok" title="Updates on its own every minute"><Radio size={13} aria-hidden="true" /> Live</span>
       </div>

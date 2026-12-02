@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChevronLeft, ChevronRight, Printer, Radio } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, Printer, Radio } from "lucide-react";
 import { requireEmployee } from "@/lib/session";
 import { money } from "@/lib/format";
 import { atRisk, buckets, cleanMonth, loadCommissions, loadRates, monthName, shiftMonth, type CommRow } from "@/lib/commissions";
@@ -84,7 +84,10 @@ export default async function CommissionsAdminPage({ searchParams }: { searchPar
                     {(() => { const r = x.pending.filter((o) => atRisk(o, rates)); return <td className={r.length ? "comm-risk-cell" : undefined}>{r.length ? `${r.length} · ${money(r.reduce((t, o) => t + o.commission, 0))}` : "None"}</td>; })()}
                     <td>{money(x.forfeitedT)}</td>
                     <td>{money(r.foam_per_set)}</td>
-                    <td><Link className="b2 quiet sm" href={`/commissions/statement?m=${m}&rep=${r.user_id}`} target="_blank"><Printer size={14} /> Statement</Link></td>
+                    <td className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
+                      <Link className="b2 quiet sm" href={`/commissions?rep=${r.user_id}&m=${m}`}><Eye size={14} /> Their view</Link>
+                      <Link className="b2 quiet sm" href={`/commissions/statement?m=${m}&rep=${r.user_id}`} target="_blank"><Printer size={14} /> Statement</Link>
+                    </td>
                   </tr>
                 );
               })}
