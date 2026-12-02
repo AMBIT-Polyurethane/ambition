@@ -64,6 +64,23 @@ export async function deleteAdcTest(f: FormData) {
   revalidatePath("/orders/web");
 }
 
+/**
+ * Admins: delete any web order for good (a duplicate, a mistake, a test). The database only deletes cancelled or
+ * test orders, so it's cancelled first. AM-BUCKS it earned or used come off the customer's account with it.
+ */
+export async function deleteAdcOrder(f: FormData) {
+  const { supabase, profile } = await requireActive();
+  if (profile.role !== "admin") return;
+  const id = Number(f.get("id"));
+  if (!id) return;
+  await supabase
+    .from("adc_orders")
+    .update({ status: "cancelled", handled_by: profile.id, handled_by_name: profile.full_name ?? profile.email, handled_at: new Date().toISOString() })
+    .eq("id", id);
+  await supabase.rpc("adc_order_delete_test", { p_id: id });
+  revalidatePath("/orders/web");
+}
+
 /** Staff: run the Best Strategy again with today's stock (after a count, a transfer or a vendor set on a product). */
 export async function recalcAdcStrategy(f: FormData) {
   const { supabase, profile } = await requireActive();

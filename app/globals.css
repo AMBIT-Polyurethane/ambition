@@ -6163,3 +6163,5 @@ body:has(.adc) { background: #f4f4f2; }
 .paper-table tr.comm-risk .comm-risk-note { color: #b91c1c; font-size: 11.5px; }
 .paper .comm-risk-warn { background: #fee2e2; color: #991b1b; font-weight: 700; }
 @media print { .paper-table tr.comm-risk td { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .paper .comm-risk-warn { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+/* ADC web orders: delete, after a second tap */
+.webo-del { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--red-soft); }

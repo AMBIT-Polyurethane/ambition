@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChevronDown, ChevronLeft, CircleAlert, CircleCheck, ExternalLink, FlaskConical, Mail, Phone, Route, Trash2, Truck, UserRound } from "lucide-react";
+import { ChevronDown, ChevronLeft, CircleAlert, CircleCheck, ExternalLink, FlaskConical, Mail, Phone, Route, Truck, UserRound } from "lucide-react";
 import { requireActive, isEmployee } from "@/lib/session";
 import { can } from "@/lib/access";
 import { monthDay, money } from "@/lib/format";
 import { Empty } from "@/components/ui";
-import { acceptAdcOrder, deleteAdcTest, setAdcOrderStatus, setAdcTest } from "./actions";
+import { acceptAdcOrder, setAdcOrderStatus, setAdcTest } from "./actions";
+import { DeleteWebOrder } from "./delete-order";
 import { WebPay } from "./pay";
 
 export const metadata = { title: "ADC web orders" };
@@ -167,12 +168,7 @@ export default async function AdcOrdersPage({ searchParams }: { searchParams: Pr
                           <input type="hidden" name="on" value={o.is_test ? "0" : "1"} />
                           <button type="submit" className="b2 quiet sm"><FlaskConical size={15} /> {o.is_test ? "Not a test order" : "This is a test order"}</button>
                         </form>
-                        {isAdmin && (o.is_test || o.status === "cancelled") ? (
-                          <form action={deleteAdcTest}>
-                            <input type="hidden" name="id" value={o.id} />
-                            <button type="submit" className="b2 quiet sm danger"><Trash2 size={15} /> Delete for good</button>
-                          </form>
-                        ) : null}
+                        {isAdmin ? <DeleteWebOrder id={o.id} label={`ADC-${1000 + o.id}`} paid={Boolean(o.paid_at)} /> : null}
                       </div>
                     ) : null}
                     {canEdit ? (
