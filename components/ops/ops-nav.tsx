@@ -17,15 +17,16 @@ const STEPS = [
   { href: "/ops/schedule", label: "Schedule", icon: CalendarRange, also: ["/ops/jobs", "/ops/stock"] },
   { href: "/ops/work-orders", label: "Work orders", icon: ClipboardCheck, also: ["/ops/field"] },
   { href: "/ops/invoices", label: "Invoices", icon: Receipt, soon: "Nov 26" },
-  { href: "/ops/costing", label: "Job costing", icon: Gauge, soon: "Dec 1" },
+  { href: "/ops/costing", label: "Job costing", icon: Gauge, money: true },
 ] as const;
 
 /** ai: the pulsing AMBIT Intelligence atom, between Schedule and Work orders. */
-export function OpsNav({ crm, manage, ai = true }: { crm: boolean; manage: boolean; ai?: boolean }) {
+/** costing: the owner, office and accounting see Job costing. */
+export function OpsNav({ crm, manage, costing = false, ai = true }: { crm: boolean; manage: boolean; costing?: boolean; ai?: boolean }) {
   const path = usePathname() || "/ops";
   const on = (href: string, exact?: boolean, also?: readonly string[]) =>
     exact ? path === href : path === href || path.startsWith(href + "/") || !!also?.some((a) => path.startsWith(a));
-  const steps = STEPS.filter((s) => crm || s.href === "/ops");
+  const steps = STEPS.filter((s) => (crm || s.href === "/ops") && (!("money" in s) || costing));
   return (
     <nav className="ops-nav" aria-label="AMBIT-OPS">
       <div className="ops-nav-in">

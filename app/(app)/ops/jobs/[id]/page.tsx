@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarRange, ChevronRight, CircleAlert, CircleCheck, ClipboardCheck, FileSignature, MapPin, Phone, SquareKanban } from "lucide-react";
+import { CalendarRange, ChevronRight, CircleAlert, CircleCheck, ClipboardCheck, FileSignature, Gauge, MapPin, Phone, SquareKanban } from "lucide-react";
 import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { addressOf, loadCrew, loadJob, loadRigs } from "@/lib/ops/jobs-server";
@@ -54,6 +54,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
               {addr ? <a className="btn sm dark" href={`https://maps.google.com/?q=${encodeURIComponent(addr)}`} target="_blank" rel="noopener"><MapPin size={15} /> Map</a> : null}
               {job.quote_id ? <Link className="btn sm dark" href={`/ops/quotes/${job.quote_id}`}><FileSignature size={15} /> Quote #{job.quote?.number}</Link> : null}
               {job.lead_id ? <Link className="btn sm dark" href={`/ops/leads/${job.lead_id}`}><SquareKanban size={15} /> Lead</Link> : null}
+              {opsCan.costing(ws.role) && !cancelled ? <Link className="btn sm dark" href={`/ops/costing/${job.id}`}><Gauge size={15} /> Job costing</Link> : null}
               <Link className="btn sm" href="/ops/schedule"><CalendarRange size={15} /> Schedule</Link>
             </div>
             {job.property?.gate_code || job.property?.notes ? (

@@ -157,7 +157,7 @@ export type LineMath = {
 
 export const lineArea = (l: Pick<QLine, "measure" | "sqft" | "lf" | "height_ft">) => (l.measure === "lf" ? pos(l.lf) * pos(l.height_ft) : pos(l.sqft));
 
-function laborOf(rate: LaborRate | undefined, q: { sets: number; area: number; bf: number; hours: number }) {
+export function laborOf(rate: LaborRate | undefined, q: { sets: number; area: number; bf: number; hours: number }) {
   if (!rate || rate.rate === null || rate.rate === undefined) return null;
   switch (rate.method) {
     case "per_set":

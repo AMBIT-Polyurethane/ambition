@@ -237,7 +237,7 @@ async function WorkspaceHome({ supabase, profile, ws, alerts }: { supabase: Supa
               </span>
               <Spark values={months.map((m) => m.sold)} labels={months.map((m) => monthLabel(m.m))} />
             </Link>
-            <Link href="/ops/work-orders" className="oh-kpi">
+            <Link href={opsCan.costing(ws.role) ? "/ops/costing" : "/ops/work-orders"} className="oh-kpi">
               <span className="oh-k-l"><Gauge size={15} /> Gross profit, finished this month</span>
               <b className="oh-k-v">{money0(gp)}</b>
               <span className="oh-k-s">

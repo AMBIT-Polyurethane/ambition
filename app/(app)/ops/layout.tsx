@@ -61,7 +61,7 @@ export default async function OpsLayout({ children }: { children: React.ReactNod
           </form>
         </div>
       ) : null}
-      {!opsCan.fieldOnly(ws.role) ? <OpsNav crm={opsCan.crm(ws.role)} manage={opsCan.manage(ws.role)} /> : null}
+      {!opsCan.fieldOnly(ws.role) ? <OpsNav crm={opsCan.crm(ws.role)} manage={opsCan.manage(ws.role)} costing={opsCan.costing(ws.role)} /> : null}
       {children}
       {opsCan.manage(ws.role) && !beta ? <GuideCoach userId={profile.id} /> : null}
     </div>

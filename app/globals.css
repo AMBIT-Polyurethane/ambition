@@ -6271,3 +6271,56 @@ body:has(.adc) { background: #f4f4f2; }
 .nda-paper section h2 { margin-top: 12px; }
 .nda-sigblock { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; border-top: 2px solid #e4e4e8; padding-top: 16px; margin-top: 8px; }
 .nda-sigblock img { width: 280px; max-width: 100%; border: 1px solid #e4e4e8; border-radius: 8px; background: #fff; }
+
+/* ---------- AMBIT-OPS job costing (0132) ---------- */
+.jc-kpis .ihub-kpi b { font-size: 26px; }
+.jc-review { text-decoration: none; align-items: center; color: var(--text); }
+.jc-review:hover { border-color: var(--line-hover); }
+.jc-job { color: var(--text); text-decoration: none; white-space: nowrap; }
+.jc-job:hover b { color: var(--red-text); }
+.jc-up { color: var(--ok-text, var(--ok)); }
+.jc-down { color: var(--danger-text, var(--err-text)); }
+.jc-cards { display: none; }
+@media (max-width: 760px) { .jc-tbl { display: none; } .jc-cards { display: flex; } }
+.jc-hero { display: grid; grid-template-columns: minmax(200px, 0.8fr) minmax(0, 2fr); gap: 22px; align-items: center; }
+.jc-hero-l { gap: 6px; }
+.jc-gp { font-size: 40px; font-weight: 850; line-height: 1.05; letter-spacing: -0.8px; font-variant-numeric: tabular-nums; }
+.jc-gp.neg { color: var(--danger-text, var(--err-text)); }
+.jc-bars { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.jc-bar { display: grid; grid-template-columns: 130px minmax(0, 1fr) 96px; gap: 12px; align-items: center; font-size: 13.5px; }
+.jc-bar b { text-align: right; font-variant-numeric: tabular-nums; }
+.jc-bl { color: var(--text2); font-weight: 700; }
+.jc-track { display: flex; gap: 2px; height: 14px; border-radius: 4px; background: var(--s2); overflow: hidden; }
+.jc-track i { display: block; height: 100%; flex: none; }
+.jc-track i:last-child { border-radius: 0 4px 4px 0; }
+.jc-track.thin { height: 8px; }
+.jc-track .sold { background: var(--text3); }
+.jc-track .bid { background: color-mix(in srgb, var(--text3) 55%, transparent); }
+.jc-track .mat, .jc-legend .mat { background: var(--red); }
+.jc-track .lab, .jc-legend .lab { background: #f08a8a; }
+.jc-track .oth, .jc-legend .oth { background: #8f97a3; }
+.jc-track .good { background: var(--ok); }
+.jc-track .mid { background: var(--warn); }
+.jc-track .low { background: var(--red); }
+.jc-legend { display: flex; gap: 14px; align-items: center; color: var(--text2); flex-wrap: wrap; }
+.jc-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.jc-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.jc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.jc-grid .wide { grid-column: 1 / -1; }
+.jc-yield { display: flex; flex-direction: column; gap: 5px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.jc-yield:last-child { border-bottom: 0; padding-bottom: 0; }
+.jc-warn { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; }
+.jc-del { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--text2); cursor: pointer; }
+.jc-del:hover { color: var(--danger-text, var(--err-text)); border-color: var(--line-hover); }
+.jc-add { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.jc-add-row { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 10px; }
+.jc-costed .input { width: 220px; max-width: 100%; }
+@media (max-width: 760px) {
+  .jc-hero { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .jc-gp { font-size: 34px; }
+  .jc-bar { grid-template-columns: 92px minmax(0, 1fr) 78px; gap: 8px; font-size: 12.5px; }
+  .jc-grid { grid-template-columns: minmax(0, 1fr); }
+  .jc-add-row { grid-template-columns: 1fr 1fr; }
+  .jc-add-row .field:first-child { grid-column: 1 / -1; }
+  .jc-costed, .jc-costed .input { width: 100%; }
+}
