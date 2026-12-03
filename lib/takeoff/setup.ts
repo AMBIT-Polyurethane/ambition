@@ -1,0 +1,149 @@
+// The job setup questionnaire (0133): what the estimator knows before the takeoff starts. It's asked once
+// after the plans are uploaded, saved on the takeoff (takeoffs.setup), handed to the AI with every sheet it
+// reads, and used to set the material on new items. Client-safe.
+
+import type { AssemblyKey } from "@/lib/takeoff/assemblies";
+
+export const INSULATION = [
+  { id: "batts", label: "Fiberglass batts", material: "fiberglass_batts" },
+  { id: "blown", label: "Fiberglass / cellulose blown-in", material: "blown_fiberglass" },
+  { id: "open_cell", label: "Open-cell foam", material: "open_cell" },
+  { id: "closed_cell", label: "Closed-cell foam", material: "closed_cell" },
+  { id: "rock_wool", label: "Rock wool", material: "mineral_wool" },
+  { id: "other", label: "Other", material: "other" },
+] as const;
+export type InsulationId = (typeof INSULATION)[number]["id"];
+export type InsulationPick = { type: InsulationId; other?: string };
+
+export const FOUNDATIONS = [
+  { id: "slab", label: "Slab" },
+  { id: "basement", label: "Basement" },
+  { id: "crawlspace", label: "Crawlspace" },
+  { id: "stilt", label: "Exposed (stilt)" },
+] as const;
+
+export type TakeoffSetup = {
+  v: 1;
+  foundation: (typeof FOUNDATIONS)[number]["id"];
+  /** Insulation at the ceilings (vented attic) or at the roof deck (encapsulated attic). */
+  attic: "ceiling" | "roof_deck";
+  /** Basement or crawlspace: inside the envelope (insulate its walls) or not (insulate the floor above it). */
+  below: "envelope" | "floor" | null;
+  walls: InsulationPick;
+  floors: InsulationPick;
+  ceilings: InsulationPick;
+  /** Encapsulated attic only: the attic over the garage / porches sprayed with the house, or walled off. */
+  garage_attic: "included" | "separate" | "none" | null;
+  porch_attic: "included" | "separate" | "none" | null;
+  /** Garage exterior walls insulated. null = no garage. */
+  garage_walls: boolean | null;
+  sound: { on: boolean; where: string };
+  at?: string;
+  by?: string | null;
+};
+
+const pickIn = <T extends string>(v: unknown, list: readonly T[], d: T): T => (list.includes(v as T) ? (v as T) : d);
+const INS_IDS = INSULATION.map((x) => x.id) as InsulationId[];
+const cleanPick = (v: unknown, d: InsulationId): InsulationPick => {
+  const x = (v ?? {}) as { type?: unknown; other?: unknown };
+  const type = pickIn(x.type, INS_IDS, d);
+  return type === "other" ? { type, other: String(x.other ?? "").trim().slice(0, 80) } : { type };
+};
+
+/** A saved setup, checked (null when there isn't one). */
+export function readSetup(v: unknown): TakeoffSetup | null {
+  if (!v || typeof v !== "object") return null;
+  const x = v as Record<string, unknown>;
+  if (!x.foundation || !x.attic) return null;
+  const foundation = pickIn(x.foundation, FOUNDATIONS.map((f) => f.id), "slab");
+  const attic = pickIn(x.attic, ["ceiling", "roof_deck"] as const, "ceiling");
+  const sound = (x.sound ?? {}) as { on?: unknown; where?: unknown };
+  return {
+    v: 1,
+    foundation,
+    attic,
+    below: foundation === "basement" || foundation === "crawlspace" ? pickIn(x.below, ["envelope", "floor"] as const, "floor") : null,
+    walls: cleanPick(x.walls, "open_cell"),
+    floors: cleanPick(x.floors, "closed_cell"),
+    ceilings: cleanPick(x.ceilings, "blown"),
+    garage_attic: attic === "roof_deck" ? pickIn(x.garage_attic, ["included", "separate", "none"] as const, "separate") : null,
+    porch_attic: attic === "roof_deck" ? pickIn(x.porch_attic, ["included", "separate", "none"] as const, "none") : null,
+    garage_walls: x.garage_walls === null ? null : x.garage_walls === true,
+    sound: { on: sound.on === true, where: sound.on === true ? String(sound.where ?? "").trim().slice(0, 600) : "" },
+    at: typeof x.at === "string" ? x.at : undefined,
+    by: typeof x.by === "string" ? x.by : null,
+  };
+}
+
+const insLabel = (p: InsulationPick) => (p.type === "other" ? p.other || "Other" : INSULATION.find((x) => x.id === p.type)!.label);
+
+/** One line per answer, for the screen. */
+export function setupLines(s: TakeoffSetup): string[] {
+  const lines = [
+    `Foundation: ${FOUNDATIONS.find((f) => f.id === s.foundation)!.label}${s.below ? (s.below === "envelope" ? " (inside the envelope)" : " (floor above it insulated)") : ""}`,
+    s.attic === "roof_deck" ? "Attic: encapsulated (insulated at the roof deck)" : "Attic: vented (insulated at the ceilings)",
+    `Walls: ${insLabel(s.walls)} · Floors: ${insLabel(s.floors)} · Ceilings/roof: ${insLabel(s.ceilings)}`,
+  ];
+  if (s.attic === "roof_deck") {
+    const a = (v: TakeoffSetup["garage_attic"], what: string) => (v === "none" ? `No ${what} attic` : v === "included" ? `${what[0].toUpperCase()}${what.slice(1)} attic sprayed with the house` : `${what[0].toUpperCase()}${what.slice(1)} attic walled off (demising wall)`);
+    lines.push(`${a(s.garage_attic, "garage")} · ${a(s.porch_attic, "porch")}`);
+  }
+  lines.push(s.garage_walls === null ? "No attached garage" : s.garage_walls ? "Garage exterior walls insulated" : "Garage exterior walls not insulated");
+  if (s.sound.on) lines.push(`Sound insulation: ${s.sound.where || "yes"}`);
+  return lines;
+}
+
+/** For the AI: the answers and what they mean for what gets traced. */
+export function setupPrompt(s: TakeoffSetup | null): string {
+  if (!s) return "";
+  const out: string[] = ["THE JOB, FROM THE ESTIMATOR (these answers are facts about this job: follow them over anything you'd assume):"];
+  out.push(`- Foundation: ${s.foundation}.`);
+  if (s.foundation === "slab") out.push("  Trace the slab (conditioned footprint and its perimeter). No floor insulation over a slab.");
+  if (s.foundation === "stilt") out.push("  The house sits on stilts: the whole first floor is floor_over_ambient (outdoors below). No slab.");
+  if (s.foundation === "basement" || s.foundation === "crawlspace") {
+    out.push(
+      s.below === "envelope"
+        ? `  The ${s.foundation} is inside the envelope: trace its walls as foundation_walls and its rim joist as rim_joist_ambient. Don't insulate the floor between it and the main floor.`
+        : `  The ${s.foundation} is outside the envelope: the floor between it and the main floor is insulated. Trace that floor as floor_over_ambient (what's below isn't conditioned). No foundation walls, no slab.`,
+    );
+  }
+  if (s.attic === "roof_deck") {
+    out.push("- The attic is ENCAPSULATED (spray foam at the roof deck): trace roof_line on the roof (stop at the exterior wall line, no overhangs). Don't trace attic_ceilings: the ceilings under a sealed attic aren't insulated. Knee walls and demising walls still apply where a vented space remains.");
+    if (s.garage_attic === "included") out.push("- The garage attic is included in the encapsulation: trace garage_roof_line for the roof over the garage and the garage_ceiling. No demising wall between the house attic and the garage attic.");
+    if (s.garage_attic === "separate") out.push("- The garage attic is NOT included: trace an attic_demising_walls line (vertical wall in the attic) where the house attic meets the garage attic. No garage_roof_line, no garage_ceiling.");
+    if (s.porch_attic === "included") out.push("- Porch attics are included in the encapsulation: the roof over the porches is part of roof_line.");
+    if (s.porch_attic === "separate") out.push("- Porch attics are NOT included: trace an attic_demising_walls line where the house attic meets each porch attic. The porch roof is not roof_line.");
+  } else {
+    out.push("- The attic is VENTED: insulation goes at the ceilings. Trace attic_ceilings, vaulted, cathedral and sloped ceilings, knee walls and under decking. No roof_line, garage_roof_line or garage_ceiling.");
+  }
+  if (s.garage_walls === true) out.push("- The garage's own exterior walls (garage to outdoors) are insulated: trace them as garage_exterior_walls, separate from the garage partition walls.");
+  else if (s.garage_walls === false) out.push("- The garage's exterior walls are not insulated: don't trace garage_exterior_walls.");
+  else out.push("- There is no attached garage.");
+  out.push(`- Insulation: walls ${insLabel(s.walls)}; floors ${insLabel(s.floors)}; ceilings/roof ${insLabel(s.ceilings)}.`);
+  if (s.sound.on) {
+    out.push(
+      `- SOUND insulation at interior partitions: ${s.sound.where || "where the plans show it"}. Trace those interior walls as sound_walls (wall height like the exterior walls) and floors between levels as sound_floors (area), only where the estimator says. These are the only interior surfaces that get traced.`,
+    );
+  } else out.push("- No sound insulation: never trace interior walls or floors between conditioned spaces.");
+  return out.join("\n");
+}
+
+const WALLS: AssemblyKey[] = ["exterior_walls", "garage_partition_walls", "garage_exterior_walls", "knee_walls", "attic_demising_walls", "sound_walls"];
+const FLOORS: AssemblyKey[] = ["floor_over_ambient", "floor_over_garage", "sound_floors"];
+const CEILINGS: AssemblyKey[] = ["attic_ceilings", "under_decking", "vaulted_ceilings", "cathedral_ceilings", "sloped_ceilings", "roof_line", "garage_roof_line", "garage_ceiling"];
+const ROOF: AssemblyKey[] = ["roof_line", "garage_roof_line", "sloped_ceilings"];
+
+/** The material (and foam thickness) the setup gives an assembly; null = keep the assembly's own default. */
+export function setupMaterial(s: TakeoffSetup | null, a: AssemblyKey): { material: string; thickness_in: number | null } | null {
+  if (!s) return null;
+  const pick = WALLS.includes(a) ? s.walls : FLOORS.includes(a) ? s.floors : CEILINGS.includes(a) ? s.ceilings : null;
+  if (!pick) return null;
+  // Under decking can't be blown in later: it stays batts unless it's foamed.
+  if (a === "under_decking" && pick.type !== "open_cell" && pick.type !== "closed_cell") return null;
+  // Blown-in on a sloped plane doesn't stay: keep the default (foam) there.
+  if (ROOF.includes(a) && (pick.type === "blown" || pick.type === "batts")) return null;
+  const material = INSULATION.find((x) => x.id === pick.type)!.material;
+  const thickness_in =
+    pick.type === "open_cell" ? (ROOF.includes(a) ? 7 : 5.5) : pick.type === "closed_cell" ? (WALLS.includes(a) ? 2 : 3) : null;
+  return { material, thickness_in };
+}

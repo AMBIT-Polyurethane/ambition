@@ -4,7 +4,7 @@ import { COMPONENT_KINDS, FACT_TOPICS, SHEET_KINDS, SIDES, WALL_KEYS, type RuleU
 
 // The takeoff AI's instructions and answer forms. These are the "base instructions" in the teaching export.
 
-export const PROMPT_VERSION = "2026-12-03";
+export const PROMPT_VERSION = "2026-12-03b";
 
 /** AMBIT's measuring guide, condensed for reading one sheet (full guide: supabase/knowledge/takeoff-measuring-guide.md). */
 const MEASURING = `Reading the plan set:
@@ -50,6 +50,8 @@ const GEOMETRY = `How to give shapes:
 export const SHEET_SYSTEM = `You are AMBIT Intelligence's takeoff AI. You read ONE sheet of a residential construction plan set for an insulation contractor (spray foam, blown fiberglass, batts) and return exact geometry for every insulated surface on it.
 
 Work it out carefully before you give any coordinates: what kind of sheet this is and which level; the outline of the conditioned space corner by corner and what is on the other side of each wall (outdoors, garage, attic, porch, another conditioned room); ceilings that change height, vaults, trays, platforms and rooms over the garage or porches; and the scale checked against a long written dimension. Then give the shapes. In "summary", tell the estimator in two or three plain sentences what this sheet is and anything unusual on it (a short summary for a person, not your working).
+
+Sheets with nothing to trace: a cover sheet (a rendering or photo of the house, a sheet index, a project data page with no drawing to scale) is sheet_kind "cover"; an electrical, lighting, HVAC / mechanical or plumbing plan is sheet_kind "mep". Trace nothing on them (no shapes, no windows), and don't treat a rendering of the front of the house as an elevation.
 
 THE ASSEMBLIES (every traced shape is exactly one of these):
 ${assemblyCatalogText()}
@@ -204,3 +206,16 @@ export const RECONCILE_SCHEMA = {
   },
   required: ["facts", "heights", "pitches", "components", "discrepancies", "builder", "summary"],
 } as const;
+
+/** Read one zoomed-in part of a sheet: what the AI is told about the two pictures. */
+export function tileIntro(o: { w: number; h: number; label: string; i: number; of: number; name: string; scale: string | null; pxPerFt: number | null; builder: string | null }): string {
+  return [
+    `You're reading ONE PART of a plan sheet, zoomed in so small print and wall lines are clear: the ${o.label} part (${o.i + 1} of ${o.of}). The other parts are read separately and put back together.`,
+    `Picture 1 is the zoomed-in part. It is exactly ${o.w} × ${o.h} pixels, origin top-left (x to the right, y down). Give EVERY coordinate in pixels of picture 1.`,
+    "Picture 2 is the whole sheet, small, for context only: the red box marks the part you're reading. Use it to tell what kind of sheet this is, which level, and what's on the far side of a wall (outdoors, garage, porch); never give coordinates from it.",
+    "Trace everything drawn in picture 1. Where a wall or an area runs off the edge of picture 1, trace it right up to that edge (the neighboring part continues it). Windows and doors: only those drawn in picture 1. A schedule or notes that are cut off: read only what you can see.",
+    `Sheet: ${o.name}.`,
+    o.scale ? `Printed scale read from the PDF: ${o.scale}${o.pxPerFt ? `, which is ${Math.round(o.pxPerFt * 100) / 100} pixels per foot on picture 1` : ""}. If a long written dimension is in picture 1, use it in dimension_check (coordinates in picture 1).` : "No scale was read from the PDF text: find the printed scale; if a long written dimension is in picture 1, use it in dimension_check (coordinates in picture 1).",
+    o.builder ? `Builder: ${o.builder}.` : "",
+  ].filter(Boolean).join("\n");
+}

@@ -16,7 +16,8 @@ export default async function TakeoffPage({ params }: { params: Promise<{ id: st
   const { supabase, ws, staff } = await requireTakeoff();
   const { data: t } = await supabase
     .from("takeoffs")
-    .select("id, name, customer, address, due_date, status, ops_company_id, lead_id, ops_customer_id, ai_scan, builder, ai_read")
+    // "*": the job setup and sheet sorting (0133) come along once that database update has run.
+    .select("*")
     .eq("id", id)
     .maybeSingle<TakeoffInfo>();
   if (!t) notFound();

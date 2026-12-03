@@ -8,6 +8,7 @@ import { dateShort } from "@/lib/format";
 import { loadReport } from "@/lib/takeoff/load";
 import { STATUS_TEXT, assembly, feetInches, isFoam, num, pitchFactor } from "@/lib/takeoff/calc";
 import { deleteTakeoff, saveTemplate, updateTakeoff } from "../../actions";
+import { colorOf } from "@/lib/takeoff/assemblies";
 
 export const metadata = { title: "Takeoff report" };
 export const dynamic = "force-dynamic";
@@ -99,7 +100,7 @@ export default async function TakeoffReportPage({ params, searchParams }: { para
                   const tot = totals.get(it.id)!;
                   return (
                     <tr key={it.id}>
-                      <td className="strong"><span className="sw" style={{ background: it.color }} />{it.name}</td>
+                      <td className="strong"><span className="sw" style={{ background: colorOf(it) }} />{it.name}</td>
                       <td>{assembly(it) || "–"}</td>
                       <td className="muted">{howMeasured(it.id)}</td>
                       <td className="muted">{sheetsFor(it.id) || "–"}</td>
@@ -146,7 +147,7 @@ export default async function TakeoffReportPage({ params, searchParams }: { para
                   <ul>
                     {rows.map(({ item, t: tot }) => (
                       <li key={item.id}>
-                        <span><span className="sw" style={{ background: item.color }} />{item.name}</span>
+                        <span><span className="sw" style={{ background: colorOf(item) }} />{item.name}</span>
                         <b>{item.kind === "count" ? `${num(tot.count ?? 0)} each` : tot.sqft !== null ? `${num(tot.sqft)} sq ft` : tot.lf !== null ? `${num(tot.lf, 1)} ft` : "no scale"}</b>
                       </li>
                     ))}

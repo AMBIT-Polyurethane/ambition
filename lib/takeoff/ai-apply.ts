@@ -8,6 +8,7 @@
 import { assemblyOf, type AssemblyKey } from "@/lib/takeoff/assemblies";
 import type { ReadShape, SheetAi, SheetKind } from "@/lib/takeoff/ai-read";
 import { polygonArea, polylineLength, type Pt, type TItem, type TMark, type TSheet } from "@/lib/takeoff/calc";
+import { setupMaterial, type TakeoffSetup } from "@/lib/takeoff/setup";
 
 export type SheetWithAi = TSheet & { ai?: SheetAi | null };
 
@@ -132,6 +133,8 @@ export function planApply(opts: {
   marks: TMark[];
   components: ComponentRow[];
   newId: () => string;
+  /** The job setup: new items get its insulation (walls, floors, ceilings/roof). */
+  setup?: TakeoffSetup | null;
 }): ApplyPlan {
   const { sheet, ai } = opts;
   const read = ai.read;
@@ -178,8 +181,8 @@ export function planApply(opts: {
       name: itemName(s.assembly, v),
       kind: line ? "linear" : "area",
       color: def.color,
-      material: def.material,
-      thickness_in: def.thickness_in,
+      material: setupMaterial(opts.setup ?? null, s.assembly)?.material ?? def.material,
+      thickness_in: setupMaterial(opts.setup ?? null, s.assembly) ? setupMaterial(opts.setup ?? null, s.assembly)!.thickness_in : def.thickness_in,
       r_value: null,
       height_ft: line ? v ?? def.height ?? null : null,
       pitch: def.measure === "sloped" ? v ?? def.pitch ?? null : null,

@@ -3,7 +3,7 @@
 
 import { ASSEMBLY_KEYS, assemblyOf, type AssemblyKey } from "@/lib/takeoff/assemblies";
 
-export const SHEET_KINDS = ["floor_plan", "foundation", "elevation", "section", "roof", "schedule", "site", "other"] as const;
+export const SHEET_KINDS = ["floor_plan", "foundation", "elevation", "section", "roof", "schedule", "site", "cover", "mep", "other"] as const;
 export type SheetKind = (typeof SHEET_KINDS)[number];
 export const SHEET_KIND_LABEL: Record<SheetKind, string> = {
   floor_plan: "Floor plan",
@@ -13,6 +13,8 @@ export const SHEET_KIND_LABEL: Record<SheetKind, string> = {
   roof: "Roof plan",
   schedule: "Schedule / notes",
   site: "Site plan",
+  cover: "Cover sheet",
+  mep: "Electrical / HVAC / plumbing",
   other: "Other",
 };
 
@@ -85,6 +87,8 @@ export type SheetAi = {
   cost_cents: number;
   /** The last correction typed for this sheet, if this reading came from one. */
   correction?: string | null;
+  /** Read as this many zoomed-in parts (4 = quarters), put back together. Coordinates are on the whole sheet. */
+  tiles?: number;
 };
 
 export type Discrepancy = { key: string; title: string; detail: string; severity: "high" | "medium" | "low"; sheets: string[] };

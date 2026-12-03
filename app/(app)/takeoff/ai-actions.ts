@@ -5,7 +5,8 @@ import sharp from "sharp";
 import { revalidatePath } from "next/cache";
 import { takeoffAccess, type TakeoffAccess } from "@/lib/takeoff/access";
 import { ClaudeStop, claudeReady, costCents, friendlyClaudeError, streamForm } from "@/lib/ai/claude";
-import { CORRECTION_TEMPLATE, RECONCILE_SCHEMA, RECONCILE_SYSTEM, SHEET_SCHEMA, SHEET_SYSTEM, rulesBlock } from "@/lib/takeoff/ai-prompts";
+import { CORRECTION_TEMPLATE, RECONCILE_SCHEMA, RECONCILE_SYSTEM, SHEET_SCHEMA, SHEET_SYSTEM, rulesBlock, tileIntro } from "@/lib/takeoff/ai-prompts";
+import { readSetup, setupPrompt } from "@/lib/takeoff/setup";
 import { fakeReconcile, fakeSheetRead } from "@/lib/takeoff/ai-fake";
 import {
   COMPONENT_KINDS,
@@ -18,6 +19,7 @@ import {
   type Reconciled,
   type RuleUsed,
   type SheetAi,
+  type SheetRead,
   type TakeoffAi,
 } from "@/lib/takeoff/ai-read";
 
@@ -29,14 +31,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PLAN_MODEL = () => process.env.TAKEOFF_AI_MODEL?.trim() || "claude-opus-5-5";
 const fake = () => process.env.TAKEOFF_AI_FAKE === "1";
 
-type TakeoffRow = { id: string; name: string; builder: string | null; ops_company_id: string | null; ai_read: TakeoffAi | null };
+type TakeoffRow = { id: string; name: string; builder: string | null; ops_company_id: string | null; ai_read: TakeoffAi | null; setup?: unknown };
 type SheetRow = { id: string; name: string | null; page: number; ft_per_pt: number | null; scale_label: string | null; ai: SheetAi | null };
 
 async function load(takeoffId: string): Promise<{ a: TakeoffAccess; t: TakeoffRow } | { error: string }> {
   const a = await takeoffAccess();
   if (!a) return { error: "Not allowed." };
   if (!UUID.test(takeoffId)) return { error: "Takeoff not found." };
-  const { data: t } = await a.supabase.from("takeoffs").select("id, name, builder, ops_company_id, ai_read").eq("id", takeoffId).maybeSingle<TakeoffRow>();
+    // "*": the job setup (0133) comes along once that database update has run.
+  const { data: t } = await a.supabase.from("takeoffs").select("*").eq("id", takeoffId).maybeSingle<TakeoffRow>();
   if (!t) return { error: "Takeoff not found." };
   return { a, t };
 }
@@ -50,6 +53,15 @@ async function rulesFor(a: TakeoffAccess, t: TakeoffRow): Promise<{ prompt: stri
     prompt: rulesBlock(rows),
     used: rows.map((r) => ({ id: r.id, text: hide && !r.mine ? null : r.text, builder: r.builder, mine: r.mine })),
   };
+}
+
+/** The sheet-reading instructions, then the estimator's job answers (0133), then the team's rules. */
+function systemFor(t: TakeoffRow, rules: string): Anthropic.Messages.TextBlockParam[] {
+  const system: Anthropic.Messages.TextBlockParam[] = [{ type: "text", text: SHEET_SYSTEM, cache_control: { type: "ephemeral" } }];
+  const job = setupPrompt(readSetup(t.setup));
+  if (job) system.push({ type: "text", text: job });
+  if (rules) system.push({ type: "text", text: rules });
+  return system;
 }
 
 async function log(a: TakeoffAccess, t: TakeoffRow, row: { sheet_id?: string | null; sheet_name?: string | null; kind: "read" | "correct" | "reconcile"; model: string; ok: boolean; error?: string | null; usage?: Anthropic.Messages.Usage | null; ms?: number; rules?: number; result?: unknown }) {
@@ -136,8 +148,7 @@ export async function readSheetAi(takeoffId: string, input: ReadInput): Promise<
       text: CORRECTION_TEMPLATE.replace("{previous JSON without the summary}", JSON.stringify(readForCorrection(prev.read))).replace("{correction}", corr.text.replace(/"/g, "'")),
     });
   }
-  const system: Anthropic.Messages.TextBlockParam[] = [{ type: "text", text: SHEET_SYSTEM, cache_control: { type: "ephemeral" } }];
-  if (rules.prompt) system.push({ type: "text", text: rules.prompt });
+  const system = systemFor(t, rules.prompt);
 
   const model = fake() ? "stand-in" : PLAN_MODEL();
   const kind = corr ? "correct" : "read";
@@ -175,32 +186,171 @@ export async function readSheetAi(takeoffId: string, input: ReadInput): Promise<
   if (error) return { ok: false, error: `The reading didn't save: ${error.message}` };
 
   // The correction is kept; "remember" makes it a rule for every future reading.
+  const rule = corr ? await keepCorrection(a, t, sheet.id, name, corr) : null;
+  return { ok: true, ai, rule };
+}
+
+type Corr = { text: string; remember: "once" | "all" | "builder"; builder?: string | null };
+/** A correction is kept; "remember" makes it a rule for every future reading. */
+async function keepCorrection(a: TakeoffAccess, t: TakeoffRow, sheetId: string, name: string, corr: Corr): Promise<{ id: string; text: string; builder: string | null } | null> {
   let rule: { id: string; text: string; builder: string | null } | null = null;
+  const who = { created_by: a.user.id, created_by_name: a.profile.full_name || a.profile.email };
+  const builder = corr.remember === "builder" ? (corr.builder?.trim() || t.builder?.trim() || "").slice(0, 80) || null : null;
+  if (corr.remember === "all" || (corr.remember === "builder" && builder)) {
+    const { data: r } = await a.supabase
+      .from("takeoff_ai_rules")
+      .insert({ text: corr.text, kind: "plans", builder, ops_company_id: t.ops_company_id, source: "correction", source_takeoff_id: t.id, source_sheet: name, ...who })
+      .select("id, text, builder")
+      .single<{ id: string; text: string; builder: string | null }>();
+    rule = r ?? null;
+    if (builder && !t.builder) await a.supabase.from("takeoffs").update({ builder }).eq("id", t.id);
+  }
+  await a.supabase.from("takeoff_ai_corrections").insert({
+    takeoff_id: t.id,
+    sheet_id: sheetId,
+    sheet_name: name,
+    builder: builder ?? t.builder,
+    text: corr.text,
+    remember: rule ? corr.remember : "once",
+    rule_id: rule?.id ?? null,
+    ops_company_id: t.ops_company_id,
+    ...who,
+  });
+  return rule;
+}
+
+// ------------------------------------------------------------------ zoomed-in parts (big sheets)
+export type TileInput = {
+  sheet_id: string;
+  /** The zoomed-in part, as a JPEG data URL. */
+  image: string;
+  /** The whole sheet, small, with this part outlined. */
+  overview: string;
+  tile: { i: number; of: number; label: string };
+  /** Pixels of the zoomed picture per PDF point. */
+  px_per_pt: number;
+  text: string;
+  correction?: { text: string } | null;
+  /** With a correction: what was read in this part last time (pixels of the zoomed picture). */
+  previous?: unknown;
+};
+export type TileResult =
+  | { ok: true; read: SheetRead; w: number; h: number; model: string; cost_cents: number; rules: RuleUsed[] }
+  | { ok: false; error: string; resize?: { w: number; h: number } };
+
+const dataUrl = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/;
+
+/** Reads one zoomed-in part of a sheet. Nothing is saved: the browser puts the parts together (saveSheetAi). */
+export async function readTileAi(takeoffId: string, input: TileInput): Promise<TileResult> {
+  const l = await load(takeoffId);
+  if ("error" in l) return { ok: false, error: l.error };
+  const { a, t } = l;
+  if (!UUID.test(input.sheet_id)) return { ok: false, error: "Sheet not found." };
+  const { data: sheet } = await a.supabase.from("takeoff_sheets").select("id, name, page, ft_per_pt, scale_label, ai").eq("id", input.sheet_id).eq("takeoff_id", t.id).maybeSingle<SheetRow>();
+  if (!sheet) return { ok: false, error: "Sheet not found." };
+  if (!claudeReady() && !fake()) return { ok: false, error: "The AI isn't set up in this app yet (ANTHROPIC_API_KEY)." };
+  const m = dataUrl.exec(input.image ?? "");
+  const o = dataUrl.exec(input.overview ?? "");
+  if (!m || !o || m[2].length + o[2].length > 3_900_000) return { ok: false, error: "The sheet's picture didn't come through (too big). Try again." };
+  let w = 0;
+  let h = 0;
+  try {
+    const meta = await sharp(Buffer.from(m[2], "base64")).metadata();
+    w = meta.width ?? 0;
+    h = meta.height ?? 0;
+  } catch {
+    // checked below
+  }
+  const pxPerPt = Number(input.px_per_pt);
+  if (!w || !h || !(pxPerPt > 0)) return { ok: false, error: "The sheet's picture didn't come through. Try again." };
+  const tile = { i: Math.max(0, Math.min(15, Math.round(Number(input.tile?.i) || 0))), of: Math.max(1, Math.min(16, Math.round(Number(input.tile?.of) || 4))), label: String(input.tile?.label ?? "").slice(0, 30) || "part" };
+
+  const name = (sheet.name || `Page ${sheet.page}`).slice(0, 60);
+  const rules = await rulesFor(a, t);
+  const pxPerFt = sheet.ft_per_pt ? pxPerPt / Number(sheet.ft_per_pt) : null;
+  const content: Anthropic.Messages.ContentBlockParam[] = [
+    { type: "text", text: tileIntro({ w, h, label: tile.label, i: tile.i, of: tile.of, name, scale: sheet.scale_label, pxPerFt, builder: t.builder }) },
+    { type: "image", source: { type: "base64", media_type: m[1] === "png" ? "image/png" : "image/jpeg", data: m[2] } },
+    { type: "image", source: { type: "base64", media_type: o[1] === "png" ? "image/png" : "image/jpeg", data: o[2] } },
+  ];
+  const pdfText = String(input.text ?? "").replace(/\s+/g, " ").trim().slice(0, 9000);
+  if (pdfText) content.push({ type: "text", text: `Text found on the whole sheet in the PDF (out of order; use it to read small print exactly):\n"""\n${pdfText}\n"""` });
+  const corr = input.correction?.text?.trim() ? input.correction.text.trim().slice(0, 2000) : null;
   if (corr) {
-    const who = { created_by: a.user.id, created_by_name: a.profile.full_name || a.profile.email };
-    const builder = corr.remember === "builder" ? (corr.builder?.trim() || t.builder?.trim() || "").slice(0, 80) || null : null;
-    if (corr.remember === "all" || (corr.remember === "builder" && builder)) {
-      const { data: r } = await a.supabase
-        .from("takeoff_ai_rules")
-        .insert({ text: corr.text, kind: "plans", builder, ops_company_id: t.ops_company_id, source: "correction", source_takeoff_id: t.id, source_sheet: name, ...who })
-        .select("id, text, builder")
-        .single<{ id: string; text: string; builder: string | null }>();
-      rule = r ?? null;
-      if (builder && !t.builder) await a.supabase.from("takeoffs").update({ builder }).eq("id", t.id);
-    }
-    await a.supabase.from("takeoff_ai_corrections").insert({
-      takeoff_id: t.id,
-      sheet_id: sheet.id,
-      sheet_name: name,
-      builder: builder ?? t.builder,
-      text: corr.text,
-      remember: rule ? corr.remember : "once",
-      rule_id: rule?.id ?? null,
-      ops_company_id: t.ops_company_id,
-      ...who,
+    content.push({
+      type: "text",
+      text: CORRECTION_TEMPLATE.replace("{previous JSON without the summary}", JSON.stringify(input.previous ?? {}).slice(0, 60000)).replace("{correction}", corr.replace(/"/g, "'")) +
+        " (This is only one part of the sheet: apply the correction to what's in this part.)",
     });
   }
-  return { ok: true, ai, rule };
+  const model = fake() ? "stand-in" : PLAN_MODEL();
+  const label = `${name} · ${tile.label}`;
+  let raw: unknown;
+  let usage: Anthropic.Messages.Usage | null = null;
+  let ms = 0;
+  try {
+    if (fake()) raw = fakeSheetRead(w, h, label, corr ?? undefined, pdfText);
+    else {
+      const r = await streamForm<Record<string, unknown>>({
+        model,
+        maxTokens: 64000,
+        system: systemFor(t, rules.prompt),
+        content,
+        schema: SHEET_SCHEMA as unknown as Record<string, unknown>,
+        effort: "high",
+        guardImages: true,
+      });
+      raw = r.data;
+      usage = r.usage;
+      ms = r.ms;
+    }
+  } catch (e) {
+    const msg = e instanceof ClaudeStop ? e.message : friendlyClaudeError(e);
+    await log(a, t, { sheet_id: sheet.id, sheet_name: label, kind: corr ? "correct" : "read", model, ok: false, error: e instanceof Error ? e.message : String(e), rules: rules.used.length });
+    if (e instanceof ClaudeStop && e.kind === "oversized") return { ok: false, error: msg, resize: e.fit };
+    return { ok: false, error: msg };
+  }
+  const read = cleanRead(raw, w, h);
+  await log(a, t, { sheet_id: sheet.id, sheet_name: label, kind: corr ? "correct" : "read", model, ok: true, usage, ms, rules: rules.used.length, result: read });
+  return { ok: true, read, w, h, model, cost_cents: usage ? costCents(model, usage) : 0, rules: rules.used };
+}
+
+/** Saves a sheet's reading put together from its zoomed-in parts (checked again here), and keeps a correction. */
+export async function saveSheetAi(
+  takeoffId: string,
+  sheetId: string,
+  ai: SheetAi,
+  correction?: { text: string; remember: "once" | "all" | "builder"; builder?: string | null } | null,
+): Promise<ReadResult> {
+  const l = await load(takeoffId);
+  if ("error" in l) return { ok: false, error: l.error };
+  const { a, t } = l;
+  if (!UUID.test(sheetId)) return { ok: false, error: "Sheet not found." };
+  const { data: sheet } = await a.supabase.from("takeoff_sheets").select("id, name, page").eq("id", sheetId).eq("takeoff_id", t.id).maybeSingle<{ id: string; name: string | null; page: number }>();
+  if (!sheet) return { ok: false, error: "Sheet not found." };
+  const w = Math.round(Number(ai?.w));
+  const h = Math.round(Number(ai?.h));
+  const pxPerPt = Number(ai?.px_per_pt);
+  if (!(w > 0 && h > 0 && w < 40000 && h < 40000 && pxPerPt > 0)) return { ok: false, error: "That reading didn't come through." };
+  const corr = correction?.text?.trim() ? { ...correction, text: correction.text.trim().slice(0, 2000) } : null;
+  const clean: SheetAi = {
+    v: 1,
+    at: new Date().toISOString(),
+    model: String(ai.model ?? "").slice(0, 60),
+    w,
+    h,
+    px_per_pt: pxPerPt,
+    read: cleanRead(ai.read, w, h),
+    rules: Array.isArray(ai.rules) ? ai.rules.slice(0, 200) : [],
+    cost_cents: Math.max(0, Number(ai.cost_cents) || 0),
+    correction: corr?.text ?? null,
+    tiles: Math.max(1, Math.min(16, Math.round(Number(ai.tiles) || 1))),
+  };
+  const { error } = await a.supabase.from("takeoff_sheets").update({ ai: clean, ai_at: clean.at }).eq("id", sheet.id);
+  if (error) return { ok: false, error: `The reading didn't save: ${error.message}` };
+  const name = (sheet.name || `Page ${sheet.page}`).slice(0, 60);
+  const rule = corr ? await keepCorrection(a, t, sheet.id, name, corr) : null;
+  return { ok: true, ai: clean, rule };
 }
 
 const sheetsOf = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x ?? "").trim().slice(0, 40)).filter(Boolean).slice(0, 20) : []);
@@ -258,6 +408,8 @@ export async function reconcileAi(takeoffId: string): Promise<{ ok: true; ai: Ta
     if (fake()) raw = fakeReconcile(summaries.map((x) => x.sheet));
     else {
       const system: Anthropic.Messages.TextBlockParam[] = [{ type: "text", text: RECONCILE_SYSTEM }];
+      const job = setupPrompt(readSetup(t.setup));
+      if (job) system.push({ type: "text", text: job });
       if (rules.prompt) system.push({ type: "text", text: rules.prompt });
       const r = await streamForm<Record<string, unknown>>({
         model,

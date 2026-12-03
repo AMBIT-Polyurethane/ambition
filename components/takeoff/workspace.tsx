@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
+  ChevronDown,
   ChevronLeft,
+  ChevronRight,
+  ClipboardList,
   CircleDot,
   CircleHelp,
   Crosshair,
@@ -40,7 +43,12 @@ import { TEAM_PITCH } from "@/lib/takeoff/guide";
 import { PrescanDialog } from "@/components/takeoff/prescan";
 import type { ScanResult } from "@/lib/takeoff/prescan";
 import { AiReadDialog, AiSheetCard, AlertsTab, WindowsTab, type RunState } from "@/components/takeoff/ai-panel";
-import { checkAlert, readSheetAi, reconcileAi, setTakeoffBuilder, type ReadInput } from "@/app/(app)/takeoff/ai-actions";
+import { checkAlert, readSheetAi, readTileAi, reconcileAi, saveSheetAi, setTakeoffBuilder, type ReadInput, type ReadResult } from "@/app/(app)/takeoff/ai-actions";
+import { ASSEMBLIES, assemblyFor, assemblyOf, colorOf, type AssemblyKey } from "@/lib/takeoff/assemblies";
+import { readSetup, setupLines, setupMaterial, type TakeoffSetup } from "@/lib/takeoff/setup";
+import { SKIP_LABEL, isTucked, triage, type SkipReason } from "@/lib/takeoff/triage";
+import { TILE_OVER_PT, mergeTiles, partOf, tileLayout, type TilePart } from "@/lib/takeoff/ai-tiles";
+import { JobSetupDialog } from "@/components/takeoff/job-setup";
 import { planApply, type ApplyPlan, type ComponentRow, type SheetWithAi } from "@/lib/takeoff/ai-apply";
 import type { SheetAi, TakeoffAi } from "@/lib/takeoff/ai-read";
 import {
@@ -82,6 +90,10 @@ export type TakeoffInfo = {
   ai_scan?: unknown;
   builder?: string | null;
   ai_read?: TakeoffAi | null;
+  /** The job setup questionnaire (0133). */
+  setup?: unknown;
+  /** When the sheets were sorted (0133); undefined before that database update. */
+  sheets_sorted_at?: string | null;
 };
 
 type Tool = "select" | "pan" | "scale" | "area" | "linear" | "count" | "cutout";
@@ -148,8 +160,8 @@ const TOOLS: { id: Tool; label: string; key: string; icon: LucideIcon; hint: str
   { id: "select", label: "Select", key: "V", icon: MousePointer2, hint: "Click a shape to select it (Delete removes it). Drag to move around; scroll to zoom." },
   { id: "pan", label: "Move", key: "H", icon: Hand, hint: "Drag to move around the plan. Scroll to zoom." },
   { id: "scale", label: "Scale", key: "S", icon: RulerDimensionLine, hint: "Click both ends of a dimension you know, then type how long it really is." },
-  { id: "area", label: "Area", key: "A", icon: Pentagon, hint: "Click each corner. Click the first corner again or press Enter to finish. Hold Shift for straight lines." },
-  { id: "linear", label: "Linear", key: "L", icon: Spline, hint: "Click along the wall. Double-click or press Enter to finish. Hold Shift for straight lines." },
+  { id: "area", label: "Area", key: "A", icon: Pentagon, hint: "Click each corner. Click the first corner again or press Enter to finish. Hold Shift for straight lines. Click and drag to move the plan." },
+  { id: "linear", label: "Linear", key: "L", icon: Spline, hint: "Click along the wall. Double-click or press Enter to finish. Hold Shift for straight lines. Click and drag to move the plan." },
   { id: "count", label: "Count", key: "C", icon: CircleDot, hint: "Click each one." },
   { id: "cutout", label: "Cutout", key: "X", icon: Scissors, hint: "Trace an area to take out of the selected area item (stairwells, open to below)." },
 ];
@@ -157,27 +169,45 @@ const TOOLS: { id: Tool; label: string; key: string; icon: LucideIcon; hint: str
 const TOOL_KIND: Partial<Record<Tool, TItem["kind"]>> = { area: "area", cutout: "area", linear: "linear", count: "count" };
 const toolFor = (it: Pick<TItem, "kind">): Tool => (it.kind === "area" ? "area" : it.kind === "linear" ? "linear" : "count");
 
+/** Items that roll up together: same assembly and the same features (material, thickness, R-value). */
+const groupKey = (it: TItem) => {
+  const a = assemblyFor(it);
+  if (!a || it.kind === "count") return `item:${it.id}`;
+  return [a, it.kind, it.material ?? "", it.thickness_in ?? "", (it.r_value ?? "").replace(/[^0-9.]/g, ""), it.shape ?? ""].join("|");
+};
+const groupLabel = (it: TItem) => assemblyOf(assemblyFor(it))?.label ?? it.name;
+/** Material, thickness and R-value (what makes 2x4 and 2x6 walls different lines). */
+const features = (it: TItem) => {
+  const bits = [it.material ? MATERIALS.find((m) => m.id === it.material)?.label ?? "" : ""];
+  if (it.thickness_in) bits.push(`${num(Number(it.thickness_in), 2)}"`);
+  if (it.r_value) bits.push(/^r-?/i.test(it.r_value) ? it.r_value.toUpperCase().replace(/^R(?!-)/, "R-") : `R-${it.r_value}`);
+  return bits.filter(Boolean).join(" · ");
+};
+
 // The assemblies in AMBIT's measuring guide (lib/takeoff/guide.ts), with the team's starting heights and its
 // 10/10 (12/12) pitch; change them to what the plans say.
 const PRESETS: { label: string; item: Draft }[] = [
-  { label: "Exterior walls", item: { name: "Exterior walls", kind: "linear", material: "open_cell", thickness_in: 5.5, height_ft: 9, area_code: "EW" } },
-  { label: "Garage partition walls", item: { name: "Garage partition walls", kind: "linear", material: "fiberglass_batts", height_ft: 9, area_code: "EW" } },
-  { label: "Knee walls", item: { name: "Knee walls", kind: "linear", material: "open_cell", thickness_in: 5.5, height_ft: 4, area_code: "KW" } },
-  { label: "Attic demising wall", item: { name: "Attic demising wall", kind: "linear", material: "open_cell", thickness_in: 5.5, shape: "gable", pitch: TEAM_PITCH, area_code: "RL" } },
-  { label: "Foundation walls", item: { name: "Foundation walls", kind: "linear", material: "closed_cell", thickness_in: 2, height_ft: 8 } },
-  { label: "Rim joist to outdoors", item: { name: "Rim joist to outdoors", kind: "linear", material: "closed_cell", thickness_in: 3, height_ft: 11.25 / 12, area_code: "RJ" } },
-  { label: "Rim joist to attic", item: { name: "Rim joist to attic", kind: "linear", material: "closed_cell", thickness_in: 3, height_ft: 11.25 / 12, area_code: "RJ" } },
-  { label: "Attic ceiling (flat)", item: { name: "Attic ceiling (flat)", kind: "area", material: "blown_fiberglass", area_code: "CL" } },
-  { label: "Under decking", item: { name: "Under decking", kind: "area", material: "fiberglass_batts", area_code: "CL" } },
-  { label: "Vaulted ceiling", item: { name: "Vaulted ceiling", kind: "area", material: "blown_fiberglass", pitch: TEAM_PITCH, area_code: "CL" } },
-  { label: "Cathedral ceiling", item: { name: "Cathedral ceiling", kind: "area", material: "blown_fiberglass", pitch: TEAM_PITCH, area_code: "CL" } },
-  { label: "Sloped ceiling", item: { name: "Sloped ceiling", kind: "area", material: "open_cell", thickness_in: 5.5, pitch: TEAM_PITCH, area_code: "RL" } },
-  { label: "Roof line (sealed attic)", item: { name: "Roof line", kind: "area", material: "open_cell", thickness_in: 7, pitch: TEAM_PITCH, area_code: "RL" } },
-  { label: "Garage roof line", item: { name: "Garage roof line", kind: "area", material: "open_cell", thickness_in: 7, pitch: TEAM_PITCH, area_code: "RL" } },
-  { label: "Garage ceiling", item: { name: "Garage ceiling", kind: "area", material: "blown_fiberglass", area_code: "CL" } },
-  { label: "Slab (area and perimeter)", item: { name: "Slab", kind: "area" } },
-  { label: "Floor over garage", item: { name: "Floor over garage", kind: "area", material: "closed_cell", thickness_in: 3 } },
-  { label: "Floor over outdoors", item: { name: "Floor over outdoors", kind: "area", material: "closed_cell", thickness_in: 3 } },
+  { label: "Exterior walls", item: { assembly: "exterior_walls", name: "Exterior walls", kind: "linear", material: "open_cell", thickness_in: 5.5, height_ft: 9, area_code: "EW" } },
+  { label: "Garage partition walls", item: { assembly: "garage_partition_walls", name: "Garage partition walls", kind: "linear", material: "fiberglass_batts", height_ft: 9, area_code: "EW" } },
+  { label: "Knee walls", item: { assembly: "knee_walls", name: "Knee walls", kind: "linear", material: "open_cell", thickness_in: 5.5, height_ft: 4, area_code: "KW" } },
+  { label: "Attic demising wall", item: { assembly: "attic_demising_walls", name: "Attic demising wall", kind: "linear", material: "open_cell", thickness_in: 5.5, shape: "gable", pitch: TEAM_PITCH, area_code: "RL" } },
+  { label: "Foundation walls", item: { assembly: "foundation_walls", name: "Foundation walls", kind: "linear", material: "closed_cell", thickness_in: 2, height_ft: 8 } },
+  { label: "Rim joist to outdoors", item: { assembly: "rim_joist_ambient", name: "Rim joist to outdoors", kind: "linear", material: "closed_cell", thickness_in: 3, height_ft: 11.25 / 12, area_code: "RJ" } },
+  { label: "Rim joist to attic", item: { assembly: "rim_joist_attic", name: "Rim joist to attic", kind: "linear", material: "closed_cell", thickness_in: 3, height_ft: 11.25 / 12, area_code: "RJ" } },
+  { label: "Attic ceiling (flat)", item: { assembly: "attic_ceilings", name: "Attic ceiling (flat)", kind: "area", material: "blown_fiberglass", area_code: "CL" } },
+  { label: "Under decking", item: { assembly: "under_decking", name: "Under decking", kind: "area", material: "fiberglass_batts", area_code: "CL" } },
+  { label: "Vaulted ceiling", item: { assembly: "vaulted_ceilings", name: "Vaulted ceiling", kind: "area", material: "blown_fiberglass", pitch: TEAM_PITCH, area_code: "CL" } },
+  { label: "Cathedral ceiling", item: { assembly: "cathedral_ceilings", name: "Cathedral ceiling", kind: "area", material: "blown_fiberglass", pitch: TEAM_PITCH, area_code: "CL" } },
+  { label: "Sloped ceiling", item: { assembly: "sloped_ceilings", name: "Sloped ceiling", kind: "area", material: "open_cell", thickness_in: 5.5, pitch: TEAM_PITCH, area_code: "RL" } },
+  { label: "Roof line (sealed attic)", item: { assembly: "roof_line", name: "Roof line", kind: "area", material: "open_cell", thickness_in: 7, pitch: TEAM_PITCH, area_code: "RL" } },
+  { label: "Garage roof line", item: { assembly: "garage_roof_line", name: "Garage roof line", kind: "area", material: "open_cell", thickness_in: 7, pitch: TEAM_PITCH, area_code: "RL" } },
+  { label: "Garage ceiling", item: { assembly: "garage_ceiling", name: "Garage ceiling", kind: "area", material: "blown_fiberglass", area_code: "CL" } },
+  { label: "Slab (area and perimeter)", item: { assembly: "slab", name: "Slab", kind: "area" } },
+  { label: "Floor over garage", item: { assembly: "floor_over_garage", name: "Floor over garage", kind: "area", material: "closed_cell", thickness_in: 3 } },
+  { label: "Floor over outdoors", item: { assembly: "floor_over_ambient", name: "Floor over outdoors", kind: "area", material: "closed_cell", thickness_in: 3 } },
+  { label: "Garage exterior walls", item: { assembly: "garage_exterior_walls", name: "Garage exterior walls", kind: "linear", material: "fiberglass_batts", height_ft: 9, area_code: "EW" } },
+  { label: "Sound walls", item: { assembly: "sound_walls", name: "Sound walls", kind: "linear", material: "fiberglass_batts", height_ft: 9, area_code: "EW" } },
+  { label: "Sound floors", item: { assembly: "sound_floors", name: "Sound floors", kind: "area", material: "fiberglass_batts", area_code: "FL" } },
   { label: "Can lights (count)", item: { name: "Recessed lights", kind: "count", material: "other" } },
 ];
 
@@ -212,6 +242,16 @@ function readSheet(items: TextItem[], toView: (x: number, y: number) => number[]
   return { name: best && best.h >= 8 ? best.s : null, scale: readScale(words.join(" ")) };
 }
 
+/** The sheet's text with sizes and places, for sorting it (lib/takeoff/triage). */
+function sheetText(items: TextItem[], toView: (x: number, y: number) => number[], W: number, H: number) {
+  return items
+    .filter((it) => (it.str ?? "").trim())
+    .map((it) => {
+      const [vx, vy] = it.transform ? toView(it.transform[4], it.transform[5]) : [0, 0];
+      return { s: (it.str ?? "").trim(), h: it.height ?? 0, corner: vx > W * 0.6 && vy > H * 0.55 };
+    });
+}
+
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -235,7 +275,7 @@ export function TakeoffWorkspace(props: {
   const [items, setItems] = useState(props.items);
   const [marks, setMarks] = useState(props.marks);
   const [status, setStatus] = useState(t.status);
-  const [sheetId, setSheetId] = useState<string | null>(props.sheets[0]?.id ?? null);
+  const [sheetId, setSheetId] = useState<string | null>((props.sheets.find((x) => !isTucked(x.skip)) ?? props.sheets[0])?.id ?? null);
   const [itemId, setItemId] = useState<string | null>(props.items[0]?.id ?? null);
   const [tool, setTool] = useState<Tool>("select");
   const [draft, setDraft] = useState<Pt[]>([]);
@@ -262,8 +302,17 @@ export function TakeoffWorkspace(props: {
   const [aiBusy, setAiBusy] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [tab, setTab] = useState<"items" | "windows" | "alerts">("items");
-  const [solo, setSolo] = useState<string | null>(null);
+  // Only some items on the plan: hovering one in the list (peek), or clicking it (solo, until Esc / Show all).
+  const [solo, setSolo] = useState<string[] | null>(null);
+  const [peek, setPeek] = useState<string[] | null>(null);
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set());
   const [builder, setBuilder] = useState(t.builder ?? "");
+  // The job setup questionnaire (0133) and the sheets left out.
+  const [setup, setSetup] = useState<TakeoffSetup | null>(() => readSetup(t.setup));
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupSaving, setSetupSaving] = useState(false);
+  const afterSetup = useRef<(() => void) | null>(null);
+  const [showTucked, setShowTucked] = useState(false);
 
   const vpRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -284,6 +333,18 @@ export function TakeoffWorkspace(props: {
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const item = itemId ? itemMap.get(itemId) ?? null : null;
   const sheetMarks = useMemo(() => marks.filter((m) => m.sheet_id === sheetId), [marks, sheetId]);
+  const vis = useMemo(() => {
+    const v = peek ?? solo;
+    return v ? new Set(v) : null;
+  }, [peek, solo]);
+  /** Each assembly's own color (exterior walls blue, garage partition walls green, roof line yellow...). */
+  const col = (it: TItem) => colorOf(it);
+  /** A preset as a new item: the job setup's insulation for its assembly, and the assembly's color. */
+  const fromPreset = (d: Draft): Draft => {
+    const a = (d.assembly ?? null) as AssemblyKey | null;
+    const m = a ? setupMaterial(setup, a) : null;
+    return { ...d, ...(m ? { material: m.material, thickness_in: m.thickness_in } : {}), color: assemblyOf(a)?.color ?? COLORS[items.length % COLORS.length] };
+  };
 
   const flash = useCallback((kind: "ok" | "err" | "info", text: string) => {
     setToast({ kind, text });
@@ -688,6 +749,8 @@ export function TakeoffWorkspace(props: {
   };
 
   // ---------------------------------------------------------------- mouse / touch on the plan
+  // Click and hold, then drag, moves the plan in every tool (a click without dragging still places a point).
+  // `pan`: this press only moves the plan (Move tool, middle button, Space held).
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean; pan: boolean } | null>(null);
   const onDown = (e: React.PointerEvent) => {
     if (e.button === 2 || !sheet) return;
@@ -695,7 +758,7 @@ export function TakeoffWorkspace(props: {
     if ((e.target as HTMLElement).closest("button, a, input, select, label")) return;
     const pan = tool === "pan" || tool === "select" || e.button === 1 || keys.current.space;
     drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false, pan };
-    if (pan) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
   const onMove = (e: React.PointerEvent) => {
     const vd = vertexDrag.current;
@@ -709,8 +772,8 @@ export function TakeoffWorkspace(props: {
     if (d) {
       const dx = e.clientX - d.x;
       const dy = e.clientY - d.y;
-      if (!d.moved && Math.abs(dx) + Math.abs(dy) > 4) d.moved = true;
-      if (d.pan && d.moved) setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
+      if (!d.moved && Math.abs(dx) + Math.abs(dy) > 5) d.moved = true;
+      if (d.moved) setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
     }
     if (tool !== "select" && tool !== "pan" && sheet) setHover(snap(toPt(e)));
   };
@@ -759,7 +822,7 @@ export function TakeoffWorkspace(props: {
     const down = (e: KeyboardEvent) => {
       if (e.key === "Shift") keys.current.shift = true;
       const el = e.target as HTMLElement | null;
-      if (el?.closest("input, textarea, select, [contenteditable=true]") || editor || scaleDlg) return;
+      if (el?.closest("input, textarea, select, [contenteditable=true]") || editor || scaleDlg || setupOpen) return;
       if (e.key === " ") {
         keys.current.space = true;
         e.preventDefault();
@@ -779,6 +842,7 @@ export function TakeoffWorkspace(props: {
       if (e.key === "Escape") {
         if (draft.length) setDraft([]);
         else if (selMark) setSelMark(null);
+        else if (solo) setSolo(null);
         else pickTool("select");
         return;
       }
@@ -810,6 +874,86 @@ export function TakeoffWorkspace(props: {
     };
   });
 
+  // ---------------------------------------------------------------- job setup and sheet sorting (0133)
+  /** Has database update 0133 run? (The takeoff row then has these columns.) */
+  const v133 = "sheets_sorted_at" in t || "setup" in t;
+  const saveSetup = async (v: TakeoffSetup) => {
+    setSetupSaving(true);
+    const row: TakeoffSetup = { ...v, at: new Date().toISOString() };
+    const { error } = await supabase.from("takeoffs").update({ setup: row }).eq("id", t.id);
+    setSetupSaving(false);
+    if (error) {
+      flash("err", /setup|column/i.test(error.message) ? "The job setup needs database update 0133 first." : error.message);
+      return;
+    }
+    setSetup(row);
+    setSetupOpen(false);
+    flash("ok", "Job setup saved. The AI follows it on every sheet.");
+    const next = afterSetup.current;
+    afterSetup.current = null;
+    next?.();
+  };
+  // Plans uploaded and no answers yet: ask before the takeoff starts.
+  useEffect(() => {
+    if (v133 && sheets.length && !setup) setSetupOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Sorts sheets from their text (lib/takeoff/triage): left out ones are saved with why. */
+  const sortSheets = async (list: TSheet[]): Promise<{ id: string; skip: SkipReason }[]> => {
+    const out: { id: string; skip: SkipReason }[] = [];
+    const pages = new Map(files.map((f) => [f.id, f.pages ?? 0]));
+    for (const sh of list) {
+      try {
+        const doc = await loadDoc(sh.file_id);
+        const page = await doc.getPage(sh.page);
+        const vp = page.getViewport({ scale: 1 });
+        const tc = await page.getTextContent();
+        const why = triage({ number: sh.name, page: sh.page, pages: pages.get(sh.file_id) || doc.numPages, items: sheetText(tc.items as TextItem[], (x, y) => vp.convertToViewportPoint(x, y), vp.width, vp.height) });
+        page.cleanup();
+        if (why) out.push({ id: sh.id, skip: why });
+      } catch {
+        // a page that won't open stays as it is
+      }
+    }
+    return out;
+  };
+  const sortedNote = (found: { skip: SkipReason }[]) => {
+    const tucked = found.filter((x) => isTucked(x.skip));
+    const kinds = [...new Set(tucked.map((x) => SKIP_LABEL[x.skip].toLowerCase()))];
+    const cover = found.filter((x) => x.skip === "cover" || x.skip === "site").length;
+    return [
+      tucked.length ? `${tucked.length} sheet${tucked.length === 1 ? "" : "s"} tucked away (${kinds.join(", ")})` : "",
+      cover ? `${cover} cover/site sheet${cover === 1 ? "" : "s"} won't be read` : "",
+    ].filter(Boolean).join("; ");
+  };
+  // Takeoffs from before sheet sorting: sort their sheets once.
+  const sortedOnce = useRef(false);
+  useEffect(() => {
+    if (sortedOnce.current || !v133 || t.sheets_sorted_at || !sheets.length || sheets.some((x) => x.skip)) return;
+    sortedOnce.current = true;
+    void (async () => {
+      const found = await sortSheets(sheets);
+      for (const k of [...new Set(found.map((x) => x.skip))]) {
+        const ids = found.filter((x) => x.skip === k).map((x) => x.id);
+        await supabase.from("takeoff_sheets").update({ skip: k }).in("id", ids);
+      }
+      await supabase.from("takeoffs").update({ sheets_sorted_at: new Date().toISOString() }).eq("id", t.id);
+      if (found.length) {
+        const by = new Map(found.map((x) => [x.id, x.skip]));
+        setSheets((l) => l.map((x) => (by.has(x.id) ? { ...x, skip: by.get(x.id)! } : x)));
+        if (sheetId && isTucked(by.get(sheetId))) setSheetId(sheets.find((x) => !isTucked(by.get(x.id) ?? x.skip))?.id ?? sheetId);
+        flash("info", `Sheets sorted: ${sortedNote(found)}. Undo any of it from the sheet list.`);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [files.length]);
+
+  const setSkip = (sh: TSheet, skip: string | null) => {
+    void saveSheets([sh.id], { skip });
+    if (skip && isTucked(skip) && sh.id === sheetId) setSheetId(sheets.find((x) => x.id !== sh.id && !isTucked(x.skip))?.id ?? sheetId);
+  };
+
   // ---------------------------------------------------------------- uploading plans
   const upload = async (list: FileList | File[]) => {
     const pdfs = Array.from(list).filter((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
@@ -839,6 +983,7 @@ export function TakeoffWorkspace(props: {
         setFiles((f) => [...f, { ...frow, url: signed.data?.signedUrl ?? null }]);
 
         const rows: Omit<TSheet, "id">[] = [];
+        const skipped: { i: number; skip: SkipReason }[] = [];
         let scaled = 0;
         for (let p = 1; p <= doc.numPages; p++) {
           setBusy(`Reading ${file.name}: sheet ${p} of ${doc.numPages}…`);
@@ -846,14 +991,17 @@ export function TakeoffWorkspace(props: {
           const vp = page.getViewport({ scale: 1 });
           let name: string | null = null;
           let scale: { label: string; ftPerIn: number } | null = null;
+          let skip: SkipReason | null = null;
           try {
             const tc = await page.getTextContent();
             const r = readSheet(tc.items as TextItem[], (x, y) => vp.convertToViewportPoint(x, y), vp.width, vp.height);
             name = r.name;
             scale = r.scale;
+            skip = triage({ number: r.name, page: p, pages: doc.numPages, items: sheetText(tc.items as TextItem[], (x, y) => vp.convertToViewportPoint(x, y), vp.width, vp.height) });
           } catch {
             // no text on this page (a scan): name and scale by hand
           }
+          if (skip) skipped.push({ i: rows.length, skip });
           if (scale) scaled++;
           rows.push({
             file_id: frow.id,
@@ -865,6 +1013,8 @@ export function TakeoffWorkspace(props: {
             scale_label: scale?.label ?? null,
             scale_source: scale ? "read" : null,
             sort: ++sort,
+            // Sorted as it's uploaded (0133): electrical, HVAC, plumbing... tucked away; the cover isn't read.
+            ...(v133 ? { skip: skipped.find((x) => x.i === rows.length)?.skip ?? null } : {}),
           });
           page.cleanup();
         }
@@ -879,15 +1029,17 @@ export function TakeoffWorkspace(props: {
         }
         saved.sort((a, b) => a.sort - b.sort);
         setSheets((s) => [...s, ...saved]);
-        firstNew ??= saved[0]?.id ?? null;
-        flash("ok", `${file.name}: ${saved.length} sheet${saved.length === 1 ? "" : "s"} added${scaled ? `, scale read on ${scaled}` : ""}.`);
+        firstNew ??= (saved.find((x) => !isTucked(x.skip)) ?? saved[0])?.id ?? null;
+        if (v133) await supabase.from("takeoffs").update({ sheets_sorted_at: new Date().toISOString() }).eq("id", t.id);
+        flash("ok", `${file.name}: ${saved.length} sheet${saved.length === 1 ? "" : "s"} added${scaled ? `, scale read on ${scaled}` : ""}.${skipped.length ? ` ${sortedNote(skipped)}.` : ""}`);
       } catch (e) {
         flash("err", e instanceof Error ? e.message : String(e));
       }
     }
     setBusy(null);
-    if (firstNew && !sheetId) setSheetId(firstNew);
-    else if (firstNew) setSheetId(firstNew);
+    if (firstNew) setSheetId(firstNew);
+    // Before the takeoff starts: the job setup questions.
+    if (firstNew && v133 && !setup) setSetupOpen(true);
   };
 
   // ---------------------------------------------------------------- sheets
@@ -928,10 +1080,12 @@ export function TakeoffWorkspace(props: {
   // ---------------------------------------------------------------- items
   const saveItem = async (d: Draft) => {
     const kind = d.kind ?? "area";
+    const asm = assemblyOf(d.assembly ?? null);
     const row: ItemFields = {
       name: (d.name || "").trim() || "Untitled item",
       kind,
-      color: d.color ?? COLORS[0],
+      color: asm?.color ?? d.color ?? COLORS[0],
+      assembly: asm?.key ?? null,
       material: d.material || null,
       thickness_in: d.thickness_in ?? null,
       r_value: d.r_value?.toString().trim() || null,
@@ -1113,10 +1267,130 @@ export function TakeoffWorkspace(props: {
     return r;
   };
 
+  /** Big sheets (over 15 in) are read as 4 zoomed-in parts, as in the separate takeoff app. */
+  const bigSheet = (sh: TSheet) => Math.max(Number(sh.width_pt ?? 0), Number(sh.height_pt ?? 0)) > TILE_OVER_PT;
+
+  /**
+   * Reads a big sheet in 4 zoomed-in quarters (each with a small picture of the whole sheet for context), puts
+   * the parts back together (lib/takeoff/ai-tiles) and saves the reading. With a correction, each part gets
+   * what it read last time.
+   */
+  const readTiled = async (sh: SheetWithAi, correction?: ReadInput["correction"], onPart?: (done: number) => void): Promise<ReadResult> => {
+    const doc = await loadDoc(sh.file_id);
+    const page = await doc.getPage(sh.page);
+    const base = page.getViewport({ scale: 1 });
+    const rects = tileLayout(base.width, base.height);
+    const prev = correction && sh.ai && (sh.ai.tiles ?? 1) > 1 ? sh.ai : null;
+    const tw = Math.max(...rects.map((r) => r.box[2] - r.box[0]));
+    const th = Math.max(...rects.map((r) => r.box[3] - r.box[1]));
+    let text = "";
+    try {
+      const tc = await page.getTextContent();
+      text = (tc.items as TextItem[]).map((i) => i.str ?? "").join(" ");
+    } catch {
+      // a scanned sheet has no text
+    }
+    const paint = async (scale: number, box?: [number, number, number, number]) => {
+      const vp = page.getViewport({ scale, offsetX: box ? -box[0] * scale : 0, offsetY: box ? -box[1] * scale : 0 });
+      const c = document.createElement("canvas");
+      c.width = Math.floor((box ? box[2] - box[0] : base.width) * scale);
+      c.height = Math.floor((box ? box[3] - box[1] : base.height) * scale);
+      const g = c.getContext("2d")!;
+      g.fillStyle = "#fff";
+      g.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvas: c, viewport: vp }).promise;
+      return c;
+    };
+    const jpeg = (c: HTMLCanvasElement, cap: number) => {
+      let out = c.toDataURL("image/jpeg", 0.86);
+      for (const q of [0.72, 0.6, 0.48, 0.38]) if (out.length > cap) out = c.toDataURL("image/jpeg", q);
+      return out;
+    };
+    // The whole sheet, small, with each part outlined in red (context for the AI).
+    const ovScale = 900 / Math.max(base.width, base.height);
+    const ov = await paint(ovScale);
+    const overviewFor = (r: (typeof rects)[number]) => {
+      const c = document.createElement("canvas");
+      c.width = ov.width;
+      c.height = ov.height;
+      const g = c.getContext("2d")!;
+      g.drawImage(ov, 0, 0);
+      g.strokeStyle = "#e33527";
+      g.lineWidth = 4;
+      g.strokeRect(r.box[0] * ovScale, r.box[1] * ovScale, (r.box[2] - r.box[0]) * ovScale, (r.box[3] - r.box[1]) * ovScale);
+      return c.toDataURL("image/jpeg", 0.6);
+    };
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const L = aiLimit.current;
+        const scale = prev ? prev.px_per_pt : Math.min(L.edge / Math.max(tw, th), Math.sqrt(L.pixels / (tw * th)));
+        const parts: TilePart[] = [];
+        let cost = 0;
+        let model = "";
+        let rules: SheetAi["rules"] = [];
+        let failed: { error: string; resize?: { w: number; h: number } } | null = null;
+        let next = 0;
+        let done = 0;
+        const worker = async () => {
+          while (next < rects.length && !failed) {
+            const r = rects[next++];
+            const img = jpeg(await paint(scale, r.box), 3_400_000);
+            const res = await readTileAi(t.id, {
+              sheet_id: sh.id,
+              image: img,
+              overview: overviewFor(r),
+              tile: { i: r.i, of: rects.length, label: r.label },
+              px_per_pt: scale,
+              text,
+              correction: correction ? { text: correction.text } : null,
+              previous: prev ? partOf(prev.read, r, prev.px_per_pt) : undefined,
+            });
+            if (!res.ok) {
+              failed ??= { error: `${r.label} part: ${res.error}`, resize: res.resize };
+              return;
+            }
+            parts.push({ rect: r, read: res.read });
+            cost += res.cost_cents;
+            model = res.model;
+            rules = res.rules;
+            onPart?.(++done);
+          }
+        };
+        await Promise.all([worker(), worker()]);
+        if (failed) {
+          const f: { error: string; resize?: { w: number; h: number } } = failed;
+          if (!prev && attempt === 0 && /bigger than the AI takes/i.test(f.error)) {
+            const fit = f.resize ?? { w: 1568, h: 733 };
+            aiLimit.current = { edge: Math.max(fit.w, fit.h), pixels: f.resize ? fit.w * fit.h : 1_150_000 };
+            try {
+              window.localStorage.setItem("to-ai-img", JSON.stringify(aiLimit.current));
+            } catch {
+              // fine
+            }
+            continue;
+          }
+          return { ok: false, error: f.error };
+        }
+        parts.sort((a, b) => a.rect.i - b.rect.i);
+        const W = Math.round(base.width * scale);
+        const H = Math.round(base.height * scale);
+        const ai: SheetAi = { v: 1, at: new Date().toISOString(), model, w: W, h: H, px_per_pt: scale, read: mergeTiles(parts, scale, W, H), rules, cost_cents: Math.round(cost * 1000) / 1000, correction: correction?.text ?? null, tiles: rects.length };
+        return await saveSheetAi(t.id, sh.id, ai, correction ?? null);
+      }
+      return { ok: false, error: "The sheet's picture was bigger than the AI takes." };
+    } finally {
+      page.cleanup();
+    }
+  };
+
+  /** Any sheet: big ones in parts; a correction to a sheet read whole stays whole (same picture as before). */
+  const readAny = (sh: SheetWithAi, correction?: ReadInput["correction"], onPart?: (done: number) => void) =>
+    bigSheet(sh) && !(correction && sh.ai && !(sh.ai.tiles && sh.ai.tiles > 1)) ? readTiled(sh, correction, onPart) : readOne(sh, correction);
+
   type Work = { items: TItem[]; marks: TMark[]; comps: ComponentRow[]; sheets: SheetWithAi[] };
   /** Puts a sheet's reading on the takeoff (one undo step); returns the takeoff as it is after. */
   const applyAi = async (sh: SheetWithAi, ai: SheetAi, work: Work): Promise<{ work: Work; plan: ApplyPlan }> => {
-    const plan = planApply({ sheet: sh, ai, sheets: work.sheets, items: work.items, marks: work.marks, components: work.comps, newId: () => crypto.randomUUID() });
+    const plan = planApply({ sheet: sh, ai, sheets: work.sheets, items: work.items, marks: work.marks, components: work.comps, newId: () => crypto.randomUUID(), setup });
     const changes: Change[] = [];
     if (plan.delMarks.length) changes.push({ t: "delMarks", marks: plan.delMarks });
     for (const x of plan.newItems) changes.push({ t: "addItem", item: x.item, marks: x.marks });
@@ -1167,10 +1441,13 @@ export function TakeoffWorkspace(props: {
     const worker = async () => {
       while (next < list.length) {
         const sh = list[next++];
-        st.sheets[sh.id] = { state: "reading" };
+        st.sheets[sh.id] = { state: "reading", msg: bigSheet(sh) ? "Reading 4 zoomed-in parts…" : undefined };
         show();
         try {
-          const r = await readOne(sh);
+          const r = await readAny(sh, undefined, (n) => {
+            st.sheets[sh.id] = { state: "reading", msg: `Zoomed-in parts: ${n} of 4 read…` };
+            show();
+          });
           if (r.ok) {
             got.set(sh.id, r.ai);
             st.cost += r.ai.cost_cents;
@@ -1182,7 +1459,8 @@ export function TakeoffWorkspace(props: {
         show();
       }
     };
-    await Promise.all(Array.from({ length: Math.min(4, list.length) }, worker));
+    // Big sheets send 2 parts at a time each: 2 sheets at once keeps it to about 4 readings in flight.
+    await Promise.all(Array.from({ length: Math.min(list.some(bigSheet) ? 2 : 4, list.length) }, worker));
     let work: Work = { ...live.current, sheets: live.current.sheets.map((x) => (got.has(x.id) ? { ...x, ai: got.get(x.id)! } : x)) };
     for (const sh of list) {
       const ai = got.get(sh.id);
@@ -1222,7 +1500,7 @@ export function TakeoffWorkspace(props: {
     if (!sheet) return;
     setAiBusy(correction ? "Fixing it…" : "Reading it again…");
     try {
-      const r = await readOne(sheet, correction ?? undefined);
+      const r = await readAny(sheet, correction ?? undefined);
       if (!r.ok) {
         flash("err", r.error);
         return;
@@ -1371,7 +1649,7 @@ export function TakeoffWorkspace(props: {
         ) : null}
         <div className="to-sheet-list">
           {files.map((f) => {
-            const mine = filteredSheets.filter((s) => s.file_id === f.id);
+            const mine = filteredSheets.filter((s) => s.file_id === f.id && (showTucked || !isTucked(s.skip)));
             if (!mine.length && sheetQ) return null;
             return (
               <div key={f.id} className="to-file">
@@ -1411,7 +1689,17 @@ export function TakeoffWorkspace(props: {
                             const todo = marks.filter((m) => m.sheet_id === s.id && m.ai).length;
                             return <span className={`tiny ${todo ? "ai-text" : "faint"}`}><Sparkles size={10} /> {todo ? `${todo} to check` : "AI read"}</span>;
                           })() : null}
+                          {s.skip ? <span className="tiny faint to-skip">{SKIP_LABEL[s.skip as SkipReason] ?? "Left out"} · not read</span> : null}
                         </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="to-x"
+                        onClick={() => setSkip(s, s.skip ? null : "hidden")}
+                        aria-label={s.skip ? `Use ${s.name ?? `page ${s.page}`} again` : `Hide ${s.name ?? `page ${s.page}`} (not used)`}
+                        title={s.skip ? "Use this sheet (the AI reads it)" : "Not used: hide it and don't read it"}
+                      >
+                        {s.skip ? <Eye size={13} /> : <EyeOff size={13} />}
                       </button>
                       <button type="button" className="to-x" onClick={() => setRenaming(s.id)} aria-label={`Rename ${s.name ?? `page ${s.page}`}`}>
                         <Pencil size={13} />
@@ -1423,6 +1711,17 @@ export function TakeoffWorkspace(props: {
             );
           })}
           {!files.length ? <p className="tiny faint" style={{ margin: "4px 6px" }}>No plans yet.</p> : null}
+          {(() => {
+            const tucked = sheets.filter((x) => isTucked(x.skip));
+            if (!tucked.length) return null;
+            const kinds = [...new Set(tucked.map((x) => SKIP_LABEL[x.skip as SkipReason] ?? "Hidden"))];
+            return (
+              <button type="button" className="to-tucked" onClick={() => setShowTucked((v) => !v)} aria-expanded={showTucked}>
+                {showTucked ? <EyeOff size={13} /> : <Eye size={13} />}
+                <span>{showTucked ? "Hide" : "Show"} {tucked.length} sheet{tucked.length === 1 ? "" : "s"} not used <span className="faint">({kinds.join(", ").toLowerCase()})</span></span>
+              </button>
+            );
+          })()}
         </div>
       </aside>
 
@@ -1508,7 +1807,7 @@ export function TakeoffWorkspace(props: {
                 </defs>
                 {sheetMarks.map((m) => {
                   const it = itemMap.get(m.item_id);
-                  if (!it || it.hidden || (solo && it.id !== solo)) return null;
+                  if (!it || it.hidden || (vis && !vis.has(it.id))) return null;
                   const sel = m.id === selMark;
                   // AI shapes nobody checked yet are dashed; reference shapes (elevations) dotted and faint.
                   const dash = m.ref ? `${2 / z} ${4 / z}` : m.ai ? `${9 / z} ${5 / z}` : undefined;
@@ -1522,7 +1821,7 @@ export function TakeoffWorkspace(props: {
                   const pe = tool === "select" ? "visiblePainted" : "none";
                   if (it.kind === "count") {
                     return m.points.map((p, i) => (
-                      <circle key={`${m.id}-${i}`} cx={p[0]} cy={p[1]} r={(sel ? 9 : 7) / z} fill={it.color} stroke="#fff" strokeWidth={2 / z} onPointerDown={pick} style={{ pointerEvents: pe }} />
+                      <circle key={`${m.id}-${i}`} cx={p[0]} cy={p[1]} r={(sel ? 9 : 7) / z} fill={col(it)} stroke="#fff" strokeWidth={2 / z} onPointerDown={pick} style={{ pointerEvents: pe }} />
                     ));
                   }
                   const pts = m.points.map((p) => p.join(",")).join(" ");
@@ -1531,9 +1830,9 @@ export function TakeoffWorkspace(props: {
                       <polygon
                         key={m.id}
                         points={pts}
-                        fill={m.cutout ? "url(#to-hatch)" : it.color}
+                        fill={m.cutout ? "url(#to-hatch)" : col(it)}
                         fillOpacity={m.cutout ? 1 : m.ref ? 0.05 : sel ? 0.42 : act ? 0.3 : m.ai ? 0.14 : 0.2}
-                        stroke={m.cutout ? "#18181b" : it.color}
+                        stroke={m.cutout ? "#18181b" : col(it)}
                         strokeOpacity={m.ref ? 0.6 : 1}
                         strokeWidth={(sel ? 4 : act ? 2.5 : 1.8) / z}
                         strokeDasharray={m.cutout ? `${6 / z} ${4 / z}` : dash}
@@ -1548,7 +1847,7 @@ export function TakeoffWorkspace(props: {
                       key={m.id}
                       points={pts}
                       fill="none"
-                      stroke={it.color}
+                      stroke={col(it)}
                       strokeOpacity={sel ? 1 : m.ref ? 0.45 : 0.82}
                       strokeWidth={(sel ? 8 : act ? 6 : m.ref ? 3 : 5) / z}
                       strokeDasharray={dash}
@@ -1564,7 +1863,7 @@ export function TakeoffWorkspace(props: {
                   if (tool !== "select" || !selMark) return null;
                   const m = sheetMarks.find((x) => x.id === selMark);
                   const it = m ? itemMap.get(m.item_id) : null;
-                  if (!m || !it || it.hidden || (solo && it.id !== solo)) return null;
+                  if (!m || !it || it.hidden || (vis && !vis.has(it.id))) return null;
                   const closedShape = it.kind === "area";
                   const sides = it.kind === "count" ? 0 : closedShape ? m.points.length : m.points.length - 1;
                   return (
@@ -1594,7 +1893,7 @@ export function TakeoffWorkspace(props: {
                           cy={p[1]}
                           r={6 / z}
                           className="to-vertex"
-                          stroke={it.color}
+                          stroke={col(it)}
                           strokeWidth={2.2 / z}
                           onPointerDown={(e) => startVertex(e, m, i)}
                         >
@@ -1607,7 +1906,7 @@ export function TakeoffWorkspace(props: {
                 {labels
                   ? sheetMarks.map((m) => {
                       const it = itemMap.get(m.item_id);
-                      if (!it || it.hidden || (solo && it.id !== solo) || (it.id !== itemId && m.id !== selMark)) return null;
+                      if (!it || it.hidden || (vis && !vis.has(it.id)) || (it.id !== itemId && m.id !== selMark)) return null;
                       const l = markLabel(m, it);
                       if (!l) return null;
                       return (
@@ -1617,7 +1916,7 @@ export function TakeoffWorkspace(props: {
                       );
                     })
                   : null}
-                {!solo
+                {!vis
                   ? comps
                       .filter((c) => c.sheet_id === sheetId && c.x !== null && c.y !== null)
                       .map((c) => (
@@ -1631,12 +1930,12 @@ export function TakeoffWorkspace(props: {
                 {draft.length ? (
                   <g className="to-draft">
                     {tool === "area" || tool === "cutout" ? (
-                      <polygon points={[...draft, ...(hover ? [hover] : [])].map((p) => p.join(",")).join(" ")} fill={tool === "cutout" ? "#18181b" : item?.color ?? "#e33527"} fillOpacity={0.15} stroke="none" />
+                      <polygon points={[...draft, ...(hover ? [hover] : [])].map((p) => p.join(",")).join(" ")} fill={tool === "cutout" ? "#18181b" : (item ? col(item) : "#e33527")} fillOpacity={0.15} stroke="none" />
                     ) : null}
                     <polyline
                       points={[...draft, ...(hover ? [hover] : [])].map((p) => p.join(",")).join(" ")}
                       fill="none"
-                      stroke={tool === "scale" ? "#0ea5e9" : tool === "cutout" ? "#18181b" : item?.color ?? "#e33527"}
+                      stroke={tool === "scale" ? "#0ea5e9" : tool === "cutout" ? "#18181b" : (item ? col(item) : "#e33527")}
                       strokeWidth={3 / z}
                       strokeDasharray={`${8 / z} ${5 / z}`}
                     />
@@ -1681,10 +1980,10 @@ export function TakeoffWorkspace(props: {
               <button type="button" className="linkbtn" onClick={() => setScaleDlg({ dist: null })}>pick the scale</button>
             </div>
           ) : null}
-          {solo && itemMap.get(solo) ? (
+          {solo && solo.some((id) => itemMap.has(id)) ? (
             <div className="to-solo" role="status">
-              <Crosshair size={15} /> Showing only <b>{itemMap.get(solo)!.name}</b>
-              <button type="button" className="linkbtn" onClick={() => setSolo(null)}>Show everything</button>
+              <Crosshair size={15} /> Showing only <b>{solo.length === 1 ? itemMap.get(solo[0])?.name : `${itemMap.get(solo[0])?.name ? groupLabel(itemMap.get(solo[0])!) : "these"} (${solo.length})`}</b>
+              <button type="button" className="btn sm dark" onClick={() => setSolo(null)}><ChevronLeft size={14} /> Back to everything <kbd>Esc</kbd></button>
             </div>
           ) : null}
           {dropping ? <div className="to-dropzone">Drop PDFs to add them</div> : null}
@@ -1717,6 +2016,12 @@ export function TakeoffWorkspace(props: {
             className="to-ai-read"
             onClick={() => {
               if (!aiRun || aiRun.phase === "done") setAiRun(null);
+              if (v133 && !setup) {
+                // The AI follows the job answers: those come first.
+                afterSetup.current = () => setAiOpen(true);
+                setSetupOpen(true);
+                return;
+              }
               setAiOpen(true);
             }}
             disabled={!sheets.length}
@@ -1725,6 +2030,13 @@ export function TakeoffWorkspace(props: {
             {aiRun && aiRun.phase !== "done" ? (aiRun.phase === "checking" ? "Checking the sheets…" : "Reading the plans…") : "Read plan set with AI"}
           </button>
         </div>
+        {v133 ? (
+          <button type="button" className={`to-setup${setup ? "" : " todo"}`} onClick={() => setSetupOpen(true)} title={setup ? setupLines(setup).join("\n") : "Answer a few questions before the takeoff"}>
+            <ClipboardList size={15} />
+            <span className="grow ellipsis">{setup ? setupLines(setup).slice(0, 2).join(" · ") : "Job setup: answer before the takeoff starts"}</span>
+            <span className="linkbtn tiny">{setup ? "Edit" : "Answer"}</span>
+          </button>
+        ) : null}
         <div className="to-tabs" role="tablist" aria-label="Panel">
           {(
             [
@@ -1765,7 +2077,7 @@ export function TakeoffWorkspace(props: {
             </button>
           </span>
         </div>
-        <div className="to-item-list">
+        <div className="to-item-list" onMouseLeave={() => setPeek(null)}>
           {sheet?.ai ? (
             <AiSheetCard
               key={`${sheet.id}-${sheet.ai.at}`}
@@ -1803,62 +2115,111 @@ export function TakeoffWorkspace(props: {
               <span>Pick one to start, then trace it on the plan:</span>
               <div className="to-presets">
                 {PRESETS.map((p) => (
-                  <button key={p.label} type="button" className="chip sm" onClick={() => setEditor({ ...p.item, color: COLORS[items.length % COLORS.length] })}>
+                  <button key={p.label} type="button" className="chip sm" onClick={() => setEditor(fromPreset(p.item))}>
                     {p.label}
                   </button>
                 ))}
               </div>
             </div>
           ) : null}
-          {items.map((it) => {
-            const tot = totals.get(it.id)!;
-            const h = here.get(it.id)!;
-            const on = it.id === itemId;
-            return (
-              <div key={it.id} className={`to-item${on ? " on" : ""}`} style={{ borderColor: on ? it.color : undefined }}>
-                <button
-                  type="button"
-                  className="to-item-main"
-                  onClick={() => {
-                    setItemId(it.id);
-                    // Ready to draw it: the matching tool (an area item keeps Cutout if that's what's picked).
-                    if (!(tool === "cutout" && it.kind === "area") && TOOL_KIND[tool] !== it.kind) pickTool(toolFor(it));
-                  }}
-                >
-                  <span className={`sw ${it.kind}`} style={{ background: it.color }} aria-hidden="true" />
-                  <span className="col tight" style={{ minWidth: 0 }}>
-                    <b className="ellipsis">{it.name}</b>
-                    {assembly(it) ? <span className="tiny muted ellipsis">{assembly(it)}</span> : null}
-                    <span className="qty">{mainQty(it, tot)}</span>
-                    {subQty(it, tot) ? <span className="tiny faint">{subQty(it, tot)}</span> : null}
-                    {sheet && h.marks && h.marks !== tot.marks ? <span className="tiny faint">This sheet: {mainQty(it, h)}</span> : null}
-                    {(() => {
-                      const todo = marks.filter((m) => m.item_id === it.id && m.ai && !m.ref).length;
-                      const refs = marks.filter((m) => m.item_id === it.id && m.ref).length;
-                      return todo || refs ? (
-                        <span className="tiny ai-text">
-                          {todo ? `${todo} AI shape${todo === 1 ? "" : "s"} to check` : ""}
-                          {todo && refs ? " · " : ""}
-                          {refs ? <span className="faint">{refs} for reference (not counted)</span> : null}
-                        </span>
-                      ) : null;
-                    })()}
-                  </span>
-                </button>
-                <div className="to-item-actions">
-                  <button type="button" onClick={() => setSolo((v) => (v === it.id ? null : it.id))} aria-label={`Show only ${it.name}`} aria-pressed={solo === it.id} title={solo === it.id ? "Show everything" : "Show only this (solo)"} className={solo === it.id ? "on" : ""}>
-                    <Crosshair size={15} />
+          {(() => {
+            // Items of the same assembly and the same features (material, thickness, R-value) roll up into one line
+            // with their total; its dropdown shows each one (8', 9', 10' walls...).
+            const groups = new Map<string, TItem[]>();
+            for (const it of items) groups.set(groupKey(it), [...(groups.get(groupKey(it)) ?? []), it]);
+            const shown = new Set<string>();
+            const row = (it: TItem, child: boolean) => {
+              const tot = totals.get(it.id)!;
+              const h = here.get(it.id)!;
+              const on = it.id === itemId;
+              return (
+                <div key={it.id} className={`to-item${on ? " on" : ""}${child ? " child" : ""}${solo?.length === 1 && solo[0] === it.id ? " solo" : ""}`} style={{ borderColor: on ? col(it) : undefined }} onMouseEnter={() => setPeek([it.id])}>
+                  <button
+                    type="button"
+                    className="to-item-main"
+                    onClick={() => {
+                      setItemId(it.id);
+                      setSolo([it.id]);
+                      // Ready to draw it: the matching tool (an area item keeps Cutout if that's what's picked).
+                      if (!(tool === "cutout" && it.kind === "area") && TOOL_KIND[tool] !== it.kind) pickTool(toolFor(it));
+                    }}
+                  >
+                    <span className={`sw ${it.kind}`} style={{ background: col(it) }} aria-hidden="true" />
+                    <span className="col tight" style={{ minWidth: 0 }}>
+                      <b className="ellipsis">{it.name}</b>
+                      {!child && assembly(it) ? <span className="tiny muted ellipsis">{assembly(it)}</span> : null}
+                      <span className="qty">{mainQty(it, tot)}</span>
+                      {subQty(it, tot) ? <span className="tiny faint">{subQty(it, tot)}</span> : null}
+                      {sheet && h.marks && h.marks !== tot.marks ? <span className="tiny faint">This sheet: {mainQty(it, h)}</span> : null}
+                      {(() => {
+                        const todo = marks.filter((m) => m.item_id === it.id && m.ai && !m.ref).length;
+                        const refs = marks.filter((m) => m.item_id === it.id && m.ref).length;
+                        return todo || refs ? (
+                          <span className="tiny ai-text">
+                            {todo ? `${todo} AI shape${todo === 1 ? "" : "s"} to check` : ""}
+                            {todo && refs ? " · " : ""}
+                            {refs ? <span className="faint">{refs} for reference (not counted)</span> : null}
+                          </span>
+                        ) : null;
+                      })()}
+                    </span>
                   </button>
-                  <button type="button" onClick={() => void toggleHidden(it)} aria-label={`${it.hidden ? "Show" : "Hide"} ${it.name}`} title={it.hidden ? "Show" : "Hide"}>
-                    {it.hidden ? <EyeOff size={15} /> : <Eye size={15} />}
-                  </button>
-                  <button type="button" onClick={() => setEditor({ ...it })} aria-label={`Edit ${it.name}`} title="Edit">
-                    <Pencil size={15} />
-                  </button>
+                  <div className="to-item-actions">
+                    <button type="button" onClick={() => void toggleHidden(it)} aria-label={`${it.hidden ? "Show" : "Hide"} ${it.name}`} title={it.hidden ? "Show" : "Hide"}>
+                      {it.hidden ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                    <button type="button" onClick={() => setEditor({ ...it, assembly: assemblyFor(it) })} aria-label={`Edit ${it.name}`} title="Edit">
+                      <Pencil size={15} />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            };
+            return items.map((it) => {
+              const k = groupKey(it);
+              const list = groups.get(k)!;
+              if (list.length < 2) return row(it, false);
+              if (shown.has(k)) return null;
+              shown.add(k);
+              const ids = list.map((x) => x.id);
+              const open = openGroups.has(k);
+              const tots = list.map((x) => totals.get(x.id)!);
+              const allSq = tots.every((x) => x.sqft !== null);
+              const sum = allSq ? `${num(tots.reduce((a, x) => a + (x.sqft ?? 0), 0))} sq ft` : `${num(tots.reduce((a, x) => a + (x.lf ?? 0), 0), 1)} ft`;
+              const bf = tots.some((x) => x.bf !== null) ? tots.reduce((a, x) => a + (x.bf ?? 0), 0) : null;
+              const isSolo = Boolean(solo && solo.length === ids.length && ids.every((id) => solo.includes(id)));
+              return (
+                <div key={k} className={`to-group${open ? " open" : ""}${isSolo ? " solo" : ""}`}>
+                  <div className="to-item to-group-head" style={{ borderColor: isSolo ? col(list[0]) : undefined }} onMouseEnter={() => setPeek(ids)}>
+                    <button
+                      type="button"
+                      className="to-item-main"
+                      aria-expanded={open}
+                      onClick={() => {
+                        setOpenGroups((g) => {
+                          const n = new Set(g);
+                          if (n.has(k)) n.delete(k);
+                          else n.add(k);
+                          return n;
+                        });
+                        setSolo(ids);
+                      }}
+                    >
+                      <span className={`sw ${list[0].kind}`} style={{ background: col(list[0]) }} aria-hidden="true" />
+                      <span className="col tight" style={{ minWidth: 0 }}>
+                        <b className="ellipsis">{groupLabel(list[0])}</b>
+                        {features(list[0]) ? <span className="tiny muted ellipsis">{features(list[0])}</span> : null}
+                        <span className="qty">{sum}</span>
+                        <span className="tiny faint">{bf !== null ? `${num(bf)} board ft · ` : ""}{list.length} takeoffs{list[0].kind === "linear" ? `: ${list.map((x) => (x.height_ft ? feetInches(x.height_ft) : x.shape === "gable" ? "gable" : "length")).join(", ")}` : ""}</span>
+                      </span>
+                    </button>
+                    <span className="to-group-chev" aria-hidden="true">{open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</span>
+                  </div>
+                  {open ? <div className="to-group-kids">{list.map((x) => row(x, true))}</div> : null}
+                </div>
+              );
+            });
+          })()}
         </div>
         </>
         )}
@@ -1890,15 +2251,27 @@ export function TakeoffWorkspace(props: {
             <li><kbd>Ctrl/⌘ Z</kbd> undo · <kbd>Ctrl/⌘ Shift Z</kbd> redo (up to {HISTORY} steps)</li>
             <li>Select a shape, then drag a corner, click a side to add a corner, or double-click a corner to remove it</li>
             <li><kbd>Shift</kbd> straight lines (every 45°)</li>
-            <li><kbd>Space</kbd> + drag to move while drawing</li>
+            <li>Click and drag to move the plan in any tool (a click without dragging places a point)</li>
             <li><kbd>F</kbd> fit the sheet · scroll to zoom</li>
           </ul>
         </div>
       ) : null}
 
+      {setupOpen ? (
+        <JobSetupDialog
+          initial={setup}
+          saving={setupSaving}
+          onSave={(v) => void saveSetup(v)}
+          onClose={() => {
+            afterSetup.current = null;
+            setSetupOpen(false);
+          }}
+        />
+      ) : null}
+
       {aiOpen ? (
         <AiReadDialog
-          sheets={sheets}
+          sheets={sheets.filter((x) => !x.skip)}
           builder={builder}
           run={aiRun}
           onStart={(ids, b) => void runAi(ids, b)}
@@ -1909,7 +2282,7 @@ export function TakeoffWorkspace(props: {
       {scanOpen ? (
         <PrescanDialog
           takeoffId={t.id}
-          sheets={sheets}
+          sheets={sheets.filter((x) => !x.skip)}
           saved={(t.ai_scan as ScanResult | null) ?? null}
           snap={sheetForAi}
           onCreate={createFromScan}
@@ -1920,6 +2293,7 @@ export function TakeoffWorkspace(props: {
       {editor ? (
         <ItemEditor
           draft={editor}
+          fromPreset={fromPreset}
           used={editor.id ? marks.filter((m) => m.item_id === editor.id).length : 0}
           areas={props.workAreas ?? DEFAULT_WORK_AREAS}
           onCancel={() => {
@@ -1950,7 +2324,7 @@ export function TakeoffWorkspace(props: {
 
 // ======================================================================================
 
-function ItemEditor({ draft, used, areas, onCancel, onSave, onDelete }: { draft: Draft; used: number; areas: WorkArea[]; onCancel: () => void; onSave: (d: Draft) => void; onDelete?: () => void }) {
+function ItemEditor({ draft, fromPreset, used, areas, onCancel, onSave, onDelete }: { draft: Draft; fromPreset: (d: Draft) => Draft; used: number; areas: WorkArea[]; onCancel: () => void; onSave: (d: Draft) => void; onDelete?: () => void }) {
   const [d, setD] = useState<Draft>(draft);
   const [sure, setSure] = useState(false);
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
@@ -1975,13 +2349,27 @@ function ItemEditor({ draft, used, areas, onCancel, onSave, onDelete }: { draft:
         {!d.id ? (
           <div className="to-presets">
             {PRESETS.map((p) => (
-              <button key={p.label} type="button" className="chip sm" onClick={() => { setD((x) => ({ ...x, material: null, thickness_in: null, r_value: null, height_ft: null, pitch: null, shape: null, area_code: null, ...p.item })); setThk(p.item.thickness_in ? String(p.item.thickness_in) : ""); }}>{p.label}</button>
+              <button key={p.label} type="button" className="chip sm" onClick={() => { const q = fromPreset(p.item); setD((x) => ({ ...x, material: null, thickness_in: null, r_value: null, height_ft: null, pitch: null, shape: null, area_code: null, assembly: null, ...q })); setThk(q.thickness_in ? String(q.thickness_in) : ""); }}>{p.label}</button>
             ))}
           </div>
         ) : null}
         <label className="field">
           <span className="label">Name</span>
           <input className="input sm" value={d.name ?? ""} onChange={(e) => set({ name: e.target.value })} placeholder="Exterior walls" autoFocus required maxLength={80} />
+        </label>
+        <label className="field">
+          <span className="label">Type (each type has its own color)</span>
+          <select
+            className="select sm"
+            value={d.assembly ?? ""}
+            onChange={(e) => {
+              const def = assemblyOf(e.target.value || null);
+              set({ assembly: def?.key ?? null, ...(def ? { color: def.color } : {}) });
+            }}
+          >
+            <option value="">Other (pick a color)</option>
+            {ASSEMBLIES.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+          </select>
         </label>
         <div className="field">
           <span className="label">Measured as</span>
@@ -2071,14 +2459,21 @@ function ItemEditor({ draft, used, areas, onCancel, onSave, onDelete }: { draft:
             </label>
           ) : null}
         </div>
-        <div className="field">
-          <span className="label">Color</span>
-          <div className="to-colors" role="radiogroup" aria-label="Color">
-            {COLORS.map((c) => (
-              <button key={c} type="button" role="radio" aria-checked={d.color === c} aria-label={c} className={d.color === c ? "on" : ""} style={{ background: c }} onClick={() => set({ color: c })} />
-            ))}
+        {assemblyOf(d.assembly ?? null) ? (
+          <div className="field">
+            <span className="label">Color</span>
+            <span className="row small muted" style={{ gap: 8 }}><i className="to-swatch" style={{ background: assemblyOf(d.assembly ?? null)!.color }} /> Set by its type ({assemblyOf(d.assembly ?? null)!.label})</span>
           </div>
-        </div>
+        ) : (
+          <div className="field">
+            <span className="label">Color</span>
+            <div className="to-colors" role="radiogroup" aria-label="Color">
+              {COLORS.map((c) => (
+                <button key={c} type="button" role="radio" aria-checked={d.color === c} aria-label={c} className={d.color === c ? "on" : ""} style={{ background: c }} onClick={() => set({ color: c })} />
+              ))}
+            </div>
+          </div>
+        )}
         {isFoam(d.material) && d.thickness_in && d.kind !== "count" ? (
           <p className="tiny faint" style={{ margin: 0 }}>Board feet = square feet × {num(Number(d.thickness_in), 2)}&quot;.</p>
         ) : null}

@@ -14,6 +14,8 @@ export type TSheet = {
   scale_label: string | null;
   scale_source: string | null;
   sort: number;
+  /** Left out (0133): "cover" / "site" aren't read; electrical, HVAC, plumbing... are tucked away too. */
+  skip?: string | null;
 };
 
 export type TItem = {
