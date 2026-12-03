@@ -133,7 +133,7 @@ export async function readSheetAi(takeoffId: string, input: ReadInput): Promise<
   if (corr && prev) {
     content.push({
       type: "text",
-      text: CORRECTION_TEMPLATE.replace("{previous JSON without the analysis}", JSON.stringify(readForCorrection(prev.read))).replace("{correction}", corr.text.replace(/"/g, "'")),
+      text: CORRECTION_TEMPLATE.replace("{previous JSON without the summary}", JSON.stringify(readForCorrection(prev.read))).replace("{correction}", corr.text.replace(/"/g, "'")),
     });
   }
   const system: Anthropic.Messages.TextBlockParam[] = [{ type: "text", text: SHEET_SYSTEM, cache_control: { type: "ephemeral" } }];
@@ -149,7 +149,7 @@ export async function readSheetAi(takeoffId: string, input: ReadInput): Promise<
     else {
       const r = await streamForm<Record<string, unknown>>({
         model,
-        maxTokens: 32000,
+        maxTokens: 64000,
         system,
         content,
         schema: SHEET_SCHEMA as unknown as Record<string, unknown>,
@@ -261,7 +261,7 @@ export async function reconcileAi(takeoffId: string): Promise<{ ok: true; ai: Ta
       if (rules.prompt) system.push({ type: "text", text: rules.prompt });
       const r = await streamForm<Record<string, unknown>>({
         model,
-        maxTokens: 16000,
+        maxTokens: 32000,
         system,
         content: [{ type: "text", text: `Plan set: ${t.name}${t.builder ? ` (builder: ${t.builder})` : ""}. Each sheet's reading:\n${JSON.stringify(summaries)}` }],
         schema: RECONCILE_SCHEMA as unknown as Record<string, unknown>,

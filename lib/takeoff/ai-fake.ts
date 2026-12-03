@@ -13,7 +13,7 @@ export function fakeSheetRead(w: number, h: number, name: string, correction?: s
   const midY = Math.round((y0 + y1) / 2);
   const fixed = Boolean(correction);
   return {
-    analysis: `Stand-in reading of ${name} for testing. First floor plan; conditioned rectangle with a garage on the right.${fixed ? ` Correction applied: ${correction}` : ""}`,
+    summary: `Stand-in reading of ${name} for testing. First floor plan; conditioned rectangle with a garage on the right.${fixed ? ` Correction applied: ${correction}` : ""}`,
     sheet_kind: elev ? "elevation" : "floor_plan",
     sheet_number: name.slice(0, 10),
     level: "first floor",
@@ -46,7 +46,6 @@ export function fakeSheetRead(w: number, h: number, name: string, correction?: s
 
 export function fakeReconcile(sheets: string[]) {
   return {
-    analysis: "Stand-in check.",
     facts: [{ topic: "plate_height", value: "10 ft first floor", sheets }],
     heights: [{ what: "First floor plate", height_ft: 10, sheets }],
     pitches: [{ where: "Master vault", rise: 12, sheets }],

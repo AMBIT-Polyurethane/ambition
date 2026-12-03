@@ -4,7 +4,7 @@ import { COMPONENT_KINDS, FACT_TOPICS, SHEET_KINDS, SIDES, WALL_KEYS, type RuleU
 
 // The takeoff AI's instructions and answer forms. These are the "base instructions" in the teaching export.
 
-export const PROMPT_VERSION = "2026-11-09";
+export const PROMPT_VERSION = "2026-12-03";
 
 /** AMBIT's measuring guide, condensed for reading one sheet (full guide: supabase/knowledge/takeoff-measuring-guide.md). */
 const MEASURING = `Reading the plan set:
@@ -49,7 +49,7 @@ const GEOMETRY = `How to give shapes:
 /** The base instructions for reading one sheet (rules are added after). */
 export const SHEET_SYSTEM = `You are AMBIT Intelligence's takeoff AI. You read ONE sheet of a residential construction plan set for an insulation contractor (spray foam, blown fiberglass, batts) and return exact geometry for every insulated surface on it.
 
-Think first: in "analysis", before any coordinates, say what kind of sheet this is and which level; walk the outline of the conditioned space corner by corner and say what is on the other side of each wall (outdoors, garage, attic, porch, another conditioned room); find ceilings that change height, vaults, trays, platforms and rooms over the garage or porches; and check the scale against a long written dimension. Then give the shapes.
+Work it out carefully before you give any coordinates: what kind of sheet this is and which level; the outline of the conditioned space corner by corner and what is on the other side of each wall (outdoors, garage, attic, porch, another conditioned room); ceilings that change height, vaults, trays, platforms and rooms over the garage or porches; and the scale checked against a long written dimension. Then give the shapes. In "summary", tell the estimator in two or three plain sentences what this sheet is and anything unusual on it (a short summary for a person, not your working).
 
 THE ASSEMBLIES (every traced shape is exactly one of these):
 ${assemblyCatalogText()}
@@ -60,7 +60,7 @@ ${MEASURING}
 
 ${GEOMETRY}`;
 
-export const CORRECTION_TEMPLATE = `You already read this sheet. Your previous result: {previous JSON without the analysis}. The modeler says: "{correction}". Fix exactly that and return the complete corrected result.`;
+export const CORRECTION_TEMPLATE = `You already read this sheet. Your previous result: {previous JSON without the summary}. The modeler says: "{correction}". Fix exactly that and return the complete corrected result.`;
 
 export const RECONCILE_SYSTEM = `You are AMBIT Intelligence's takeoff AI. Each sheet of a plan set was read on its own. Below is a short summary of every sheet's reading (no geometry). Put them together:
 - Merge the same window or door seen on several sheets (a floor plan and an elevation, or a schedule) into one entry with its quantity; don't double count.
@@ -80,11 +80,11 @@ export function rulesBlock(rules: RuleUsed[] | { text: string | null; builder: s
 
 const pts = { type: "array", items: { type: "array", items: { type: "number" } }, description: "[[x, y], ...] in pixels of the picture" };
 
-/** The answer form for one sheet. "analysis" comes first so the AI thinks before giving coordinates. */
+/** The answer form for one sheet. (No "show your thinking" field: newer models refuse a request that asks for its reasoning in the answer. The AI thinks on its own; "summary" is a short note for the estimator.) */
 export const SHEET_SCHEMA = {
   type: "object",
   properties: {
-    analysis: { type: "string", description: "Think first (see the instructions), before any coordinates." },
+    summary: { type: "string", description: "Two or three plain sentences for the estimator: what this sheet is and anything unusual on it." },
     sheet_kind: { type: "string", enum: [...SHEET_KINDS] },
     sheet_number: { type: "string", description: "From the title block, e.g. A1.0; empty if none" },
     level: { type: "string", description: "first floor, second floor, third floor, basement, attic, roof; empty if not a plan of one level" },
@@ -154,14 +154,13 @@ export const SHEET_SCHEMA = {
     },
     notes: { type: "array", items: { type: "string" }, description: "Assumptions (defaults used), what's missing, what to check. Short." },
   },
-  required: ["analysis", "sheet_kind", "sheet_number", "level", "elevation_side", "scale", "dimension_check", "assemblies", "components", "facts", "notes"],
+  required: ["summary", "sheet_kind", "sheet_number", "level", "elevation_side", "scale", "dimension_check", "assemblies", "components", "facts", "notes"],
 } as const;
 
 const sheets = { type: "array", items: { type: "string" }, description: "Sheet names" };
 export const RECONCILE_SCHEMA = {
   type: "object",
   properties: {
-    analysis: { type: "string", description: "Think it through first" },
     facts: {
       type: "array",
       items: { type: "object", properties: { topic: { type: "string", enum: [...FACT_TOPICS] }, value: { type: "string" }, sheets }, required: ["topic", "value", "sheets"] },
@@ -203,5 +202,5 @@ export const RECONCILE_SCHEMA = {
     builder: { type: "string", description: "Empty if not shown" },
     summary: { type: "string" },
   },
-  required: ["analysis", "facts", "heights", "pitches", "components", "discrepancies", "builder", "summary"],
+  required: ["facts", "heights", "pitches", "components", "discrepancies", "builder", "summary"],
 } as const;

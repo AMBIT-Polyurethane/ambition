@@ -154,7 +154,7 @@ Ask two questions about every surface:
 2. What is on the other side? The answer picks the assembly.
 Interior walls and floors between two conditioned spaces are never assemblies.
 
-Picking the assembly. If you're unsure which one fits, state in your analysis what is on each side of the surface first; that decides it. Common confusions:
+Picking the assembly. If you're unsure which one fits, work out what is on each side of the surface first; that decides it. Common confusions:
 - Vaulted or sloped: is there attic air behind it (vaulted), or is the cavity filled to the roof deck (sloped)?
 - Attic ceiling or garage ceiling: a garage ceiling is only an assembly when the attic above it is sealed. Under a vented attic it doesn't separate conditioned space from anything, so it's skipped.
 - Floor over garage or floor over ambient: check what is below. Garage = floor over garage; outdoors or an open porch = floor over ambient.

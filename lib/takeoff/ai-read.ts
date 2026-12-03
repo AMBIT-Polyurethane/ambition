@@ -174,7 +174,7 @@ export function cleanRead(raw: unknown, w: number, h: number): SheetRead {
   const dcPts = dc ? cleanPoints([[dc.x1, dc.y1], [dc.x2, dc.y2]], w, h) : [];
   const fpi = numIn((r.scale as { feet_per_inch?: unknown } | undefined)?.feet_per_inch, 0.05, 2000);
   return {
-    analysis: str(r.analysis, 6000),
+    analysis: str(r.summary ?? r.analysis, 6000), // "summary" since 2026-12-03 (older readings said "analysis")
     sheet_kind: pick(r.sheet_kind, SHEET_KINDS, "other"),
     sheet_number: str(r.sheet_number, 20),
     level: str(r.level, 40),

@@ -159,7 +159,8 @@ export async function streamForm<T>(opts: {
   const api = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 14 * 60_000, fetch: watchedFetch });
   const t0 = Date.now();
   // What this model accepts is learned as we go: a request it turns down is asked again without that part.
-  const opt = { effort: opts.effort ?? null, guard: opts.guardImages !== false, form: "schema" as "schema" | "tool" };
+  // The model thinks in its own thinking blocks (never ask for reasoning inside the answer: that is refused).
+  const opt = { effort: opts.effort ?? null, guard: opts.guardImages !== false, form: "schema" as "schema" | "tool", think: true };
   const call = async () => {
     const content = opts.content.map((b) => (b.type === "image" && opt.guard ? { ...b, transformations: { oversized_image: "error" as const } } : b));
     const stream = api.messages.stream({
@@ -170,6 +171,7 @@ export async function streamForm<T>(opts: {
           ? [...(typeof opts.system === "string" ? [{ type: "text" as const, text: opts.system }] : opts.system), { type: "text" as const, text: "Give your answer only by calling the answer tool, once." }]
           : opts.system,
       messages: [{ role: "user", content }],
+      ...(opt.think ? { thinking: { type: "adaptive" as const } } : {}),
       ...(opt.form === "tool" ? { tools: [{ name: "answer", description: "Your complete answer.", input_schema: opts.schema as Anthropic.Messages.Tool.InputSchema }], tool_choice: { type: "auto" as const } } : {}),
       output_config: { ...(opt.form === "schema" ? { format: { type: "json_schema" as const, schema: closed(opts.schema) as Record<string, unknown> } } : {}), ...(opt.effort ? { effort: opt.effort } : {}) },
     });
@@ -190,7 +192,8 @@ export async function streamForm<T>(opts: {
         // "... 2400x1600 ... largest dimensions that fit: 1568x1045": the last pair is what fits.
         const pairs = [...msg.matchAll(/(\d{3,5})\s*[x×]\s*(\d{3,5})/g)].map((m) => ({ w: Number(m[1]), h: Number(m[2]) }));
         throw new ClaudeStop("oversized", "The plan picture was bigger than the AI takes.", pairs.length ? pairs[pairs.length - 1] : undefined);
-      } else if (/effort/i.test(msg) && opt.effort) opt.effort = null;
+      } else if (/thinking/i.test(msg) && opt.think) opt.think = false;
+      else if (/effort/i.test(msg) && opt.effort) opt.effort = null;
       else if (/schema|output_config|json|structured|format/i.test(msg) && opt.form === "schema") {
         console.warn("structured output not accepted; using a tool instead:", msg.slice(0, 300));
         opt.form = "tool";
@@ -198,7 +201,12 @@ export async function streamForm<T>(opts: {
     }
   }
   if (!res) throw new ClaudeStop("empty", "The AI didn't answer. Try again.");
-  if (res.stop_reason === "refusal") throw new ClaudeStop("refusal", "The AI declined to read this sheet.");
+  if (res.stop_reason === "refusal") {
+    // Why (when the API says): kept in the log so a refusal can be traced.
+    const d = (res as unknown as { stop_details?: { category?: string | null; explanation?: string | null } | null }).stop_details;
+    const why = [d?.category, d?.explanation].filter(Boolean).join(": ");
+    throw new ClaudeStop("refusal", `The AI declined to read this sheet.${why ? ` (${why})` : ""}`);
+  }
   if (res.stop_reason === "max_tokens") throw new ClaudeStop("cut_off", "The AI's answer was cut off (too long for one sheet). Try splitting the sheet or reading it again.");
   if (opt.form === "tool") {
     const use = res.content.find((b): b is Anthropic.Messages.ToolUseBlock => b.type === "tool_use" && b.name === "answer");
