@@ -8,9 +8,10 @@
 import { assemblyOf, type AssemblyKey } from "@/lib/takeoff/assemblies";
 import type { ReadShape, SheetAi, SheetKind } from "@/lib/takeoff/ai-read";
 import { polygonArea, polylineLength, type Pt, type TItem, type TMark, type TSheet } from "@/lib/takeoff/calc";
-import { setupMaterial, type TakeoffSetup } from "@/lib/takeoff/setup";
+import { setupMaterial, slabTaken, type TakeoffSetup } from "@/lib/takeoff/setup";
+import { TEAM_PITCH } from "@/lib/takeoff/guide";
 
-export type SheetWithAi = TSheet & { ai?: SheetAi | null };
+export type SheetWithAi = TSheet & { ai?: SheetAi | null; /** The envelope painted on an elevation (0135). */ paint?: unknown };
 
 export type ComponentRow = {
   id: string;
@@ -49,13 +50,15 @@ function levelRank(level: string): number {
   return 1; // first floor, main, ground, or not said
 }
 
-export type CountCtx = { hasFoundation: boolean; roofLines: boolean; lowest: number };
+export type CountCtx = { hasFoundation: boolean; roofLines: boolean; lowest: number; roofPlan: boolean };
 
 /** What every read sheet tells us about where each quantity is counted. */
-export function countContext(sheets: SheetWithAi[]): CountCtx {
+export function countContext(sheets: SheetWithAi[], setup?: TakeoffSetup | null): CountCtx {
   const reads = sheets.map((s) => s.ai?.read).filter(Boolean) as SheetAi["read"][];
   const floors = reads.filter((r) => r.sheet_kind === "floor_plan");
   return {
+    // Attic demising walls are taken off on the roof plan; on a floor plan only when the set has none.
+    roofPlan: setup?.roof_plan === false ? false : setup?.roof_plan === true || reads.some((r) => r.sheet_kind === "roof"),
     hasFoundation: reads.some((r) => r.sheet_kind === "foundation" && r.assemblies.some((a) => a.assembly === "slab" || a.assembly === "foundation_walls")),
     roofLines: reads.some((r) => r.sheet_kind === "roof" && r.assemblies.some((a) => a.assembly === "roof_line" || a.assembly === "garage_roof_line")),
     lowest: floors.length ? Math.min(...floors.map((r) => levelRank(r.level))) : 1,
@@ -72,6 +75,7 @@ export function counted(kind: SheetKind, level: string, a: AssemblyKey, ctx: Cou
     if (kind === "roof") return true;
     return kind === "floor_plan" && !ctx.roofLines;
   }
+  if (a === "attic_demising_walls") return kind === "roof" || (kind === "floor_plan" && !ctx.roofPlan);
   if (kind === "foundation") return a === "rim_joist_ambient";
   return kind === "floor_plan";
 }
@@ -82,8 +86,10 @@ const feetIn = (ft: number) => {
 };
 
 /** The value that splits an assembly into separate items: wall height, or pitch for sloped areas. */
-function splitValue(s: ReadShape): number | null {
+function splitValue(s: ReadShape, pitch?: number | null): number | null {
   const def = assemblyOf(s.assembly)!;
+  // A demising wall is a gable under the roof: its pitch sizes it.
+  if (s.assembly === "attic_demising_walls") return r2(s.pitch || pitch || TEAM_PITCH);
   if (def.measure === "line") return r2(s.height_ft ?? def.height ?? 0) || null;
   if (def.measure === "sloped") return r2(s.pitch ?? def.pitch ?? 0) || null;
   return null;
@@ -92,6 +98,7 @@ function splitValue(s: ReadShape): number | null {
 function itemName(a: AssemblyKey, v: number | null): string {
   const def = assemblyOf(a)!;
   if (v === null) return def.label;
+  if (a === "attic_demising_walls") return `${def.label} · ${r2(v)}/12 gable`;
   return def.measure === "line" ? `${def.label} · ${feetIn(v)}` : `${def.label} · ${r2(v)}/12`;
 }
 
@@ -101,6 +108,7 @@ function itemMatches(it: TItem, a: AssemblyKey, v: number | null): boolean {
   const def = assemblyOf(a)!;
   const isIt = it.assembly ? it.assembly === a : it.name.trim().toLowerCase().startsWith(def.label.toLowerCase());
   if (!isIt) return false;
+  if (a === "attic_demising_walls") return it.kind === "linear" && it.shape === "gable" && sameValue(it.pitch, v);
   if (def.measure === "line") return it.kind === "linear" && it.shape !== "gable" && sameValue(it.height_ft, v);
   if (def.measure === "sloped") return it.kind === "area" && sameValue(it.pitch, v);
   return it.kind === "area";
@@ -138,7 +146,8 @@ export function planApply(opts: {
 }): ApplyPlan {
   const { sheet, ai } = opts;
   const read = ai.read;
-  const ctx = countContext(opts.sheets.map((s) => (s.id === sheet.id ? { ...s, ai } : s)));
+  const ctx = countContext(opts.sheets.map((s) => (s.id === sheet.id ? { ...s, ai } : s)), opts.setup);
+  const setupPitch = opts.setup?.roof_plan === false ? opts.setup.pitch ?? null : null;
   const k = 1 / ai.px_per_pt;
   const toPt = (p: [number, number]): Pt => [r2(p[0] * k), r2(p[1] * k)];
 
@@ -158,7 +167,9 @@ export function planApply(opts: {
   for (const s of read.assemblies) {
     const def = assemblyOf(s.assembly);
     if (!def) continue;
-    const v = splitValue(s);
+    // No spray foam under the slab: no slab takeoff (the job setup says so).
+    if (s.assembly === "slab" && opts.setup && !slabTaken(opts.setup)) continue;
+    const v = splitValue(s, setupPitch);
     const line = def.measure === "line";
     const pts = s.points.map(toPt);
     const isCounted = counted(read.sheet_kind, read.level, s.assembly, ctx);
@@ -184,13 +195,13 @@ export function planApply(opts: {
       material: setupMaterial(opts.setup ?? null, s.assembly)?.material ?? def.material,
       thickness_in: setupMaterial(opts.setup ?? null, s.assembly) ? setupMaterial(opts.setup ?? null, s.assembly)!.thickness_in : def.thickness_in,
       r_value: null,
-      height_ft: line ? v ?? def.height ?? null : null,
-      pitch: def.measure === "sloped" ? v ?? def.pitch ?? null : null,
+      height_ft: s.assembly === "attic_demising_walls" ? null : line ? v ?? def.height ?? null : null,
+      pitch: s.assembly === "attic_demising_walls" || def.measure === "sloped" ? v ?? def.pitch ?? null : null,
       deduct_sqft: 0,
       hidden: false,
       sort: ++sort,
       area_code: def.area_code,
-      shape: null,
+      shape: s.assembly === "attic_demising_walls" ? "gable" : null,
       assembly: s.assembly,
       ai: true,
     };

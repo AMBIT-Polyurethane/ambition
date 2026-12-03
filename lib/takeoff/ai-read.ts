@@ -151,7 +151,7 @@ export function cleanRead(raw: unknown, w: number, h: number): SheetRead {
       shape: line ? "line" : "polygon",
       points: pts,
       height_ft: line ? hgt : null,
-      pitch: def.measure === "sloped" ? pitch : null,
+      pitch: def.measure === "sloped" || def.key === "attic_demising_walls" ? pitch : null,
       source: pick(x.height_source ?? x.source, ["plan", "default", "none"] as const, "none"),
       note: str(x.note, 240),
     });

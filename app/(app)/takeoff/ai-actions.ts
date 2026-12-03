@@ -5,7 +5,9 @@ import sharp from "sharp";
 import { revalidatePath } from "next/cache";
 import { takeoffAccess, type TakeoffAccess } from "@/lib/takeoff/access";
 import { ClaudeStop, claudeReady, costCents, friendlyClaudeError, streamForm } from "@/lib/ai/claude";
-import { CORRECTION_TEMPLATE, RECONCILE_SCHEMA, RECONCILE_SYSTEM, SHEET_SCHEMA, SHEET_SYSTEM, rulesBlock, tileIntro } from "@/lib/takeoff/ai-prompts";
+import { CORRECTION_TEMPLATE, PAINT_SCHEMA, PAINT_SYSTEM, RECONCILE_SCHEMA, RECONCILE_SYSTEM, SHEET_SCHEMA, SHEET_SYSTEM, rulesBlock, tileIntro } from "@/lib/takeoff/ai-prompts";
+import { PAINT_KEYS, paintColorKey, type PaintFace, type PaintKey, type PaintOpening, type SheetPaint } from "@/lib/takeoff/paint";
+import { assemblyFor, assemblyOf, type AssemblyKey } from "@/lib/takeoff/assemblies";
 import { readSetup, setupPrompt } from "@/lib/takeoff/setup";
 import { fakeReconcile, fakeSheetRead } from "@/lib/takeoff/ai-fake";
 import {
@@ -64,7 +66,7 @@ function systemFor(t: TakeoffRow, rules: string): Anthropic.Messages.TextBlockPa
   return system;
 }
 
-async function log(a: TakeoffAccess, t: TakeoffRow, row: { sheet_id?: string | null; sheet_name?: string | null; kind: "read" | "correct" | "reconcile"; model: string; ok: boolean; error?: string | null; usage?: Anthropic.Messages.Usage | null; ms?: number; rules?: number; result?: unknown }) {
+async function log(a: TakeoffAccess, t: TakeoffRow, row: { sheet_id?: string | null; sheet_name?: string | null; kind: "read" | "correct" | "reconcile" | "paint"; model: string; ok: boolean; error?: string | null; usage?: Anthropic.Messages.Usage | null; ms?: number; rules?: number; result?: unknown }) {
   await a.supabase.from("takeoff_ai_calls").insert({
     takeoff_id: t.id,
     sheet_id: row.sheet_id ?? null,
@@ -464,4 +466,145 @@ export async function setTakeoffBuilder(takeoffId: string, builder: string): Pro
   const { error } = await l.a.supabase.from("takeoffs").update({ builder: builder.trim().slice(0, 80) || null }).eq("id", l.t.id);
   revalidatePath(`/takeoff/${takeoffId}`);
   return { ok: !error };
+}
+
+// ------------------------------------------------------------------ painting the envelope on the elevations (0135)
+export type PaintInput = { sheet_id: string; image: string; px_per_pt: number };
+export type PaintResult = { ok: true; paint: SheetPaint } | { ok: false; error: string };
+
+/**
+ * Paints the takeoff's insulated surfaces on one sheet of exterior elevations (windows and doors cut out), for
+ * the bid packet. Only the assemblies taken off on the plans are painted. Saved on the sheet (takeoff_sheets.paint).
+ */
+export async function paintElevationAi(takeoffId: string, input: PaintInput): Promise<PaintResult> {
+  const l = await load(takeoffId);
+  if ("error" in l) return { ok: false, error: l.error };
+  const { a, t } = l;
+  if (!UUID.test(input.sheet_id)) return { ok: false, error: "Sheet not found." };
+  const { data: sheet } = await a.supabase.from("takeoff_sheets").select("id, name, page").eq("id", input.sheet_id).eq("takeoff_id", t.id).maybeSingle<{ id: string; name: string | null; page: number }>();
+  if (!sheet) return { ok: false, error: "Sheet not found." };
+  if (!claudeReady() && !fake()) return { ok: false, error: "The AI isn't set up in this app yet (ANTHROPIC_API_KEY)." };
+  const m = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(input.image ?? "");
+  if (!m || m[2].length > 4_200_000) return { ok: false, error: "The sheet's picture didn't come through (too big). Try again." };
+  let w = 0;
+  let h = 0;
+  try {
+    const meta = await sharp(Buffer.from(m[2], "base64")).metadata();
+    w = meta.width ?? 0;
+    h = meta.height ?? 0;
+  } catch {
+    // checked below
+  }
+  const pxPerPt = Number(input.px_per_pt);
+  if (!w || !h || !(pxPerPt > 0)) return { ok: false, error: "The sheet's picture didn't come through. Try again." };
+
+  // What's taken off on the plans (counted shapes): only that gets painted.
+  const [{ data: items }, { data: marks }] = await Promise.all([
+    a.supabase.from("takeoff_items").select("id, name, assembly, hidden").eq("takeoff_id", t.id),
+    a.supabase.from("takeoff_marks").select("item_id, ref").eq("takeoff_id", t.id).range(0, 19999),
+  ]);
+  const counted = new Set(((marks ?? []) as { item_id: string; ref: boolean | null }[]).filter((x) => !x.ref).map((x) => x.item_id));
+  const taken = new Set<AssemblyKey>();
+  for (const it of (items ?? []) as { id: string; name: string; assembly: string | null; hidden: boolean }[]) {
+    if (it.hidden || !counted.has(it.id)) continue;
+    const k = assemblyFor(it);
+    if (k) taken.add(k);
+  }
+  const want = PAINT_KEYS.filter((k) => taken.has(paintColorKey(k)));
+  if (!want.length) return { ok: false, error: "Take off the walls on the floor plans first: the elevations are painted to match the takeoff." };
+
+  const name = (sheet.name || `Page ${sheet.page}`).slice(0, 60);
+  const job = setupPrompt(readSetup(t.setup));
+  const content: Anthropic.Messages.ContentBlockParam[] = [
+    {
+      type: "text",
+      text: [
+        `This image is exactly ${w} × ${h} pixels, origin top-left (x to the right, y down). Give every coordinate in pixels of this image.`,
+        `Sheet: ${name}.`,
+        `The takeoff list (paint only these): ${want.map((k) => `${k}${k === "attic_gable" ? " (gable ends of the sealed attic)" : ` (${assemblyOf(paintColorKey(k))?.label ?? k})`}`).join(", ")}.`,
+        job,
+      ].filter(Boolean).join("\n"),
+    },
+    { type: "image", source: { type: "base64", media_type: m[1] === "png" ? "image/png" : "image/jpeg", data: m[2] } },
+  ];
+
+  const model = fake() ? "stand-in" : PLAN_MODEL();
+  let raw: unknown;
+  let usage: Anthropic.Messages.Usage | null = null;
+  let ms = 0;
+  try {
+    if (fake()) raw = fakePaint(w, h);
+    else {
+      const r = await streamForm<Record<string, unknown>>({
+        model,
+        maxTokens: 32000,
+        system: PAINT_SYSTEM,
+        content,
+        schema: PAINT_SCHEMA as unknown as Record<string, unknown>,
+        effort: "medium",
+        guardImages: !(Math.max(w, h) <= 1568 && w * h <= 1_150_000),
+      });
+      raw = r.data;
+      usage = r.usage;
+      ms = r.ms;
+    }
+  } catch (e) {
+    const msg = e instanceof ClaudeStop ? e.message : friendlyClaudeError(e);
+    await log(a, t, { sheet_id: sheet.id, sheet_name: name, kind: "paint", model, ok: false, error: e instanceof Error ? e.message : String(e) });
+    return { ok: false, error: msg };
+  }
+
+  // Pixels of the picture to PDF points; shapes that don't fit the picture are dropped.
+  const k = 1 / pxPerPt;
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const inPic = (p: unknown): p is [number, number] => Array.isArray(p) && p.length >= 2 && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1]));
+  const clampPt = (x: number, y: number): [number, number] => [r2(Math.min(w, Math.max(0, x)) * k), r2(Math.min(h, Math.max(0, y)) * k)];
+  const faces: PaintFace[] = [];
+  const openings: PaintOpening[] = [];
+  const els = Array.isArray((raw as { elevations?: unknown })?.elevations) ? ((raw as { elevations: unknown[] }).elevations as Record<string, unknown>[]) : [];
+  for (const el of els.slice(0, 12)) {
+    for (const f of (Array.isArray(el.faces) ? el.faces : []).slice(0, 80) as Record<string, unknown>[]) {
+      const key = String(f.assembly) as PaintKey;
+      if (!want.includes(key)) continue;
+      const pts = (Array.isArray(f.points) ? f.points : []).filter(inPic).slice(0, 200).map((p) => clampPt(Number(p[0]), Number(p[1])));
+      if (pts.length >= 3) faces.push({ assembly: key, level: String(f.level ?? "").slice(0, 40), points: pts });
+    }
+    for (const o of (Array.isArray(el.openings) ? el.openings : []).slice(0, 200) as Record<string, unknown>[]) {
+      const [x1, y1, x2, y2] = [o.x1, o.y1, o.x2, o.y2].map(Number);
+      if (![x1, y1, x2, y2].every(Number.isFinite) || Math.abs(x2 - x1) < 2 || Math.abs(y2 - y1) < 2) continue;
+      const kind = o.kind === "door" || o.kind === "garage_door" ? o.kind : "window";
+      const [a1, b1] = clampPt(Math.min(x1, x2), Math.min(y1, y2));
+      const [a2, b2] = clampPt(Math.max(x1, x2), Math.max(y1, y2));
+      openings.push({ kind, points: [[a1, b1], [a2, b1], [a2, b2], [a1, b2]] });
+    }
+  }
+  const cost = usage ? costCents(model, usage) : 0;
+  const paint: SheetPaint = { v: 1, at: new Date().toISOString(), model, faces, openings, cost_cents: cost };
+  const { error } = await a.supabase.from("takeoff_sheets").update({ paint }).eq("id", sheet.id);
+  await log(a, t, { sheet_id: sheet.id, sheet_name: name, kind: "paint", model, ok: !error, error: error?.message, usage, ms, result: { faces: faces.length, openings: openings.length } });
+  if (error) return { ok: false, error: /paint/.test(error.message) ? "Painting the elevations needs database update 0135 first." : `The painting didn't save: ${error.message}` };
+  return { ok: true, paint };
+}
+
+/** The sandbox stand-in: one wall per level across the middle of the sheet, with a few windows and a door. */
+function fakePaint(w: number, h: number) {
+  const x0 = Math.round(w * 0.15);
+  const x1 = Math.round(w * 0.75);
+  const yTop = Math.round(h * 0.25);
+  const yMid = Math.round(h * 0.38);
+  const yBot = Math.round(h * 0.5);
+  const win = (x: number, y: number) => ({ kind: "window", x1: x, y1: y, x2: x + Math.round(w * 0.03), y2: y + Math.round(h * 0.05) });
+  return {
+    elevations: [
+      {
+        side: "front",
+        faces: [
+          { assembly: "exterior_walls", level: "first floor", points: [[x0, yMid], [x1, yMid], [x1, yBot], [x0, yBot]] },
+          { assembly: "exterior_walls", level: "second floor", points: [[x0, yTop], [x1, yTop], [x1, yMid - 6], [x0, yMid - 6]] },
+          { assembly: "attic_gable", level: "attic", points: [[x0, yTop], [Math.round((x0 + x1) / 2), Math.round(h * 0.12)], [x1, yTop]] },
+        ],
+        openings: [win(x0 + 40, yMid + 20), win(x0 + 200, yMid + 20), win(x0 + 40, yTop + 20), { kind: "door", x1: Math.round((x0 + x1) / 2), y1: yMid + 12, x2: Math.round((x0 + x1) / 2) + 40, y2: yBot }],
+      },
+    ],
+  };
 }

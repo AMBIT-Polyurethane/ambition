@@ -8,7 +8,13 @@ import { dateShort } from "@/lib/format";
 import { loadReport } from "@/lib/takeoff/load";
 import { STATUS_TEXT, assembly, feetInches, isFoam, num, pitchFactor } from "@/lib/takeoff/calc";
 import { deleteTakeoff, saveTemplate, updateTakeoff } from "../../actions";
-import { colorOf } from "@/lib/takeoff/assemblies";
+import { assemblyFor, assemblyOf, colorOf } from "@/lib/takeoff/assemblies";
+import { readSetup } from "@/lib/takeoff/setup";
+import { defaultPricing, estimate, readPricing } from "@/lib/takeoff/pricing";
+import { envelopeModel, readOverlay } from "@/lib/takeoff/envelope";
+import { paintColor, painted, readPaint, takenAssemblies } from "@/lib/takeoff/paint";
+import { PaintedSheet } from "@/components/takeoff/painted-sheet";
+import { Envelope3D } from "@/components/takeoff/envelope-3d";
 
 export const metadata = { title: "Takeoff report" };
 export const dynamic = "force-dynamic";
@@ -27,6 +33,31 @@ export default async function TakeoffReportPage({ params, searchParams }: { para
   const otherSqft = items.filter((i) => !isFoam(i.material) && i.kind !== "count").reduce((a, i) => a + (totals.get(i.id)?.sqft ?? 0), 0);
   const counts = items.filter((i) => i.kind === "count").reduce((a, i) => a + (totals.get(i.id)?.count ?? 0), 0);
   const unscaledSheets = sheets.filter((s) => !s.ft_per_pt && r.marks.some((m) => m.sheet_id === s.id));
+  // Sets at the takeoff's yields (0135).
+  const extra = t as unknown as { setup?: unknown; overlay?: unknown; pricing?: unknown };
+  const est = estimate(readPricing(extra.pricing) ?? defaultPricing(), { ocBf, ccBf, otherSqft });
+  // The bid packet (0135): the envelope painted on the elevations, and the envelope in 3D with its volume.
+  const setup = readSetup(extra.setup);
+  const taken = takenAssemblies(items, r.marks);
+  const paintedSheets = sheets
+    .map((sh) => {
+      const p = readPaint((sh as unknown as { paint?: unknown }).paint);
+      return p ? { sh, faces: p.faces.filter((f) => painted(f, taken)), openings: p.openings } : null;
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x && x.faces.length));
+  const { data: fileRows } = paintedSheets.length
+    ? await supabase.from("takeoff_files").select("id, path").in("id", [...new Set(paintedSheets.map((x) => x.sh.file_id))])
+    : { data: [] as { id: string; path: string }[] };
+  const signed = fileRows?.length ? (await supabase.storage.from("plans").createSignedUrls(fileRows.map((f) => f.path), 60 * 60 * 6)).data ?? [] : [];
+  const urlOf = (fileId: string) => {
+    const path = fileRows?.find((f) => f.id === fileId)?.path;
+    return signed.find((x) => x.path === path)?.signedUrl ?? null;
+  };
+  const roofPitch = setup?.pitch ?? (() => {
+    const ps = items.filter((i) => assemblyFor(i) === "roof_line" && i.pitch).map((i) => Number(i.pitch));
+    return ps.length ? ps.sort((a, b) => ps.filter((x) => x === b).length - ps.filter((x) => x === a).length)[0] : null;
+  })();
+  const model = envelopeModel({ items, marks: r.marks, sheets, overlay: readOverlay(extra.overlay), setup, pitch: roofPitch });
   const howMeasured = (id: string) => {
     const it = items.find((x) => x.id === id)!;
     const tot = totals.get(id)!;
@@ -76,8 +107,8 @@ export default async function TakeoffReportPage({ params, searchParams }: { para
         </header>
 
         <div className="paper-tiles">
-          <div><span>Open-cell spray foam</span><b>{num(ocBf)}</b><span>board feet</span></div>
-          <div><span>Closed-cell spray foam</span><b>{num(ccBf)}</b><span>board feet</span></div>
+          <div><span>Open-cell spray foam</span><b>{num(ocBf)}</b><span>board feet · {est.ocSets.toFixed(2)} sets</span></div>
+          <div><span>Closed-cell spray foam</span><b>{num(ccBf)}</b><span>board feet · {est.ccSets.toFixed(2)} sets</span></div>
           <div><span>Other insulation</span><b>{num(otherSqft)}</b><span>square feet</span></div>
           <div><span>Counted items</span><b>{num(counts)}</b><span>each</span></div>
         </div>
@@ -156,6 +187,30 @@ export default async function TakeoffReportPage({ params, searchParams }: { para
               ))}
             </div>
           </>
+        ) : null}
+
+        {paintedSheets.length ? (
+          <section className="pp-section">
+            <h2>The insulated envelope on the elevations</h2>
+            <p className="paper-sub">Every surface in this takeoff, shown on the house&apos;s exterior elevations in the takeoff&apos;s colors (windows and doors cut out). For illustration: quantities come from the plans above.</p>
+            {paintedSheets.map(({ sh, faces, openings }) => {
+              const url = urlOf(sh.file_id);
+              return url ? <PaintedSheet key={sh.id} url={url} page={sh.page} faces={faces} openings={openings} title={sh.name || `Page ${sh.page}`} /> : null;
+            })}
+            <div className="env3d-legend">
+              {[...new Set(paintedSheets.flatMap((x) => x.faces.map((f) => f.assembly)))].map((k) => (
+                <span key={k}><i style={{ background: paintColor(k) }} /> {k === "attic_gable" ? "Sealed attic gables" : assemblyOf(k)?.label ?? k}</span>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {model ? (
+          <section className="pp-section">
+            <h2>The building envelope in 3D</h2>
+            <p className="paper-sub">The conditioned space as taken off, floor by floor{model.attic ? ", with the sealed attic" : ""}, and the volume it holds.</p>
+            <Envelope3D model={model} />
+          </section>
         ) : null}
 
         {t.notes ? (

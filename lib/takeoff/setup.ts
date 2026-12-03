@@ -37,6 +37,15 @@ export type TakeoffSetup = {
   porch_attic: "included" | "separate" | "none" | null;
   /** Garage exterior walls insulated. null = no garage. */
   garage_walls: boolean | null;
+  /**
+   * Slab foundation only: a slab is taken off only when spray foam goes under it (closed cell, so many inches).
+   * Missing on takeoffs set up before this question was asked (then the slab is traced as before).
+   */
+  slab?: { insulated: boolean; foam: boolean; inches: number | null } | null;
+  /** Is there a roof plan in the set? Demising walls are traced on it; without one, the pitch is asked here. */
+  roof_plan?: boolean | null;
+  /** Roof pitch (rise per 12) when there's no roof plan. */
+  pitch?: number | null;
   sound: { on: boolean; where: string };
   at?: string;
   by?: string | null;
@@ -49,6 +58,22 @@ const cleanPick = (v: unknown, d: InsulationId): InsulationPick => {
   const type = pickIn(x.type, INS_IDS, d);
   return type === "other" ? { type, other: String(x.other ?? "").trim().slice(0, 80) } : { type };
 };
+
+const cleanPitch = (v: unknown): number | null => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 && n <= 24 ? Math.round(n * 100) / 100 : null;
+};
+const cleanSlab = (v: unknown): TakeoffSetup["slab"] => {
+  if (!v || typeof v !== "object") return null;
+  const x = v as { insulated?: unknown; foam?: unknown; inches?: unknown };
+  const insulated = x.insulated === true;
+  const foam = insulated && x.foam === true;
+  const inches = foam ? Number(x.inches) : NaN;
+  return { insulated, foam, inches: foam && Number.isFinite(inches) && inches > 0 && inches <= 12 ? Math.round(inches * 100) / 100 : null };
+};
+
+/** Is the slab taken off? Only when spray foam goes under it (older setups without the question: yes). */
+export const slabTaken = (s: TakeoffSetup | null | undefined) => !s || (s.foundation === "slab" && (s.slab === undefined || s.slab === null ? true : s.slab.foam));
 
 /** A saved setup, checked (null when there isn't one). */
 export function readSetup(v: unknown): TakeoffSetup | null {
@@ -69,6 +94,9 @@ export function readSetup(v: unknown): TakeoffSetup | null {
     garage_attic: attic === "roof_deck" ? pickIn(x.garage_attic, ["included", "separate", "none"] as const, "separate") : null,
     porch_attic: attic === "roof_deck" ? pickIn(x.porch_attic, ["included", "separate", "none"] as const, "none") : null,
     garage_walls: x.garage_walls === null ? null : x.garage_walls === true,
+    slab: foundation === "slab" ? cleanSlab(x.slab) : null,
+    roof_plan: x.roof_plan === true ? true : x.roof_plan === false ? false : null,
+    pitch: x.roof_plan === false ? cleanPitch(x.pitch) : null,
     sound: { on: sound.on === true, where: sound.on === true ? String(sound.where ?? "").trim().slice(0, 600) : "" },
     at: typeof x.at === "string" ? x.at : undefined,
     by: typeof x.by === "string" ? x.by : null,
@@ -79,8 +107,9 @@ const insLabel = (p: InsulationPick) => (p.type === "other" ? p.other || "Other"
 
 /** One line per answer, for the screen. */
 export function setupLines(s: TakeoffSetup): string[] {
+  const slabTxt = s.foundation === "slab" && s.slab ? (s.slab.foam ? ` (${s.slab.inches ?? "?"}" closed cell under it)` : s.slab.insulated ? " (insulated, no spray foam: no takeoff)" : " (not insulated)") : "";
   const lines = [
-    `Foundation: ${FOUNDATIONS.find((f) => f.id === s.foundation)!.label}${s.below ? (s.below === "envelope" ? " (inside the envelope)" : " (floor above it insulated)") : ""}`,
+    `Foundation: ${FOUNDATIONS.find((f) => f.id === s.foundation)!.label}${slabTxt}${s.below ? (s.below === "envelope" ? " (inside the envelope)" : " (floor above it insulated)") : ""}`,
     s.attic === "roof_deck" ? "Attic: encapsulated (insulated at the roof deck)" : "Attic: vented (insulated at the ceilings)",
     `Walls: ${insLabel(s.walls)} · Floors: ${insLabel(s.floors)} · Ceilings/roof: ${insLabel(s.ceilings)}`,
   ];
@@ -89,6 +118,8 @@ export function setupLines(s: TakeoffSetup): string[] {
     lines.push(`${a(s.garage_attic, "garage")} · ${a(s.porch_attic, "porch")}`);
   }
   lines.push(s.garage_walls === null ? "No attached garage" : s.garage_walls ? "Garage exterior walls insulated" : "Garage exterior walls not insulated");
+  if (s.roof_plan === false) lines.push(`No roof plan · roof pitch ${s.pitch ?? "?"}/12`);
+  else if (s.roof_plan === true) lines.push("Roof plan in the set");
   if (s.sound.on) lines.push(`Sound insulation: ${s.sound.where || "yes"}`);
   return lines;
 }
@@ -98,7 +129,11 @@ export function setupPrompt(s: TakeoffSetup | null): string {
   if (!s) return "";
   const out: string[] = ["THE JOB, FROM THE ESTIMATOR (these answers are facts about this job: follow them over anything you'd assume):"];
   out.push(`- Foundation: ${s.foundation}.`);
-  if (s.foundation === "slab") out.push("  Trace the slab (conditioned footprint and its perimeter). No floor insulation over a slab.");
+  if (s.foundation === "slab") {
+    if (slabTaken(s))
+      out.push(`  Spray foam goes under the slab${s.slab?.inches ? ` (${s.slab.inches} in. of closed cell)` : ""}: trace the slab (conditioned footprint and its perimeter). No floor insulation over a slab.`);
+    else out.push("  The slab gets no spray foam: DON'T trace the slab at all (no slab shapes on any sheet). No floor insulation over a slab.");
+  }
   if (s.foundation === "stilt") out.push("  The house sits on stilts: the whole first floor is floor_over_ambient (outdoors below). No slab.");
   if (s.foundation === "basement" || s.foundation === "crawlspace") {
     out.push(
@@ -119,6 +154,14 @@ export function setupPrompt(s: TakeoffSetup | null): string {
   if (s.garage_walls === true) out.push("- The garage's own exterior walls (garage to outdoors) are insulated: trace them as garage_exterior_walls, separate from the garage partition walls.");
   else if (s.garage_walls === false) out.push("- The garage's exterior walls are not insulated: don't trace garage_exterior_walls.");
   else out.push("- There is no attached garage.");
+  if (s.attic === "roof_deck" && (s.garage_attic === "separate" || s.porch_attic === "separate")) {
+    out.push(
+      s.roof_plan === false
+        ? "- There is NO ROOF PLAN in this set: trace attic_demising_walls on the top floor plan, along the wall between the house and the garage or porch (it's the bottom of a gable-shaped wall in the attic)."
+        : "- Attic demising walls are traced on the ROOF PLAN, never on a floor plan: a line across the roof where the sealed house attic meets the vented garage or porch attic (over the wall that separates them). Give the roof's pitch there (rise per 12) in pitch, and 0 for height: the wall is a gable triangle under that roof.",
+    );
+  }
+  if (s.roof_plan === false && s.pitch) out.push(`- Roof pitch: ${s.pitch}/12 (from the estimator; there's no roof plan). Use it for roof lines, sloped ceilings and demising gables unless a sheet shows a different pitch.`);
   out.push(`- Insulation: walls ${insLabel(s.walls)}; floors ${insLabel(s.floors)}; ceilings/roof ${insLabel(s.ceilings)}.`);
   if (s.sound.on) {
     out.push(
@@ -136,6 +179,7 @@ const ROOF: AssemblyKey[] = ["roof_line", "garage_roof_line", "sloped_ceilings"]
 /** The material (and foam thickness) the setup gives an assembly; null = keep the assembly's own default. */
 export function setupMaterial(s: TakeoffSetup | null, a: AssemblyKey): { material: string; thickness_in: number | null } | null {
   if (!s) return null;
+  if (a === "slab") return s.slab?.foam ? { material: "closed_cell", thickness_in: s.slab.inches ?? 2 } : null;
   const pick = WALLS.includes(a) ? s.walls : FLOORS.includes(a) ? s.floors : CEILINGS.includes(a) ? s.ceilings : null;
   if (!pick) return null;
   // Under decking can't be blown in later: it stays batts unless it's foamed.

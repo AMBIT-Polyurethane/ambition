@@ -48,13 +48,22 @@ function Insulation({ label, value, onPick }: { label: string; value: Insulation
   );
 }
 
-export function JobSetupDialog({ initial, onSave, onClose, saving }: { initial: TakeoffSetup | null; onSave: (s: TakeoffSetup) => void; onClose: () => void; saving?: boolean }) {
-  const [d, setD] = useState<Draft>(initial ?? {});
+export function JobSetupDialog({ initial, onSave, onClose, saving, roofHint }: { initial: TakeoffSetup | null; onSave: (s: TakeoffSetup) => void; onClose: () => void; saving?: boolean; roofHint?: boolean | null }) {
+  const [d, setD] = useState<Draft>(() => ({ ...(initial ?? {}), roof_plan: initial?.roof_plan ?? roofHint ?? undefined }));
+  const [pitchText, setPitchText] = useState(initial?.pitch ? String(initial.pitch) : "");
   const set = (p: Draft) => setD((x) => ({ ...x, ...p }));
   const below = d.foundation === "basement" || d.foundation === "crawlspace";
   const foam = d.attic === "roof_deck";
   const missing: string[] = [];
+  const slab = d.foundation === "slab";
+  const pitchN = Number(pitchText);
+  const pitchOk = Number.isFinite(pitchN) && pitchN > 0 && pitchN <= 24;
   if (!d.foundation) missing.push("foundation type");
+  if (slab && d.slab?.insulated === undefined) missing.push("whether the slab is insulated");
+  if (slab && d.slab?.insulated && d.slab.foam === undefined) missing.push("spray foam under the slab");
+  if (slab && d.slab?.foam && !(Number(d.slab.inches) > 0)) missing.push("inches of closed cell under the slab");
+  if (d.roof_plan === undefined || d.roof_plan === null) missing.push("whether there's a roof plan");
+  if (d.roof_plan === false && !pitchOk) missing.push("the roof pitch");
   if (below && !d.below) missing.push(`whether the ${d.foundation} is in the envelope`);
   if (!d.attic) missing.push("ceilings or roof deck");
   if (!d.walls) missing.push("wall insulation");
@@ -80,6 +89,9 @@ export function JobSetupDialog({ initial, onSave, onClose, saving }: { initial: 
       garage_attic: foam ? d.garage_attic! : null,
       porch_attic: foam ? d.porch_attic! : null,
       garage_walls: d.garage_walls ?? null,
+      slab: slab ? { insulated: Boolean(d.slab?.insulated), foam: Boolean(d.slab?.insulated && d.slab?.foam), inches: d.slab?.insulated && d.slab?.foam ? Number(d.slab.inches) : null } : null,
+      roof_plan: d.roof_plan ?? null,
+      pitch: d.roof_plan === false && pitchOk ? Math.round(pitchN * 100) / 100 : null,
       sound: { on: Boolean(d.sound?.on), where: d.sound?.on ? (d.sound.where ?? "").trim() : "" },
     });
   };
@@ -95,8 +107,43 @@ export function JobSetupDialog({ initial, onSave, onClose, saving }: { initial: 
           A few answers before the takeoff starts. The AI follows them on every sheet (what to trace and what to skip), and new items get the insulation you pick here.
         </p>
 
-        <Choice label="Foundation type" value={d.foundation} onPick={(v) => set({ foundation: v, below: v === "basement" || v === "crawlspace" ? d.below : undefined })}
+        <Choice label="Foundation type" value={d.foundation} onPick={(v) => set({ foundation: v, below: v === "basement" || v === "crawlspace" ? d.below : undefined, slab: v === "slab" ? d.slab : null })}
           options={FOUNDATIONS.map((f) => ({ v: f.id, l: f.label }))} />
+        {slab ? (
+          <Choice
+            label="Will the slab be insulated?"
+            value={d.slab?.insulated}
+            onPick={(v) => set({ slab: { insulated: v, foam: v ? (d.slab?.foam as boolean) : false, inches: d.slab?.inches ?? null } })}
+            options={[
+              { v: true, l: "Yes" },
+              { v: false, l: "No", d: "No slab takeoff" },
+            ]}
+          />
+        ) : null}
+        {slab && d.slab?.insulated ? (
+          <Choice
+            label="Will spray foam be applied under it?"
+            value={d.slab.foam}
+            onPick={(v) => set({ slab: { insulated: true, foam: v, inches: v ? d.slab?.inches ?? null : null } })}
+            options={[
+              { v: true, l: "Yes", d: "Closed cell under the slab" },
+              { v: false, l: "No", d: "No slab takeoff" },
+            ]}
+          />
+        ) : null}
+        {slab && d.slab?.insulated && d.slab.foam ? (
+          <fieldset className="js-q">
+            <legend>How many inches of closed cell foam under the slab?</legend>
+            <div className="js-opts tight">
+              {[1, 1.5, 2, 3, 4].map((n) => (
+                <button key={n} type="button" className={`js-opt${Number(d.slab?.inches) === n ? " on" : ""}`} aria-pressed={Number(d.slab?.inches) === n} onClick={() => set({ slab: { insulated: true, foam: true, inches: n } })}>
+                  <b>{n}&quot;</b>
+                </button>
+              ))}
+            </div>
+            <input className="input sm" inputMode="decimal" style={{ maxWidth: 160 }} value={d.slab.inches ?? ""} onChange={(e) => set({ slab: { insulated: true, foam: true, inches: (e.target.value.replace(/[^\d.]/g, "") || null) as unknown as number } })} placeholder="Other: inches" aria-label="Inches of closed cell" />
+          </fieldset>
+        ) : null}
         {below ? (
           <Choice
             label={`Is the ${d.foundation} part of the envelope?`}
@@ -117,6 +164,28 @@ export function JobSetupDialog({ initial, onSave, onClose, saving }: { initial: 
             { v: "roof_deck", l: "Roof deck (encapsulated)", d: "Foam the underside of the roof" },
           ]}
         />
+        <Choice
+          label="Is there a roof plan in this plan set?"
+          value={d.roof_plan ?? undefined}
+          onPick={(v) => set({ roof_plan: v })}
+          options={[
+            { v: true, l: "Yes", d: "Attic demising walls are taken off on the roof plan" },
+            { v: false, l: "No", d: "Demising walls go on the floor plan; tell us the pitch" },
+          ]}
+        />
+        {d.roof_plan === false ? (
+          <fieldset className="js-q">
+            <legend>Roof pitch (rise per 12)</legend>
+            <div className="js-opts tight">
+              {[4, 6, 8, 10, 12].map((n) => (
+                <button key={n} type="button" className={`js-opt${pitchN === n ? " on" : ""}`} aria-pressed={pitchN === n} onClick={() => setPitchText(String(n))}>
+                  <b>{n}/12</b>
+                </button>
+              ))}
+            </div>
+            <input className="input sm" inputMode="decimal" style={{ maxWidth: 160 }} value={pitchText} onChange={(e) => setPitchText(e.target.value.replace(/[^\d.]/g, ""))} placeholder="Other: rise per 12" aria-label="Roof pitch, rise per 12" />
+          </fieldset>
+        ) : null}
         <Insulation label="Walls" value={d.walls} onPick={(v) => set({ walls: v })} />
         <Insulation label="Floors" value={d.floors} onPick={(v) => set({ floors: v })} />
         <Insulation label="Ceilings / roof" value={d.ceilings} onPick={(v) => set({ ceilings: v })} />

@@ -8,10 +8,10 @@ import type { ComponentRow } from "@/lib/takeoff/ai-apply";
 import { num } from "@/lib/takeoff/calc";
 
 // The takeoff AI's side of the workspace: reading the plan set, the assistant card for the sheet on screen
-// (accept, discard, tell it what it got wrong and remember it), windows and doors, and the alerts.
+// (accept, discard, tell it what it got wrong and remember it) and the alerts.
 
 type SheetLite = { id: string; name: string | null; page: number; ai?: SheetAi | null };
-export type RunState = { phase: "reading" | "checking" | "done"; sheets: Record<string, { state: "waiting" | "reading" | "done" | "error"; msg?: string }>; cost: number };
+export type RunState = { phase: "reading" | "checking" | "painting" | "done"; sheets: Record<string, { state: "waiting" | "reading" | "done" | "error"; msg?: string }>; cost: number };
 
 const cents = (c: number) => (c >= 100 ? `$${num(c / 100, 2)}` : `${num(c, 1)}¢`);
 
@@ -45,7 +45,7 @@ export function AiReadDialog({
         {!run ? (
           <>
             <p className="small muted" style={{ margin: 0 }}>
-              The AI reads each sheet and draws every insulated surface on it: walls, ceilings, floors, slab, roof lines, plus windows and doors. Its shapes are
+              The AI reads each sheet and draws every insulated surface on it: walls, ceilings, floors, slab, roof lines and demising walls, and paints the envelope on the elevations. Its shapes are
               dashed until you accept or fix them. Walls, ceilings and floors are counted from the floor plans; elevations are drawn for reference only. Then it
               checks the sheets against each other and lists anything that disagrees.
             </p>
@@ -88,7 +88,9 @@ export function AiReadDialog({
                 ? `Reading sheets: ${done} of ${Object.keys(run.sheets).length} done…`
                 : run.phase === "checking"
                   ? "Checking the sheets against each other…"
-                  : `Done. ${done} sheet${done === 1 ? "" : "s"} read${run.cost ? ` · ${cents(run.cost)}` : ""}.`}
+                  : run.phase === "painting"
+                    ? "Painting the envelope on the elevations…"
+                    : `Done. ${done} sheet${done === 1 ? "" : "s"} read${run.cost ? ` · ${cents(run.cost)}` : ""}.`}
             </div>
             <div className="ai-run">
               {sheets
@@ -117,7 +119,6 @@ export function AiReadDialog({
 export function AiSheetCard({
   sheet,
   unchecked,
-  windows,
   alerts,
   builder,
   busy,
@@ -132,7 +133,6 @@ export function AiSheetCard({
   /** The AI's long written dimension against the sheet's scale. */
   scaleCheck?: { written: number; measured: number | null; quote: string; onUse: () => void } | null;
   unchecked: number;
-  windows: number;
   alerts: number;
   builder: string;
   busy: string | null;
@@ -160,7 +160,7 @@ export function AiSheetCard({
       <div className="col tight">
         <b className="small">{SHEET_KIND_LABEL[r.sheet_kind]}{r.level ? ` · ${r.level}` : ""}{r.elevation_side !== "none" ? ` · ${r.elevation_side}` : ""}</b>
         <span className="tiny faint">
-          {r.assemblies.length} shape{r.assemblies.length === 1 ? "" : "s"} drawn · {windows} window{windows === 1 ? "" : "s"} & doors
+          {r.assemblies.length} shape{r.assemblies.length === 1 ? "" : "s"} drawn
           {alerts ? <> · <span className="warn-text">{alerts} to check against other sheets</span></> : null}
         </span>
         {ai.correction ? <span className="tiny faint">Last fix: &ldquo;{ai.correction}&rdquo;</span> : null}
@@ -261,84 +261,6 @@ export function AiSheetCard({
         </button>
       </form>
     </section>
-  );
-}
-
-/** Windows and doors the AI found, every sheet. */
-export function WindowsTab({
-  comps,
-  reconcile,
-  sheetName,
-  onDeduct,
-  onSheet,
-}: {
-  comps: ComponentRow[];
-  reconcile: Reconciled | null;
-  sheetName: (id: string | null) => string;
-  onDeduct: (sqft: number) => void;
-  onSheet: (id: string) => void;
-}) {
-  // The cross-sheet check's list (each window once) is the count; without it, the floor plans' own.
-  const merged = reconcile?.components ?? [];
-  const groups = useMemo(() => {
-    const m = new Map<string, { code: string; kind: string; qty: number; sqft: number; sheets: Set<string> }>();
-    for (const c of comps) {
-      const k = `${c.kind}|${c.code ?? "?"}`;
-      const g = m.get(k) ?? { code: c.code ?? "Size not given", kind: c.kind, qty: 0, sqft: 0, sheets: new Set<string>() };
-      g.qty += c.qty;
-      g.sqft += componentSqft(c);
-      if (c.sheet_id) g.sheets.add(c.sheet_id);
-      m.set(k, g);
-    }
-    return [...m.values()].sort((a, b) => a.kind.localeCompare(b.kind) || b.qty - a.qty);
-  }, [comps]);
-  const total = merged.length ? merged.reduce((s, c) => s + componentSqft(c), 0) : 0;
-  if (!comps.length && !merged.length) return <div className="to-hint"><b>No windows or doors yet.</b><span>Read the plan set with AI and they&apos;re listed here, by size.</span></div>;
-  return (
-    <div className="col" style={{ gap: 10 }}>
-      {merged.length ? (
-        <div className="ai-box">
-          <div className="row between"><b className="small">Openings, each counted once</b><span className="tiny faint">{merged.reduce((s, c) => s + c.qty, 0)} total</span></div>
-          <table className="ai-tbl">
-            <tbody>
-              {merged.map((c, i) => (
-                <tr key={i}>
-                  <td>{c.kind.replace("_", " ")}</td>
-                  <td><b>{c.code || "–"}</b></td>
-                  <td className="num">× {c.qty}</td>
-                  <td className="num">{num(componentSqft(c))} sq ft</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="row between" style={{ gap: 8 }}>
-            <span className="small"><b>{num(total)} sq ft</b> of openings</span>
-            <button type="button" className="btn sm dark" disabled={!total} onClick={() => onDeduct(Math.round(total))}>Take out of exterior walls</button>
-          </div>
-        </div>
-      ) : null}
-      <div className="col tight">
-        <b className="tiny faint">FOUND ON EACH SHEET</b>
-        {groups.map((g) => (
-          <div key={`${g.kind}${g.code}`} className="ai-win">
-            <span className={`ai-dot ${g.kind}`} />
-            <span className="col tight grow" style={{ minWidth: 0 }}>
-              <b className="small">{g.code} <span className="faint">× {g.qty}</span></b>
-              <span className="tiny faint ellipsis">
-                {g.kind.replace("_", " ")} ·{" "}
-                {[...g.sheets].map((id, i) => (
-                  <span key={id}>
-                    {i ? ", " : ""}
-                    <button type="button" className="linkbtn tiny" onClick={() => onSheet(id)}>{sheetName(id)}</button>
-                  </span>
-                ))}
-              </span>
-            </span>
-            <span className="tiny">{g.sqft ? `${num(g.sqft)} sq ft` : ""}</span>
-          </div>
-        ))}
-      </div>
-    </div>
   );
 }
 

@@ -21,6 +21,7 @@ export function PrescanDialog({
   snap,
   onCreate,
   onClose,
+  noSlab = false,
 }: {
   takeoffId: string;
   sheets: TSheet[];
@@ -28,6 +29,8 @@ export function PrescanDialog({
   snap: Snap;
   onCreate: (items: Proposed["item"][]) => Promise<void>;
   onClose: () => void;
+  /** The job setup says no spray foam goes under the slab. */
+  noSlab?: boolean;
 }) {
   const [scan, setScan] = useState<ScanResult | null>(saved);
   // Architectural sheets first (A, then anything without a letter), up to 12.
@@ -37,7 +40,8 @@ export function PrescanDialog({
   const [errors, setErrors] = useState<string[]>([]);
   const merged = useMemo(() => (scan ? mergeScans(scan.sheets.map((x) => x.scan)) : null), [scan]);
   const [answers, setAnswers] = useState<Answers | null>(() => (saved ? defaultAnswers(mergeScans(saved.sheets.map((x) => x.scan))) : null));
-  const proposed = useMemo(() => (merged && answers ? proposeItems(merged, answers) : []), [merged, answers]);
+  // No spray foam under the slab (job setup): no slab item.
+  const proposed = useMemo(() => (merged && answers ? proposeItems(merged, answers).filter((p) => !(noSlab && p.key === "slab")) : []), [merged, answers, noSlab]);
   const [off, setOff] = useState<Set<string>>(new Set());
   const [names, setNames] = useState<Record<string, string>>({});
   const [creating, setCreating] = useState(false);

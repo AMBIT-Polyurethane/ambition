@@ -4,6 +4,7 @@ import { DEFAULT_WORK_AREAS } from "@/lib/ops/defaults";
 import { TakeoffWorkspace, type TFile, type TakeoffInfo } from "@/components/takeoff/workspace";
 import type { TItem, TMark } from "@/lib/takeoff/calc";
 import type { ComponentRow, SheetWithAi } from "@/lib/takeoff/ai-apply";
+import { defaultPricing, laborPerSet, readPricing, type TakeoffPricing } from "@/lib/takeoff/pricing";
 
 export const metadata = { title: "Takeoff" };
 export const dynamic = "force-dynamic";
@@ -39,6 +40,33 @@ export default async function TakeoffPage({ params }: { params: Promise<{ id: st
   const withUrls: TFile[] = fileRows.map((f) => ({ ...f, url: signed.find((s) => s.path === f.path)?.signedUrl ?? null }));
 
   const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+
+  // The live estimate (0135): what's saved on the takeoff, else the contractor's own products and labor rates.
+  let pricing: TakeoffPricing | null = readPricing((t as { pricing?: unknown }).pricing);
+  if (!pricing && mine && ws) {
+    const { data: prods } = await supabase
+      .from("ops_products")
+      .select("kind, unit, cost, yield_bf, sort")
+      .eq("company_id", ws.company.id)
+      .in("kind", ["foam_oc", "foam_cc"])
+      .eq("active", true)
+      .order("sort");
+    const first = (k: string) => ((prods ?? []) as { kind: string; unit: string; cost: number | null; yield_bf: number | null }[]).find((p) => p.kind === k);
+    const oc = first("foam_oc");
+    const cc = first("foam_cc");
+    const rate = (k: string) => ws.settings.labor.find((l) => l.key === k);
+    const base = defaultPricing();
+    const ocY = n(oc?.yield_bf) ?? base.oc.yield_bf;
+    const ccY = n(cc?.yield_bf) ?? base.cc.yield_bf;
+    pricing = {
+      v: 1,
+      oc: { yield_bf: ocY, material: oc?.unit === "set" ? n(oc.cost) : null, labor: laborPerSet(rate("foam_oc"), ocY) },
+      cc: { yield_bf: ccY, material: cc?.unit === "set" ? n(cc.cost) : null, labor: laborPerSet(rate("foam_cc"), ccY) },
+      other_sqft: null,
+      from: "workspace",
+    };
+  }
+
   return (
     <TakeoffWorkspace
       takeoff={t}
@@ -56,6 +84,7 @@ export default async function TakeoffPage({ params }: { params: Promise<{ id: st
       staff={staff}
       workAreas={mine ? ws!.settings.work_areas : DEFAULT_WORK_AREAS}
       ops={mine}
+      pricing={pricing ?? defaultPricing()}
     />
   );
 }

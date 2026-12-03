@@ -6438,3 +6438,43 @@ body:has(.adc) { background: #f4f4f2; }
 .bd-comments { padding: 10px 12px; border-radius: 12px; background: var(--s2); }
 .bd-comment { display: flex; gap: 8px; align-items: flex-start; }
 .bd-reply .input { min-width: 0; }
+
+/* takeoff live estimate (0135) */
+.to-sum em { font-style: normal; font-size: 12px; font-weight: 800; color: var(--red); font-variant-numeric: tabular-nums; }
+.to-est { display: flex; align-items: center; gap: 10px; margin: 0 12px 10px; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--s2); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.to-est:hover { border-color: var(--red); }
+.to-est > b { margin-left: auto; font-size: 18px; font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.to-est.todo .tiny { color: var(--warn); }
+.pr-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 520px) { .pr-grid { grid-template-columns: 1fr; } }
+.pr-in { position: relative; display: flex; align-items: center; }
+.pr-in i { position: absolute; left: 10px; font-style: normal; color: var(--text3); font-size: 13px; pointer-events: none; }
+.pr-in .input { width: 100%; }
+
+/* takeoff floor overlay (0135) */
+.to-vp.tool-overlay { cursor: crosshair; }
+.to-ovl-line { fill: none; stroke: #7c3aed; stroke-linejoin: round; }
+.to-ovl-line.fill { fill: rgba(124, 58, 237, 0.14); }
+.to-ovl-stair { fill: rgba(124, 58, 237, 0.32); stroke: #7c3aed; stroke-linejoin: round; }
+.to-ovl.drag { cursor: move; }
+.to-ovl-panel { position: absolute; top: 12px; left: 12px; z-index: 6; width: min(360px, calc(100% - 24px)); display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--s1); border: 1px solid color-mix(in srgb, #7c3aed 55%, var(--line)); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+.to-ovl-nudge { display: flex; gap: 6px; }
+.to-ovl-nudge button { display: grid; place-items: center; width: 34px; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--s2); color: var(--text); cursor: pointer; }
+.to-ovl-regions { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
+.to-ovl-region { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; border-radius: 10px; background: var(--s2); font-size: 13px; }
+
+/* takeoff bid packet: painted elevations and the 3D envelope (0135) */
+.pp-section { break-before: page; page-break-before: always; }
+.pp-fig { margin: 14px 0; break-inside: avoid; }
+.pp-stage { position: relative; width: 100%; border: 1px solid #d4d4d8; border-radius: 8px; overflow: hidden; background: #fff; }
+.pp-stage canvas, .pp-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pp-fig figcaption { margin-top: 6px; font-size: 12px; font-weight: 700; color: #52525b; text-transform: uppercase; letter-spacing: 0.06em; }
+.env3d { break-inside: avoid; }
+.env3d svg { width: 100%; max-height: 560px; display: block; background: #fbfbfd; border: 1px solid #e4e4e7; border-radius: 8px; }
+.env3d-legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 10px 0; font-size: 12.5px; color: #3f3f46; }
+.env3d-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; opacity: 0.8; }
+.env3d-table tr.total td { border-top: 2px solid #18181b; }
+@media print { .pp-stage, .env3d svg, .env3d-legend i { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+.to-paintbar { display: flex; align-items: center; gap: 8px; margin: 0 12px 8px; padding: 7px 10px; border-radius: 10px; background: var(--s2); border: 1px solid var(--line); color: var(--text2); }
+.to-paintbar .linkbtn { white-space: nowrap; }
+.to-ovl-panel { top: auto; bottom: 12px; }

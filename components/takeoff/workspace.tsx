@@ -17,6 +17,8 @@ import {
   FileText,
   FileUp,
   Hand,
+  Layers,
+  Paintbrush,
   LoaderCircle,
   Maximize,
   Minus,
@@ -42,13 +44,18 @@ import { DEFAULT_WORK_AREAS, type WorkArea } from "@/lib/ops/defaults";
 import { TEAM_PITCH } from "@/lib/takeoff/guide";
 import { PrescanDialog } from "@/components/takeoff/prescan";
 import type { ScanResult } from "@/lib/takeoff/prescan";
-import { AiReadDialog, AiSheetCard, AlertsTab, WindowsTab, type RunState } from "@/components/takeoff/ai-panel";
-import { checkAlert, readSheetAi, readTileAi, reconcileAi, saveSheetAi, setTakeoffBuilder, type ReadInput, type ReadResult } from "@/app/(app)/takeoff/ai-actions";
+import { AiReadDialog, AiSheetCard, AlertsTab, type RunState } from "@/components/takeoff/ai-panel";
+import { checkAlert, paintElevationAi, readSheetAi, readTileAi, reconcileAi, saveSheetAi, setTakeoffBuilder, type ReadInput, type ReadResult } from "@/app/(app)/takeoff/ai-actions";
+import { isElevation, paintColor, painted, readPaint, takenAssemblies } from "@/lib/takeoff/paint";
 import { ASSEMBLIES, assemblyFor, assemblyOf, colorOf, type AssemblyKey } from "@/lib/takeoff/assemblies";
-import { readSetup, setupLines, setupMaterial, type TakeoffSetup } from "@/lib/takeoff/setup";
+import { readSetup, setupLines, setupMaterial, slabTaken, type TakeoffSetup } from "@/lib/takeoff/setup";
 import { SKIP_LABEL, isTucked, triage, type SkipReason } from "@/lib/takeoff/triage";
 import { TILE_OVER_PT, mergeTiles, partOf, tileLayout, type TilePart } from "@/lib/takeoff/ai-tiles";
 import { JobSetupDialog } from "@/components/takeoff/job-setup";
+import { PricingDialog } from "@/components/takeoff/pricing-dialog";
+import { OverlayPanel, type OvlStep } from "@/components/takeoff/overlay-panel";
+import { footprint, overhangs, place, readOverlay, unplace, type FloorOverlay } from "@/lib/takeoff/envelope";
+import { defaultPricing, estimate, type TakeoffPricing } from "@/lib/takeoff/pricing";
 import { planApply, type ApplyPlan, type ComponentRow, type SheetWithAi } from "@/lib/takeoff/ai-apply";
 import type { SheetAi, TakeoffAi } from "@/lib/takeoff/ai-read";
 import {
@@ -94,9 +101,12 @@ export type TakeoffInfo = {
   setup?: unknown;
   /** When the sheets were sorted (0133); undefined before that database update. */
   sheets_sorted_at?: string | null;
+  /** The live estimate's numbers and the 2nd floor overlay (0135). */
+  pricing?: unknown;
+  overlay?: unknown;
 };
 
-type Tool = "select" | "pan" | "scale" | "area" | "linear" | "count" | "cutout";
+type Tool = "select" | "pan" | "scale" | "area" | "linear" | "count" | "cutout" | "overlay";
 type View = { z: number; x: number; y: number };
 type Toast = { kind: "ok" | "err" | "info"; text: string } | null;
 type Draft = Partial<TItem> & { id?: string };
@@ -165,6 +175,9 @@ const TOOLS: { id: Tool; label: string; key: string; icon: LucideIcon; hint: str
   { id: "count", label: "Count", key: "C", icon: CircleDot, hint: "Click each one." },
   { id: "cutout", label: "Cutout", key: "X", icon: Scissors, hint: "Trace an area to take out of the selected area item (stairwells, open to below)." },
 ];
+
+/** Tracing an outline for the floor overlay (0135): not a measured shape. */
+const OVERLAY_TOOL = { id: "overlay" as Tool, label: "Overlay", key: "", icon: Layers, hint: "Click each corner of the outline. Click the first corner again or press Enter to close it. Hold Shift for straight lines." };
 
 const TOOL_KIND: Partial<Record<Tool, TItem["kind"]>> = { area: "area", cutout: "area", linear: "linear", count: "count" };
 const toolFor = (it: Pick<TItem, "kind">): Tool => (it.kind === "area" ? "area" : it.kind === "linear" ? "linear" : "count");
@@ -253,6 +266,7 @@ function sheetText(items: TextItem[], toView: (x: number, y: number) => number[]
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+const money0 = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
@@ -267,6 +281,8 @@ export function TakeoffWorkspace(props: {
   ops?: boolean;
   /** AMBIT staff (sees AMBIT's own rules). */
   staff?: boolean;
+  /** The live estimate's numbers (0135). */
+  pricing?: TakeoffPricing;
 }) {
   const t = props.takeoff;
   const supabase = useMemo(() => createClient(), []);
@@ -301,7 +317,7 @@ export function TakeoffWorkspace(props: {
   const [aiRun, setAiRun] = useState<RunState | null>(null);
   const [aiBusy, setAiBusy] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
-  const [tab, setTab] = useState<"items" | "windows" | "alerts">("items");
+  const [tab, setTab] = useState<"items" | "alerts">("items");
   // Only some items on the plan: hovering one in the list (peek), or clicking it (solo, until Esc / Show all).
   const [solo, setSolo] = useState<string[] | null>(null);
   const [peek, setPeek] = useState<string[] | null>(null);
@@ -310,6 +326,22 @@ export function TakeoffWorkspace(props: {
   // The job setup questionnaire (0133) and the sheets left out.
   const [setup, setSetup] = useState<TakeoffSetup | null>(() => readSetup(t.setup));
   const [setupOpen, setSetupOpen] = useState(false);
+  // The live estimate (0135): sets and labor + material as you trace.
+  const [pricing, setPricing] = useState<TakeoffPricing>(props.pricing ?? defaultPricing());
+  const [pricingOpen, setPricingOpen] = useState(false);
+  const [pricingSaving, setPricingSaving] = useState(false);
+  // The floor overlay (0135): the 2nd floor laid over the 1st, matched at the stairwell.
+  const [overlay, setOverlay] = useState<FloorOverlay | null>(() => readOverlay(t.overlay));
+  const [ovl, setOvl] = useState<OvlStep | null>(null);
+  const [ovlDraft, setOvlDraft] = useState<{ upper: string; outline: Pt[] | null; stair: Pt[] | null } | null>(null);
+  const [showOvl, setShowOvl] = useState(true);
+  const [ovlHover, setOvlHover] = useState<string | null>(null);
+  const [ovlAdded, setOvlAdded] = useState<Record<string, string>>({});
+  const ovlDrag = useRef<{ x: number; y: number; dx: number; dy: number } | null>(null);
+  const savedOvl = useRef<FloorOverlay | null>(readOverlay(t.overlay));
+  // The envelope painted on the elevations (0135).
+  const [showPaint, setShowPaint] = useState(true);
+  const [painting, setPainting] = useState<string | null>(null);
   const [setupSaving, setSetupSaving] = useState(false);
   const afterSetup = useRef<(() => void) | null>(null);
   const [showTucked, setShowTucked] = useState(false);
@@ -680,6 +712,13 @@ export function TakeoffWorkspace(props: {
   };
 
   const finish = () => {
+    if (tool === "overlay") {
+      if (draft.length >= 3) overlayShape(draft);
+      else if (draft.length) flash("info", "An outline needs at least 3 corners.");
+      setDraft([]);
+      hist.current.draftRedo = [];
+      return;
+    }
     if ((tool === "area" || tool === "cutout") && draft.length >= 3) void addMark(draft, tool === "cutout");
     else if (tool === "linear" && draft.length >= 2) void addMark(draft);
     else if (draft.length) flash("info", tool === "linear" ? "A line needs at least 2 points." : "An area needs at least 3 corners.");
@@ -761,6 +800,12 @@ export function TakeoffWorkspace(props: {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
   const onMove = (e: React.PointerEvent) => {
+    const od = ovlDrag.current;
+    if (od) {
+      const z0 = viewRef.current.z;
+      setOverlay((o) => (o ? { ...o, dx: round2(od.dx + (e.clientX - od.x) / z0), dy: round2(od.dy + (e.clientY - od.y) / z0) } : o));
+      return;
+    }
     const vd = vertexDrag.current;
     if (vd) {
       const p = toPt(e);
@@ -778,6 +823,10 @@ export function TakeoffWorkspace(props: {
     if (tool !== "select" && tool !== "pan" && sheet) setHover(snap(toPt(e)));
   };
   const onUp = (e: React.PointerEvent) => {
+    if (ovlDrag.current) {
+      ovlDrag.current = null;
+      return;
+    }
     if (vertexDrag.current) {
       finishVertex();
       return;
@@ -809,7 +858,7 @@ export function TakeoffWorkspace(props: {
         finish(); // second click of a double-click
         return;
       }
-      if ((tool === "area" || tool === "cutout") && draft.length >= 3 && dist(p, draft[0]) * view.z < 12) {
+      if ((tool === "area" || tool === "cutout" || tool === "overlay") && draft.length >= 3 && dist(p, draft[0]) * view.z < 12) {
         finish();
         return;
       }
@@ -1387,6 +1436,28 @@ export function TakeoffWorkspace(props: {
   const readAny = (sh: SheetWithAi, correction?: ReadInput["correction"], onPart?: (done: number) => void) =>
     bigSheet(sh) && !(correction && sh.ai && !(sh.ai.tiles && sh.ai.tiles > 1)) ? readTiled(sh, correction, onPart) : readOne(sh, correction);
 
+  /** Paints the takeoff's surfaces on an elevation sheet (windows and doors cut out) for the bid packet. */
+  const paintSheet = async (sh: SheetWithAi, quiet = false) => {
+    setPainting(sh.id);
+    try {
+      const pic = await renderForAi(sh);
+      const r = await paintElevationAi(t.id, { sheet_id: sh.id, image: pic.image, px_per_pt: pic.px_per_pt });
+      if (!r.ok) {
+        if (!quiet) flash("err", r.error);
+        return false;
+      }
+      setSheets((l) => l.map((x) => (x.id === sh.id ? { ...x, paint: r.paint } : x)));
+      setShowPaint(true);
+      if (!quiet) flash("ok", `Painted ${r.paint.faces.length} surface${r.paint.faces.length === 1 ? "" : "s"} with ${r.paint.openings.length} windows and doors cut out.`);
+      return true;
+    } catch (e) {
+      if (!quiet) flash("err", e instanceof Error ? e.message : "The elevation didn't paint.");
+      return false;
+    } finally {
+      setPainting(null);
+    }
+  };
+
   type Work = { items: TItem[]; marks: TMark[]; comps: ComponentRow[]; sheets: SheetWithAi[] };
   /** Puts a sheet's reading on the takeoff (one undo step); returns the takeoff as it is after. */
   const applyAi = async (sh: SheetWithAi, ai: SheetAi, work: Work): Promise<{ work: Work; plan: ApplyPlan }> => {
@@ -1397,13 +1468,9 @@ export function TakeoffWorkspace(props: {
     if (plan.addMarks.length) changes.push({ t: "addMarks", marks: plan.addMarks });
     for (const x of plan.delItems) changes.push({ t: "delItem", item: x.item, marks: x.marks });
     if (changes.length) await commit({ label: `AI reading of ${sh.name || `page ${sh.page}`}`, changes });
-    // Windows and doors on this sheet: the AI's are replaced (not part of undo).
+    // Windows and doors aren't taken off anymore (walls are bid gross): clear what an older reading left.
     await supabase.from("takeoff_components").delete().eq("sheet_id", sh.id).eq("ai", true);
-    if (plan.components.length) {
-      const { error } = await supabase.from("takeoff_components").insert(plan.components.map((c) => ({ ...c, takeoff_id: t.id })));
-      if (error) flash("err", `Windows and doors didn't save: ${error.message}`);
-    }
-    setComps((l) => [...l.filter((c) => !(c.sheet_id === sh.id && c.ai)), ...plan.components]);
+    setComps((l) => l.filter((c) => !(c.sheet_id === sh.id && c.ai)));
     const gone = new Set(plan.delMarks.map((m) => m.id));
     const goneItems = new Set(plan.delItems.map((x) => x.item.id));
     return {
@@ -1411,7 +1478,7 @@ export function TakeoffWorkspace(props: {
       work: {
         items: [...work.items.filter((i) => !goneItems.has(i.id)), ...plan.newItems.map((x) => x.item)],
         marks: [...work.marks.filter((m) => !gone.has(m.id)), ...plan.addMarks, ...plan.newItems.flatMap((x) => x.marks)],
-        comps: [...work.comps.filter((c) => !(c.sheet_id === sh.id && c.ai)), ...plan.components],
+        comps: work.comps.filter((c) => !(c.sheet_id === sh.id && c.ai)),
         sheets: work.sheets.map((x) => (x.id === sh.id ? { ...x, ai } : x)),
       },
     };
@@ -1451,7 +1518,7 @@ export function TakeoffWorkspace(props: {
           if (r.ok) {
             got.set(sh.id, r.ai);
             st.cost += r.ai.cost_cents;
-            st.sheets[sh.id] = { state: "done", msg: `${r.ai.read.assemblies.length} shapes · ${r.ai.read.components.length} windows & doors` };
+            st.sheets[sh.id] = { state: "done", msg: `${r.ai.read.assemblies.length} shapes` };
           } else st.sheets[sh.id] = { state: "error", msg: r.error };
         } catch (e) {
           st.sheets[sh.id] = { state: "error", msg: e instanceof Error ? e.message : "Didn't read." };
@@ -1472,6 +1539,13 @@ export function TakeoffWorkspace(props: {
       show();
       await recheck();
       if (!sheetId || !got.has(sheetId)) setSheetId(list.find((s) => got.has(s.id))?.id ?? sheetId);
+      // The bid packet's highlighted elevations: the takeoff's surfaces painted on each exterior elevation.
+      const elevations = list.filter((x) => got.get(x.id)?.read.sheet_kind === "elevation");
+      if (elevations.length) {
+        st.phase = "painting";
+        show();
+        for (const el of elevations) await paintSheet({ ...el, ai: got.get(el.id)! }, true);
+      }
     }
     st.phase = "done";
     show();
@@ -1525,16 +1599,6 @@ export function TakeoffWorkspace(props: {
     if (!r.ok) flash("err", "Didn't save.");
   };
 
-  /** Window and door area out of the exterior walls (shared by how long each wall item is). */
-  const deductOpenings = async (sqft: number) => {
-    const walls = items.filter((i) => i.kind === "linear" && i.shape !== "gable" && (i.assembly === "exterior_walls" || (!i.assembly && /^exterior wall/i.test(i.name))));
-    const lens = walls.map((i) => totals.get(i.id)?.lf ?? 0);
-    const sum = lens.reduce((a, b) => a + b, 0);
-    if (!walls.length || !sum) return flash("info", "Measure the exterior walls first.");
-    const changes: Change[] = walls.map((it, i) => ({ t: "editItem", id: it.id, before: { deduct_sqft: it.deduct_sqft }, after: { deduct_sqft: Math.round((sqft * lens[i]) / sum) } }));
-    if (await commit({ label: "windows and doors out of the walls", changes })) flash("ok", `${num(sqft)} sq ft of openings taken out of the exterior walls.`);
-  };
-
   const goSheetNamed = (name: string) => {
     const n = name.trim().toLowerCase();
     const hit = sheets.find((s) => (s.name ?? "").toLowerCase() === n || (s.ai?.read.sheet_number ?? "").toLowerCase() === n) ?? sheets.find((s) => (s.name ?? "").toLowerCase().includes(n));
@@ -1542,10 +1606,162 @@ export function TakeoffWorkspace(props: {
     else flash("info", `No sheet named ${name}.`);
   };
 
+  // ---------------------------------------------------------------- the floor overlay (0135)
+  const saveOverlay = async (o: FloorOverlay | null) => {
+    setOverlay(o);
+    savedOvl.current = o;
+    const { error } = await supabase.from("takeoffs").update({ overlay: o }).eq("id", t.id);
+    if (error) flash("err", /overlay/.test(error.message) ? "The overlay needs database update 0135 first." : error.message);
+  };
+  const startOverlay = () => {
+    if (overlay) {
+      setOvl(overlay.placed ? "result" : "place");
+      if (sheetId !== overlay.lower && sheetMap.has(overlay.lower)) setSheetId(overlay.lower);
+      pickTool("select");
+      return;
+    }
+    if (!sheet) return;
+    setOvlDraft({ upper: sheet.id, outline: null, stair: null });
+    setOvl("outline");
+    setTool("overlay");
+    setDraft([]);
+    setSelMark(null);
+  };
+  /** A traced outline for the overlay: the 2nd floor, its stairwell, or the 1st floor. */
+  const overlayShape = (pts: Pt[]) => {
+    const r = pts.map((q) => [round2(q[0]), round2(q[1])] as Pt);
+    if (ovl === "outline") {
+      setOvlDraft({ upper: sheetId!, outline: r, stair: null });
+      setOvl("stair");
+      flash("info", "Now trace all the way around the stairwell.");
+      return;
+    }
+    if (ovl === "stair") {
+      setOvlDraft((d) => (d ? { ...d, stair: r } : d));
+      setOvl("pick");
+      setTool("select");
+      return;
+    }
+    if (ovl === "lower" && overlay) {
+      void saveOverlay({ ...overlay, lowerOutline: r });
+      setOvl("result");
+      setTool("select");
+    }
+  };
+  const ovlPickLower = (lower: string) => {
+    if (!ovlDraft?.outline) return;
+    const up = sheetMap.get(ovlDraft.upper);
+    const lo = sheetMap.get(lower);
+    const k = up?.ft_per_pt && lo?.ft_per_pt ? Number(up.ft_per_pt) / Number(lo.ft_per_pt) : 1;
+    setOverlay({ v: 1, upper: ovlDraft.upper, lower, outline: ovlDraft.outline, stair: ovlDraft.stair, dx: 0, dy: 0, k, placed: false, lowerOutline: null, at: new Date().toISOString() });
+    setOvlDraft(null);
+    setSheetId(lower);
+    setOvl("place");
+    setOvlAdded({});
+  };
+  const startOvlDrag = (e: React.PointerEvent) => {
+    if (!overlay) return;
+    e.stopPropagation();
+    e.preventDefault();
+    ovlDrag.current = { x: e.clientX, y: e.clientY, dx: overlay.dx, dy: overlay.dy };
+    vpRef.current?.setPointerCapture(e.pointerId);
+  };
+  const ovlNudge = (x: number, y: number, fine: boolean) => {
+    const lo = overlay ? sheetMap.get(overlay.lower) : null;
+    const step = lo?.ft_per_pt ? (fine ? 1 / 12 : 1) / Number(lo.ft_per_pt) : fine ? 1 : 12;
+    setOverlay((o) => (o ? { ...o, dx: round2(o.dx + x * step), dy: round2(o.dy + y * step) } : o));
+  };
+  const ovlLock = () => {
+    if (!overlay) return;
+    void saveOverlay({ ...overlay, placed: true, at: new Date().toISOString() });
+    setOvl("result");
+    flash("ok", "The 2nd floor is lined up on the 1st floor.");
+  };
+  const ovlLowerFp = useMemo(() => (overlay ? footprint(overlay.lower, items, marks, sheetMap, overlay.lowerOutline) : null), [overlay, items, marks, sheetMap]);
+  const ovlRegions = useMemo(() => {
+    if (!overlay?.placed || !ovlLowerFp) return [];
+    const ft = Number(sheetMap.get(overlay.lower)?.ft_per_pt ?? 0);
+    if (!ft) return [];
+    return overhangs(overlay.outline.map((p) => place(overlay, p)), ovlLowerFp.all, ft).map((r, i) => ({ ...r, key: `${i}:${Math.round(r.sqft)}` }));
+  }, [overlay, ovlLowerFp, sheetMap]);
+  const ovlTraced = useMemo(() => {
+    const out = { garage: 0, ambient: 0 };
+    if (!overlay) return out;
+    for (const it of items) {
+      const a = assemblyFor(it);
+      if (a !== "floor_over_garage" && a !== "floor_over_ambient") continue;
+      const v = itemTotals(it, marks, sheetMap, overlay.upper).sqft ?? 0;
+      if (a === "floor_over_garage") out.garage += v;
+      else out.ambient += v;
+    }
+    return out;
+  }, [overlay, items, marks, sheetMap]);
+  const ovlAdd = async (key: string, as: "floor_over_garage" | "floor_over_ambient") => {
+    const r = ovlRegions.find((x) => x.key === key);
+    if (!r || !overlay) return;
+    const def = assemblyOf(as)!;
+    const pts = r.points.map((p) => unplace(overlay, p)).map((q) => [round2(q[0]), round2(q[1])] as Pt);
+    let it = items.find((i) => assemblyFor(i) === as && i.kind === "area" && !i.pitch);
+    const changes: Change[] = [];
+    const markId = crypto.randomUUID();
+    if (it) changes.push({ t: "addMark", mark: { id: markId, item_id: it.id, sheet_id: overlay.upper, points: pts, cutout: false, note: "from the overlay" } });
+    else {
+      const m = setupMaterial(setup, as);
+      it = {
+        id: crypto.randomUUID(),
+        name: def.label,
+        kind: "area",
+        color: def.color,
+        material: m?.material ?? def.material,
+        thickness_in: m ? m.thickness_in : def.thickness_in,
+        r_value: null,
+        height_ft: null,
+        pitch: null,
+        deduct_sqft: 0,
+        hidden: false,
+        sort: Math.max(0, ...items.map((i) => i.sort)) + 1,
+        area_code: def.area_code,
+        shape: null,
+        assembly: as,
+      };
+      changes.push({ t: "addItem", item: it, marks: [{ id: markId, item_id: it.id, sheet_id: overlay.upper, points: pts, cutout: false, note: "from the overlay" }] });
+    }
+    if (await commit({ label: `${def.label} from the overlay`, changes })) {
+      setOvlAdded((x) => ({ ...x, [key]: def.label }));
+      flash("ok", `${num(r.sqft)} sq ft added to ${def.label} on the 2nd floor.`);
+    }
+  };
+  const ovlRestart = () => {
+    void saveOverlay(null);
+    setOvlAdded({});
+    setOvl(null);
+    flash("info", "Overlay cleared. Click Overlay to start again.");
+  };
+  const lowerGuess = (() => {
+    const up = ovlDraft?.upper;
+    const first = sheets.find((x) => x.id !== up && x.ai?.read.sheet_kind === "floor_plan" && /first|1st|main|ground/i.test(x.ai.read.level ?? ""));
+    if (first) return first.id;
+    const named = sheets.find((x) => x.id !== up && /(first|1st|main)\s*floor/i.test(x.name ?? ""));
+    if (named) return named.id;
+    const i = sheets.findIndex((x) => x.id === up);
+    return sheets[i - 1]?.id ?? sheets.find((x) => x.id !== up)?.id ?? null;
+  })();
+
   // ---------------------------------------------------------------- what's on screen
   const totals = useMemo(() => new Map(items.map((i) => [i.id, itemTotals(i, marks, sheetMap)])), [items, marks, sheetMap]);
   const here = useMemo(() => new Map(items.map((i) => [i.id, itemTotals(i, marks, sheetMap, sheetId ?? undefined)])), [items, marks, sheetMap, sheetId]);
   const foamBf = (mat: string) => items.filter((i) => i.material === mat).reduce((a, i) => a + (totals.get(i.id)?.bf ?? 0), 0);
+  const otherSqft = items.filter((i) => !isFoam(i.material) && i.kind !== "count").reduce((a, i) => a + (totals.get(i.id)?.sqft ?? 0), 0);
+  const est = estimate(pricing, { ocBf: foamBf("open_cell"), ccBf: foamBf("closed_cell"), otherSqft });
+  const savePricing = async (p: TakeoffPricing) => {
+    setPricingSaving(true);
+    const { error } = await supabase.from("takeoffs").update({ pricing: p }).eq("id", t.id);
+    setPricingSaving(false);
+    if (error) return flash("err", /pricing/.test(error.message) ? "The estimate numbers need database update 0135 first." : error.message);
+    setPricing(p);
+    setPricingOpen(false);
+    flash("ok", "Estimate numbers saved for this takeoff.");
+  };
   const ftPt = sheet?.ft_per_pt ?? null;
   const z = view.z;
 
@@ -1586,8 +1802,8 @@ export function TakeoffWorkspace(props: {
   };
 
   const filteredSheets = sheets.filter((s) => !sheetQ.trim() || `${s.name ?? ""} ${s.page}`.toLowerCase().includes(sheetQ.trim().toLowerCase()));
-  const activeTool = TOOLS.find((x) => x.id === tool)!;
-  const drawing = draft.length > 0 && (tool === "area" || tool === "linear" || tool === "cutout");
+  const activeTool = TOOLS.find((x) => x.id === tool) ?? OVERLAY_TOOL;
+  const drawing = draft.length > 0 && (tool === "area" || tool === "linear" || tool === "cutout" || tool === "overlay");
 
   return (
     <div className="to-ws">
@@ -1738,6 +1954,10 @@ export function TakeoffWorkspace(props: {
               </button>
             );
           })}
+          <button type="button" className={`to-tool${ovl || (overlay && showOvl) ? " on2" : ""}`} onClick={startOverlay} disabled={!sheet} title="Lay the 2nd floor over the 1st floor (matched at the stairwell) to find floors over the garage, porches or outdoors">
+            <Layers size={16} />
+            <span>Overlay</span>
+          </button>
           <span className="grow" />
           <div className="to-history" role="group" aria-label="Undo and redo">
             <button
@@ -1800,11 +2020,37 @@ export function TakeoffWorkspace(props: {
               <canvas ref={canvasRef} style={{ width: W, height: H }} />
               <svg className="to-svg" viewBox={`0 0 ${W} ${H}`} width={W} height={H}>
                 <defs>
+                  <pattern id="to-ovl-hatch" width={10 / z} height={10 / z} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                    <rect width={10 / z} height={10 / z} fill="rgba(220,38,38,0.16)" />
+                    <line x1="0" y1="0" x2="0" y2={10 / z} stroke="#dc2626" strokeWidth={2 / z} />
+                  </pattern>
                   <pattern id="to-hatch" width={8 / z} height={8 / z} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                     <rect width={8 / z} height={8 / z} fill="rgba(255,255,255,0.6)" />
                     <line x1="0" y1="0" x2="0" y2={8 / z} stroke="#18181b" strokeWidth={1.4 / z} />
                   </pattern>
                 </defs>
+                {(() => {
+                  // The envelope painted on an elevation (0135): the takeoff's colors, windows and doors cut out.
+                  const pnt = sheet && showPaint ? readPaint(sheet.paint) : null;
+                  if (!pnt) return null;
+                  const taken = takenAssemblies(items, marks);
+                  const faces = pnt.faces.filter((f) => painted(f, taken));
+                  if (!faces.length) return null;
+                  return (
+                    <g className="to-paint">
+                      <mask id="to-paint-cut" maskUnits="userSpaceOnUse" x={0} y={0} width={W} height={H}>
+                        <rect x={0} y={0} width={W} height={H} fill="#fff" />
+                        {pnt.openings.map((o, i) => <polygon key={i} points={o.points.map((q) => q.join(",")).join(" ")} fill="#000" />)}
+                      </mask>
+                      <g mask="url(#to-paint-cut)">
+                        {faces.map((f, i) => (
+                          <polygon key={i} points={f.points.map((q) => q.join(",")).join(" ")} fill={paintColor(f.assembly)} fillOpacity={0.38} stroke={paintColor(f.assembly)} strokeWidth={1.6 / z} strokeLinejoin="round" />
+                        ))}
+                      </g>
+                      {pnt.openings.map((o, i) => <polygon key={`o${i}`} points={o.points.map((q) => q.join(",")).join(" ")} fill="none" stroke="rgba(24,24,27,.55)" strokeWidth={1 / z} />)}
+                    </g>
+                  );
+                })()}
                 {sheetMarks.map((m) => {
                   const it = itemMap.get(m.item_id);
                   if (!it || it.hidden || (vis && !vis.has(it.id))) return null;
@@ -1916,26 +2162,37 @@ export function TakeoffWorkspace(props: {
                       );
                     })
                   : null}
-                {!vis
-                  ? comps
-                      .filter((c) => c.sheet_id === sheetId && c.x !== null && c.y !== null)
-                      .map((c) => (
-                        <g key={c.id} className={`to-comp ${c.kind}`} transform={`translate(${c.x} ${c.y})`}>
-                          <circle r={10 / z} strokeWidth={2 / z} />
-                          <text fontSize={8.5 / z} textAnchor="middle" dominantBaseline="central">{c.label}</text>
-                          <title>{`${c.kind.replace("_", " ")} ${c.code ?? ""}${c.side && c.side !== "unknown" ? ` · ${c.side}` : ""}${c.note ? ` · ${c.note}` : ""}`}</title>
-                        </g>
-                      ))
-                  : null}
+                {(() => {
+                  // The floor overlay (0135): the 2nd floor's outline and stairwell, and where it sits on the 1st floor.
+                  const poly = (pts: Pt[]) => pts.map((q) => q.join(",")).join(" ");
+                  const out: React.ReactNode[] = [];
+                  const up = ovlDraft && sheetId === ovlDraft.upper ? ovlDraft : overlay && showOvl && sheetId === overlay.upper ? overlay : null;
+                  if (up?.outline) out.push(<polygon key="ovl-u" points={poly(up.outline)} className="to-ovl-line" strokeWidth={2.5 / z} strokeDasharray={`${10 / z} ${6 / z}`} />);
+                  if (up?.stair) out.push(<polygon key="ovl-us" points={poly(up.stair)} className="to-ovl-stair" strokeWidth={2 / z} />);
+                  if (overlay && sheetId === overlay.lower && (showOvl || ovl === "place" || ovl === "result")) {
+                    const placing = ovl === "place";
+                    if ((ovl === "result" || !placing) && overlay.placed) {
+                      if (ovlLowerFp) ovlLowerFp.all.forEach((o, i) => out.push(<polygon key={`ovl-lf${i}`} points={poly(o)} fill="none" stroke="#0f766e" strokeWidth={1.6 / z} strokeDasharray={`${4 / z} ${4 / z}`} />));
+                      for (const r of ovlRegions) out.push(<polygon key={`ovl-r-${r.key}`} points={poly(r.points)} fill="url(#to-ovl-hatch)" stroke="#dc2626" strokeWidth={(ovlHover === r.key ? 4 : 2) / z} />);
+                    }
+                    out.push(
+                      <g key="ovl-l" className={`to-ovl${placing ? " drag" : ""}`} onPointerDown={placing ? startOvlDrag : undefined} style={{ pointerEvents: placing ? "visiblePainted" : "none" }}>
+                        <polygon points={poly(overlay.outline.map((q) => place(overlay, q)))} className={`to-ovl-line${placing ? " fill" : ""}`} strokeWidth={2.5 / z} strokeDasharray={`${10 / z} ${6 / z}`} />
+                        {overlay.stair ? <polygon points={poly(overlay.stair.map((q) => place(overlay, q)))} className="to-ovl-stair" strokeWidth={2 / z} /> : null}
+                      </g>,
+                    );
+                  }
+                  return out;
+                })()}
                 {draft.length ? (
                   <g className="to-draft">
-                    {tool === "area" || tool === "cutout" ? (
-                      <polygon points={[...draft, ...(hover ? [hover] : [])].map((p) => p.join(",")).join(" ")} fill={tool === "cutout" ? "#18181b" : (item ? col(item) : "#e33527")} fillOpacity={0.15} stroke="none" />
+                    {tool === "area" || tool === "cutout" || tool === "overlay" ? (
+                      <polygon points={[...draft, ...(hover ? [hover] : [])].map((p) => p.join(",")).join(" ")} fill={tool === "overlay" ? "#7c3aed" : tool === "cutout" ? "#18181b" : (item ? col(item) : "#e33527")} fillOpacity={0.15} stroke="none" />
                     ) : null}
                     <polyline
                       points={[...draft, ...(hover ? [hover] : [])].map((p) => p.join(",")).join(" ")}
                       fill="none"
-                      stroke={tool === "scale" ? "#0ea5e9" : tool === "cutout" ? "#18181b" : (item ? col(item) : "#e33527")}
+                      stroke={tool === "scale" ? "#0ea5e9" : tool === "overlay" ? "#7c3aed" : tool === "cutout" ? "#18181b" : (item ? col(item) : "#e33527")}
                       strokeWidth={3 / z}
                       strokeDasharray={`${8 / z} ${5 / z}`}
                     />
@@ -1985,6 +2242,44 @@ export function TakeoffWorkspace(props: {
               <Crosshair size={15} /> Showing only <b>{solo.length === 1 ? itemMap.get(solo[0])?.name : `${itemMap.get(solo[0])?.name ? groupLabel(itemMap.get(solo[0])!) : "these"} (${solo.length})`}</b>
               <button type="button" className="btn sm dark" onClick={() => setSolo(null)}><ChevronLeft size={14} /> Back to everything <kbd>Esc</kbd></button>
             </div>
+          ) : null}
+          {ovl ? (
+            <OverlayPanel
+              step={ovl}
+              sheetName={sheet?.name || (sheet ? `Page ${sheet.page}` : "")}
+              sheets={sheets.filter((x) => x.id !== (ovlDraft?.upper ?? overlay?.upper) && !isTucked(x.skip)).map((x) => ({ id: x.id, name: x.name || `Page ${x.page}` }))}
+              lowerGuess={lowerGuess}
+              regions={ovlRegions.map((r) => ({ key: r.key, sqft: r.sqft, added: ovlAdded[r.key] ?? null }))}
+              lowerFrom={ovlLowerFp?.from ?? null}
+              traced={ovlTraced}
+              show={showOvl}
+              onShow={setShowOvl}
+              onPickLower={ovlPickLower}
+              onNudge={ovlNudge}
+              onLock={ovlLock}
+              onTraceLower={() => {
+                if (!overlay) return;
+                setSheetId(overlay.lower);
+                setOvl("lower");
+                setTool("overlay");
+                setDraft([]);
+              }}
+              onMoveAgain={() => {
+                if (!overlay) return;
+                setSheetId(overlay.lower);
+                setOverlay({ ...overlay, placed: false });
+                setOvl("place");
+              }}
+              onAdd={(k, a) => void ovlAdd(k, a)}
+              onHover={setOvlHover}
+              onRestart={ovlRestart}
+              onClose={() => {
+                setOvl(null);
+                setOvlDraft(null);
+                if (tool === "overlay") pickTool("select");
+                if (overlay && !overlay.placed) setOverlay(savedOvl.current);
+              }}
+            />
           ) : null}
           {dropping ? <div className="to-dropzone">Drop PDFs to add them</div> : null}
         </div>
@@ -2041,7 +2336,6 @@ export function TakeoffWorkspace(props: {
           {(
             [
               ["items", "Items", items.length],
-              ["windows", "Windows", comps.filter((c) => c.kind !== "opening").length],
               ["alerts", "Alerts", aiRead ? aiRead.reconcile.discrepancies.filter((d) => !aiRead.checked.includes(d.key)).length : 0],
             ] as const
           ).map(([k, label, n]) => (
@@ -2050,17 +2344,7 @@ export function TakeoffWorkspace(props: {
             </button>
           ))}
         </div>
-        {tab === "windows" ? (
-          <div className="to-item-list" style={{ paddingTop: 10 }}>
-            <WindowsTab
-              comps={comps}
-              reconcile={aiRead?.reconcile ?? null}
-              sheetName={(id) => sheetMap.get(id ?? "")?.name ?? "sheet"}
-              onDeduct={(sq) => void deductOpenings(sq)}
-              onSheet={(id) => setSheetId(id)}
-            />
-          </div>
-        ) : tab === "alerts" ? (
+        {tab === "alerts" ? (
           <div className="to-item-list" style={{ paddingTop: 10 }}>
             <AlertsTab ai={aiRead} onCheck={(k, on) => void toggleAlert(k, on)} onSheetName={goSheetNamed} busy={checking} onRecheck={() => void recheck()} />
           </div>
@@ -2069,6 +2353,7 @@ export function TakeoffWorkspace(props: {
         <div className="to-panel-head">
           <span className="eyebrow">Items · {items.length}</span>
           <span className="row" style={{ gap: 6 }}>
+
             <button type="button" className="to-mini ai" onClick={() => setScanOpen(true)} disabled={!sheets.length} title="AI reads the notes and sets up the items to trace (no shapes)">
               <Sparkles size={14} /> Quick scan
             </button>
@@ -2077,13 +2362,28 @@ export function TakeoffWorkspace(props: {
             </button>
           </span>
         </div>
+        {sheet && isElevation(sheet) ? (
+          <div className="to-paintbar">
+            <Paintbrush size={14} />
+            <span className="grow tiny">{readPaint(sheet.paint) ? "Envelope painted for the bid packet" : "Paint the takeoff's surfaces on this elevation for the bid packet"}</span>
+            {readPaint(sheet.paint) && painting !== sheet.id ? (
+              <>
+                <button type="button" className="linkbtn tiny" onClick={() => setShowPaint((v) => !v)}>{showPaint ? "Hide" : "Show"}</button>
+                <button type="button" className="linkbtn tiny" onClick={() => void paintSheet(sheet)} disabled={Boolean(painting)}>Paint again</button>
+              </>
+            ) : (
+              <button type="button" className="to-mini ai" onClick={() => void paintSheet(sheet)} disabled={Boolean(painting)}>
+                {painting === sheet.id ? <LoaderCircle size={14} className="spin" /> : <Sparkles size={14} />} {painting === sheet.id ? "Painting…" : "Paint"}
+              </button>
+            )}
+          </div>
+        ) : null}
         <div className="to-item-list" onMouseLeave={() => setPeek(null)}>
           {sheet?.ai ? (
             <AiSheetCard
               key={`${sheet.id}-${sheet.ai.at}`}
               sheet={sheet}
               unchecked={sheetMarks.filter((m) => m.ai).length}
-              windows={comps.filter((c) => c.sheet_id === sheet.id).length}
               alerts={aiRead ? aiRead.reconcile.discrepancies.filter((d) => !aiRead.checked.includes(d.key) && d.sheets.some((x) => [sheet.name, sheet.ai?.read.sheet_number].filter(Boolean).map((y) => y!.toLowerCase()).includes(x.toLowerCase()))).length : 0}
               builder={builder}
               busy={aiBusy}
@@ -2224,13 +2524,19 @@ export function TakeoffWorkspace(props: {
         </>
         )}
         <div className="to-sum">
-          <div><b>{num(foamBf("open_cell"))}</b><span>open-cell board ft</span></div>
-          <div><b>{num(foamBf("closed_cell"))}</b><span>closed-cell board ft</span></div>
-          <div>
-            <b>{num(items.filter((i) => !isFoam(i.material) && i.kind !== "count").reduce((a, i) => a + (totals.get(i.id)?.sqft ?? 0), 0))}</b>
-            <span>sq ft other</span>
-          </div>
+          <div><b>{num(foamBf("open_cell"))}</b><span>open-cell board ft</span><em>{est.ocSets.toFixed(2)} sets</em></div>
+          <div><b>{num(foamBf("closed_cell"))}</b><span>closed-cell board ft</span><em>{est.ccSets.toFixed(2)} sets</em></div>
+          <div><b>{num(otherSqft)}</b><span>sq ft other</span></div>
         </div>
+        <button type="button" className={`to-est${est.missing.length ? " todo" : ""}`} onClick={() => setPricingOpen(true)} title="Yield, material and labor per set: click to change">
+          <span className="col tight" style={{ minWidth: 0 }}>
+            <b className="small">Estimate <span className="faint" style={{ fontWeight: 600 }}>labor + material</span></b>
+            <span className="tiny faint ellipsis">
+              {est.missing.length ? `Add ${est.missing[0]}${est.missing.length > 1 ? ` (+${est.missing.length - 1})` : ""}` : `Material ${money0(est.material)} · labor ${money0(est.labor)}${est.other ? ` · other ${money0(est.other)}` : ""}`}
+            </span>
+          </span>
+          <b>{money0(est.total)}</b>
+        </button>
       </aside>
 
       {toast ? (
@@ -2257,9 +2563,12 @@ export function TakeoffWorkspace(props: {
         </div>
       ) : null}
 
+      {pricingOpen ? <PricingDialog initial={pricing} ops={Boolean(props.ops)} saving={pricingSaving} onSave={(p) => void savePricing(p)} onClose={() => setPricingOpen(false)} /> : null}
+
       {setupOpen ? (
         <JobSetupDialog
           initial={setup}
+          roofHint={sheets.some((x) => /roof\s*(framing\s*)?plan/i.test(x.name ?? "") || x.ai?.read.sheet_kind === "roof") || null}
           saving={setupSaving}
           onSave={(v) => void saveSetup(v)}
           onClose={() => {
@@ -2286,6 +2595,7 @@ export function TakeoffWorkspace(props: {
           saved={(t.ai_scan as ScanResult | null) ?? null}
           snap={sheetForAi}
           onCreate={createFromScan}
+          noSlab={Boolean(setup) && !slabTaken(setup)}
           onClose={() => setScanOpen(false)}
         />
       ) : null}
@@ -2443,10 +2753,11 @@ function ItemEditor({ draft, fromPreset, used, areas, onCancel, onSave, onDelete
               </select>
             </label>
           ) : null}
-          {d.kind === "linear" && (d.height_ft || d.shape === "gable") ? (
+          {d.kind === "linear" && Number(draft.deduct_sqft ?? 0) > 0 ? (
+            // Walls are bid gross (windows and doors left in). Only an older takeoff can still have openings out.
             <label className="field">
-              <span className="label">Openings to take out (sq ft)</span>
-              <input className="input sm" inputMode="decimal" value={ded} onChange={(e) => { const v = e.target.value.replace(/[^\d.]/g, ""); setDed(v); set({ deduct_sqft: numOrNull(v) ?? 0 }); }} placeholder="Windows and doors" />
+              <span className="label">Openings taken out (sq ft): walls are bid gross, clear this</span>
+              <input className="input sm" inputMode="decimal" value={ded} onChange={(e) => { const v = e.target.value.replace(/[^\d.]/g, ""); setDed(v); set({ deduct_sqft: numOrNull(v) ?? 0 }); }} placeholder="0" />
             </label>
           ) : null}
           {d.kind === "area" ? (

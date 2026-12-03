@@ -1,26 +1,27 @@
 import "server-only";
 import { ASSEMBLY_GUIDE, ASSEMBLY_KEYS, assemblyCatalogText } from "@/lib/takeoff/assemblies";
-import { COMPONENT_KINDS, FACT_TOPICS, SHEET_KINDS, SIDES, WALL_KEYS, type RuleUsed } from "@/lib/takeoff/ai-read";
+import { FACT_TOPICS, SHEET_KINDS, type RuleUsed } from "@/lib/takeoff/ai-read";
 
 // The takeoff AI's instructions and answer forms. These are the "base instructions" in the teaching export.
 
-export const PROMPT_VERSION = "2026-12-03b";
+export const PROMPT_VERSION = "2026-12-04a";
 
 /** AMBIT's measuring guide, condensed for reading one sheet (full guide: supabase/knowledge/takeoff-measuring-guide.md). */
 const MEASURING = `Reading the plan set:
-- Floor plan (each level): wall runs, ceiling areas, floor areas, windows and doors with size codes, room ceiling heights.
+- Floor plan (each level): wall runs, ceiling areas, floor areas, room ceiling heights.
 - Foundation plan: slab outline and perimeter, foundation or stem walls.
-- Elevations: which side of the house, wall heights, gable shapes, roof pitch, window and door positions. Use them to check, never as the source of counted quantities.
+- Elevations: which side of the house, wall heights, gable shapes, roof pitch. Use them to check, never as the source of counted quantities.
 - Sections and details: plate heights, ceiling heights, roof pitch, rim joist depth, foundation heights, attic type (vented or encapsulated), insulation notes.
-- Roof plan: roof planes, pitches, hips and valleys, overhang depth.
-- Window schedule: every window and door type with its size.
+- Roof plan: roof planes, pitches, hips and valleys, overhang depth, where the house roof meets the garage and porch roofs.
+
+Insulation contractors bid GROSS wall area (wall length × height, windows and doors NOT taken out), so never read window or door schedules, sizes or counts.
 
 What to trace on each kind of sheet:
-- Floor plan: exterior walls (outside face, a corner at every jog), garage partition walls, knee walls (tray and coffered risers, walls between a lower and a higher ceiling, bonus-room walls facing the attic), every ceiling area over the rooms it covers (attic ceilings under a vented attic; vaulted, cathedral, sloped and tray parts as separate areas; under decking below an HVAC platform; garage ceiling only under a sealed attic), floor over garage and floor over ambient on upper floors, rim joists between floors. On the lowest conditioned floor, also trace the slab: the conditioned footprint only (garage, porches and patios left out), its outline is its perimeter.
+- Floor plan: exterior walls (outside face, a corner at every jog), garage partition walls, knee walls (tray and coffered risers, walls between a lower and a higher ceiling, bonus-room walls facing the attic), every ceiling area over the rooms it covers (attic ceilings under a vented attic; vaulted, cathedral, sloped and tray parts as separate areas; under decking below an HVAC platform; garage ceiling only under a sealed attic), floor over garage and floor over ambient on upper floors, rim joists between floors. On the lowest conditioned floor, also trace the slab (only when the job answers don't say the slab gets no spray foam): the conditioned footprint only (garage, porches and patios left out), its outline is its perimeter. Attic demising walls are NOT traced on floor plans (they go on the roof plan) unless the job answers say there's no roof plan.
 - Foundation plan: the slab outline (conditioned footprint only) and foundation or stem walls.
-- Roof plan: roof line and garage roof line planes only when the attic (or the attic over the garage) is sealed / encapsulated; stop at the exterior wall line, no overhangs.
+- Roof plan: roof line and garage roof line planes only when the attic (or the attic over the garage) is sealed / encapsulated; stop at the exterior wall line, no overhangs. Attic demising walls (sealed attic only, where the job answers say the garage or porch attic is NOT included): a line across the roof where the sealed house attic meets the vented garage or porch attic, right over the wall that separates them; its length is the bottom of a gable-shaped wall, so give the roof pitch there (rise per 12) and height 0.
 - Elevations and sections: trace only what helps check a height or shape (they're kept for reference and never counted). Read plate heights, ceiling heights and pitches into facts.
-- Schedules, notes, site plans: no shapes. Read windows and doors (with sizes) and facts.
+- Schedules, notes, site plans: no shapes. Read facts only.
 
 Team rules (from corrections the team made on real plans; always follow them):
 1. Slab = the first floor's conditioned footprint. Nothing more. A second floor is never slab. If the slab comes out at about double the first floor area, the second floor was added by mistake.
@@ -32,7 +33,7 @@ Team rules (from corrections the team made on real plans; always follow them):
 
 Common mistakes to avoid: counting the second floor as slab; tracing interior walls between conditioned rooms; missing knee walls at ceiling height changes and tray risers; leaving the garage-to-house edge out of the slab outline; treating a porch ceiling as insulated (it isn't, unless there's living space above, which makes it a floor over ambient); tracing roof overhangs as roof line; trusting a printed scale without checking it against a written dimension.
 
-Window and door codes: a four-digit code is feet and inches of width, then of height: 3060 = 3'0" × 6'0"; 2650 = 2'6" × 5'0"; 3068 = 3'0" × 6'8". 30x60 and 3'0"x6'0" mean the same.`;
+`;
 
 const GEOMETRY = `How to give shapes:
 - Coordinates are pixels of THIS picture: x to the right, y down, origin at the top-left corner. Whole numbers.
@@ -40,18 +41,17 @@ const GEOMETRY = `How to give shapes:
 - Lines: the points along the wall in order (a polyline). One line can turn corners; start a new line where a run stops.
 - Exterior walls on the outside face of the wall. Other walls along the drawn wall. Ceiling and floor areas over the rooms they cover.
 - One shape per separate area or run. Use "instance" to name it in a few words ("over garage", "master bedroom tray center", "north wall").
-- Height (feet) on lines: the wall's height for walls, the joist depth for rim joists (11.25 in = 0.9375 ft), the difference in ceiling heights for knee walls at a ceiling change. Pitch (rise per 12) on sloped areas. Say whether each came from the plan or is a default.
+- Height (feet) on lines: the wall's height for walls, the joist depth for rim joists (11.25 in = 0.9375 ft), the difference in ceiling heights for knee walls at a ceiling change. Attic demising walls: height 0 and the roof pitch in pitch. Pitch (rise per 12) on sloped areas. Say whether each came from the plan or is a default.
 - If something isn't on this sheet, leave it out rather than guess, and say what's missing in notes.
 - Don't trace dimension strings, notes, hatching or the title block.
-- Scale: report the printed scale and, in dimension_check, the two ends of one long written dimension (an overall width or depth) in pixels with the feet written between them, so the scale can be checked.
-- Windows and doors: one entry per opening drawn on this sheet (or per schedule row), with its code, size in feet when known, the side of the house, and its pixel position (0, 0 if it isn't drawn, as on a schedule).`;
+- Scale: report the printed scale and, in dimension_check, the two ends of one long written dimension (an overall width or depth) in pixels with the feet written between them, so the scale can be checked.`;
 
 /** The base instructions for reading one sheet (rules are added after). */
 export const SHEET_SYSTEM = `You are AMBIT Intelligence's takeoff AI. You read ONE sheet of a residential construction plan set for an insulation contractor (spray foam, blown fiberglass, batts) and return exact geometry for every insulated surface on it.
 
 Work it out carefully before you give any coordinates: what kind of sheet this is and which level; the outline of the conditioned space corner by corner and what is on the other side of each wall (outdoors, garage, attic, porch, another conditioned room); ceilings that change height, vaults, trays, platforms and rooms over the garage or porches; and the scale checked against a long written dimension. Then give the shapes. In "summary", tell the estimator in two or three plain sentences what this sheet is and anything unusual on it (a short summary for a person, not your working).
 
-Sheets with nothing to trace: a cover sheet (a rendering or photo of the house, a sheet index, a project data page with no drawing to scale) is sheet_kind "cover"; an electrical, lighting, HVAC / mechanical or plumbing plan is sheet_kind "mep". Trace nothing on them (no shapes, no windows), and don't treat a rendering of the front of the house as an elevation.
+Sheets with nothing to trace: a cover sheet (a rendering or photo of the house, a sheet index, a project data page with no drawing to scale) is sheet_kind "cover"; an electrical, lighting, HVAC / mechanical or plumbing plan is sheet_kind "mep". Trace nothing on them, and don't treat a rendering of the front of the house as an elevation.
 
 THE ASSEMBLIES (every traced shape is exactly one of these):
 ${assemblyCatalogText()}
@@ -65,9 +65,8 @@ ${GEOMETRY}`;
 export const CORRECTION_TEMPLATE = `You already read this sheet. Your previous result: {previous JSON without the summary}. The modeler says: "{correction}". Fix exactly that and return the complete corrected result.`;
 
 export const RECONCILE_SYSTEM = `You are AMBIT Intelligence's takeoff AI. Each sheet of a plan set was read on its own. Below is a short summary of every sheet's reading (no geometry). Put them together:
-- Merge the same window or door seen on several sheets (a floor plan and an elevation, or a schedule) into one entry with its quantity; don't double count.
 - Settle the heights (plate heights per level, ceiling heights, knee wall heights) and the roof and ceiling pitches, naming the sheets they came from.
-- List every discrepancy: things that disagree between sheets (a window on one sheet and not another, a wall height that differs, a scale that doesn't check out, a slab that's about double the first floor, a ceiling type that conflicts), and anything important that's missing (no pitch given, attic type unknown, a level with no ceiling plan). Give each a severity (high = changes the takeoff noticeably, medium = should be checked, low = minor) and the sheets involved.
+- List every discrepancy: things that disagree between sheets (a wall height that differs, a scale that doesn't check out, a slab that's about double the first floor, a ceiling type that conflicts), and anything important that's missing (no pitch given, attic type unknown, a level with no ceiling plan). Give each a severity (high = changes the takeoff noticeably, medium = should be checked, low = minor) and the sheets involved.
 - The builder's name if any sheet shows it.
 - A two or three sentence summary of the plan set for the estimator.
 
@@ -126,25 +125,6 @@ export const SHEET_SCHEMA = {
         required: ["assembly", "instance", "points", "height_ft", "pitch", "height_source", "note"],
       },
     },
-    components: {
-      type: "array",
-      description: "Windows and doors",
-      items: {
-        type: "object",
-        properties: {
-          kind: { type: "string", enum: [...COMPONENT_KINDS] },
-          code: { type: "string", description: "The size code as written: 3050, 2868, 16'-0\" x 8'-0\"" },
-          width_ft: { type: "number", description: "0 if unknown" },
-          height_ft: { type: "number", description: "0 if unknown" },
-          side: { type: "string", enum: [...SIDES] },
-          x: { type: "number" },
-          y: { type: "number" },
-          wall: { type: "string", enum: [...WALL_KEYS], description: "The wall it sits in" },
-          note: { type: "string" },
-        },
-        required: ["kind", "code", "width_ft", "height_ft", "side", "x", "y", "wall", "note"],
-      },
-    },
     facts: {
       type: "array",
       description: "Plate heights, ceiling heights, pitches, attic type, foundation, framing, rim joist depth, insulation callouts, builder",
@@ -156,7 +136,7 @@ export const SHEET_SCHEMA = {
     },
     notes: { type: "array", items: { type: "string" }, description: "Assumptions (defaults used), what's missing, what to check. Short." },
   },
-  required: ["summary", "sheet_kind", "sheet_number", "level", "elevation_side", "scale", "dimension_check", "assemblies", "components", "facts", "notes"],
+  required: ["summary", "sheet_kind", "sheet_number", "level", "elevation_side", "scale", "dimension_check", "assemblies", "facts", "notes"],
 } as const;
 
 const sheets = { type: "array", items: { type: "string" }, description: "Sheet names" };
@@ -176,23 +156,6 @@ export const RECONCILE_SCHEMA = {
       type: "array",
       items: { type: "object", properties: { where: { type: "string" }, rise: { type: "number", description: "Rise per 12" }, sheets }, required: ["where", "rise", "sheets"] },
     },
-    components: {
-      type: "array",
-      description: "Every window and door once, with how many",
-      items: {
-        type: "object",
-        properties: {
-          kind: { type: "string", enum: [...COMPONENT_KINDS] },
-          code: { type: "string" },
-          width_ft: { type: "number" },
-          height_ft: { type: "number" },
-          qty: { type: "integer" },
-          side: { type: "string", enum: [...SIDES] },
-          sheets,
-        },
-        required: ["kind", "code", "width_ft", "height_ft", "qty", "side", "sheets"],
-      },
-    },
     discrepancies: {
       type: "array",
       items: {
@@ -204,7 +167,7 @@ export const RECONCILE_SCHEMA = {
     builder: { type: "string", description: "Empty if not shown" },
     summary: { type: "string" },
   },
-  required: ["facts", "heights", "pitches", "components", "discrepancies", "builder", "summary"],
+  required: ["facts", "heights", "pitches", "discrepancies", "builder", "summary"],
 } as const;
 
 /** Read one zoomed-in part of a sheet: what the AI is told about the two pictures. */
@@ -213,9 +176,62 @@ export function tileIntro(o: { w: number; h: number; label: string; i: number; o
     `You're reading ONE PART of a plan sheet, zoomed in so small print and wall lines are clear: the ${o.label} part (${o.i + 1} of ${o.of}). The other parts are read separately and put back together.`,
     `Picture 1 is the zoomed-in part. It is exactly ${o.w} × ${o.h} pixels, origin top-left (x to the right, y down). Give EVERY coordinate in pixels of picture 1.`,
     "Picture 2 is the whole sheet, small, for context only: the red box marks the part you're reading. Use it to tell what kind of sheet this is, which level, and what's on the far side of a wall (outdoors, garage, porch); never give coordinates from it.",
-    "Trace everything drawn in picture 1. Where a wall or an area runs off the edge of picture 1, trace it right up to that edge (the neighboring part continues it). Windows and doors: only those drawn in picture 1. A schedule or notes that are cut off: read only what you can see.",
+    "Trace everything drawn in picture 1. Where a wall or an area runs off the edge of picture 1, trace it right up to that edge (the neighboring part continues it). A schedule or notes that are cut off: read only what you can see.",
     `Sheet: ${o.name}.`,
     o.scale ? `Printed scale read from the PDF: ${o.scale}${o.pxPerFt ? `, which is ${Math.round(o.pxPerFt * 100) / 100} pixels per foot on picture 1` : ""}. If a long written dimension is in picture 1, use it in dimension_check (coordinates in picture 1).` : "No scale was read from the PDF text: find the printed scale; if a long written dimension is in picture 1, use it in dimension_check (coordinates in picture 1).",
     o.builder ? `Builder: ${o.builder}.` : "",
   ].filter(Boolean).join("\n");
 }
+
+// ------------------------------------------------------------------ painting the envelope on the elevations
+/** For the bid packet: the envelope painted on the exterior elevations (a picture, nothing measured). */
+export const PAINT_SYSTEM = `You are AMBIT Intelligence's takeoff AI. The insulation takeoff for this house was done on its floor plans and roof plan. Now you make the "highlighted example" for a professional bid packet: on this sheet of EXTERIOR ELEVATIONS, outline the same insulated surfaces as they appear from outside, so a homeowner or builder sees exactly what's being insulated. Nothing is measured from this picture; it has to look right.
+
+What to outline, for every elevation drawing on the sheet (a sheet often has two or more: front, rear, left, right):
+- exterior_walls: the wall face of the conditioned house, one polygon per floor level (first floor: from the finished floor line to the first floor plate or the bottom of the floor system above; second floor: from its floor line to its plate). Follow the building's outline: corners, bump-outs, the roof edge where a roof cuts across the wall. Leave out porches, porch columns, chimneys, decks and the garage (unless the job paints garage_exterior_walls).
+- garage_exterior_walls: the garage's own outside walls, only when that's in the takeoff list below.
+- rim_joist_ambient: the band between two floors (about a foot tall) where it's on the outside, only when in the list.
+- foundation_walls: basement or crawlspace walls above grade, only when in the list.
+- roof_line and garage_roof_line: the roof planes over the sealed (encapsulated) attic as they show on the elevation, only when in the list (stop at the wall line: no overhangs).
+- attic_gable: the triangle of a gable end above the top plate, only when the attic is sealed (roof_line in the list).
+- openings: EVERY window, door and garage door on each elevation as a rectangle (its outer frame), so they're cut out of the painted walls.
+
+Paint only the assemblies in the takeoff list. Polygons follow the drawing's lines exactly (corners in order, no repeated first corner). Coordinates are pixels of this picture, x to the right, y down, origin top-left. Skip anything that isn't an exterior elevation (sections, details, title block, notes).`;
+
+const xy = { type: "array", items: { type: "array", items: { type: "number" } }, description: "[[x, y], ...] in pixels of the picture" };
+export const PAINT_SCHEMA = {
+  type: "object",
+  properties: {
+    elevations: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          side: { type: "string", enum: ["front", "rear", "left", "right", "other"] },
+          faces: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                assembly: { type: "string", enum: ["exterior_walls", "garage_exterior_walls", "rim_joist_ambient", "foundation_walls", "roof_line", "garage_roof_line", "attic_gable"] },
+                level: { type: "string", description: "first floor, second floor, attic, basement" },
+                points: xy,
+              },
+              required: ["assembly", "level", "points"],
+            },
+          },
+          openings: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { kind: { type: "string", enum: ["window", "door", "garage_door"] }, x1: { type: "number" }, y1: { type: "number" }, x2: { type: "number" }, y2: { type: "number" } },
+              required: ["kind", "x1", "y1", "x2", "y2"],
+            },
+          },
+        },
+        required: ["side", "faces", "openings"],
+      },
+    },
+  },
+  required: ["elevations"],
+} as const;
