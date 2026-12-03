@@ -71,6 +71,8 @@ export type SyncSummary = {
   to_sheet: number;
   conflicts: number;
   lines_added: number;
+  /** Old closed PENDING ORDERS lines cleared to make room (the table was full). */
+  lines_cleared?: number;
   lines_updated: number;
   sheet_closed: number;
   sheet_reserved: number;
@@ -228,6 +230,7 @@ function mergeSummary(a: SyncSummary, b: SyncSummary): SyncSummary {
     to_sheet: a.to_sheet + b.to_sheet,
     conflicts: a.conflicts + b.conflicts,
     lines_added: a.lines_added + b.lines_added,
+    lines_cleared: (a.lines_cleared ?? 0) + (b.lines_cleared ?? 0),
     lines_updated: a.lines_updated + b.lines_updated,
     sheet_closed: a.sheet_closed + b.sheet_closed,
     full: a.full || b.full,
@@ -1229,6 +1232,11 @@ async function syncLotsOut(db: SupabaseClient, wb: Workbook, branch: string, lot
   await db.rpc("inventory_lots_rollup_all", { p_branch: branch });
 }
 
+/** PENDING ORDERS: closed lines this many days old can be cleared when the table is full, plus this many spare rows. */
+const RECYCLE_AFTER_DAYS = 7;
+const RECYCLE_SPARE = 25;
+const editableAll: PendingCol[] = ["order", "date", "customer", "sku", "desc", "uom", "qty", "price", "weight", "status", "po", "closed", "notes"];
+
 /**
  * PENDING ORDERS: app order lines in and out of the sheet, STATUS changes made on the sheet back into the app,
  * and stock for lines typed straight into the sheet. Returns what those typed lines hold back, per SKU.
@@ -1458,6 +1466,32 @@ async function reconcilePending(
         return k in cells ? cells[k] : current[k] ?? "";
       });
       await wb.write(tab, rowNo, run[0], [values]);
+    }
+  }
+
+  // ------------------------------------------------ make room when the table is full
+  // Closed lines (Picked Up / Completed or Cancelled, closed a week or more ago) aren't counted by any formula on the
+  // sheet (PENDING PICKUP and the lot columns only add up "Pending Pickup" lines) and the app keeps every order's
+  // history, so the oldest ones are cleared to make room for new lines. Formula columns are left alone.
+  if (appends.length > free.length) {
+    const cutoff = new Date(Date.parse(`${today}T00:00:00Z`) - RECYCLE_AFTER_DAYS * 86_400_000).toISOString().slice(0, 10);
+    const old = pend.rows
+      .filter((r) => (r.kind === "done" || r.kind === "cancelled") && r.closed && r.closed <= cutoff && !edits.has(r.row))
+      .sort((a, b) => (a.closed! < b.closed! ? -1 : a.closed! > b.closed! ? 1 : a.row - b.row));
+    const take = old.slice(0, appends.length - free.length + RECYCLE_SPARE).sort((a, b) => a.row - b.row);
+    if (take.length) {
+      const blankCols = editableAll.filter((k) => canWrite(k)).map((k) => c[k]!);
+      for (let i = 0; i < take.length; ) {
+        let j = i + 1;
+        while (j < take.length && take[j].row === take[j - 1].row + 1) j++;
+        for (const run of runs(blankCols)) await wb.write(tab, take[i].row, run[0], take.slice(i, j).map(() => run.map(() => "")));
+        i = j;
+      }
+      free.push(...take.map((r) => r.row));
+      free.sort((a, b) => a - b);
+      sum.lines_cleared = (sum.lines_cleared ?? 0) + take.length;
+      const last = take.reduce((m, r) => (r.closed! > m ? r.closed! : m), "");
+      log("sheet", `PENDING ORDERS was full, so ${take.length} old closed lines (picked up or cancelled, closed ${sheetDate(last)} or earlier) were cleared to make room. Every order is still in the app.`, null, null, null, "AMBIT A.I.");
     }
   }
 

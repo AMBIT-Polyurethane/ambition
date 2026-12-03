@@ -26,6 +26,26 @@ export async function unlinkRepName(form: FormData) {
   revalidatePath("/price-requests");
 }
 
+/** Admin: a rep who left. Their name stops showing under "Sales reps not matched"; their requests stay on the lists. */
+export async function markFormerRep(form: FormData) {
+  const { supabase, profile } = await requireAdmin();
+  const repName = normName(String(form.get("rep_name") ?? ""));
+  if (!repName) return;
+  const { data } = await supabase.from("app_settings").select("value").eq("key", "prf_former_reps").maybeSingle<{ value: { keys?: string[] } }>();
+  const keys = [...new Set([...(data?.value?.keys ?? []), repName])];
+  await supabase.from("app_settings").upsert({ key: "prf_former_reps", value: { keys }, updated_at: new Date().toISOString(), updated_by_name: profile.full_name || profile.email });
+  revalidatePath("/price-requests");
+}
+
+export async function unmarkFormerRep(form: FormData) {
+  const { supabase, profile } = await requireAdmin();
+  const repName = normName(String(form.get("rep_name") ?? ""));
+  const { data } = await supabase.from("app_settings").select("value").eq("key", "prf_former_reps").maybeSingle<{ value: { keys?: string[] } }>();
+  const keys = (data?.value?.keys ?? []).filter((k) => k !== repName);
+  await supabase.from("app_settings").upsert({ key: "prf_former_reps", value: { keys }, updated_at: new Date().toISOString(), updated_by_name: profile.full_name || profile.email });
+  revalidatePath("/price-requests");
+}
+
 /** Admin: take Jotform requests that have waited OLD_DAYS+ days off the lists. They stay in Jotform; "Bring them back" undoes it. */
 export async function clearOldPrf() {
   const { supabase, profile } = await requireAdmin();

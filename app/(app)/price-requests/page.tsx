@@ -5,7 +5,7 @@ import { TopBar } from "@/components/ui";
 import { PrfList } from "@/components/prf-list";
 import { JotformError, PRF_FORM_ID, formUrl, jotformReady, prfFields, prfPricing, prfSubmissions, toItems, type RepLink } from "@/lib/jotform";
 import { can } from "@/lib/access";
-import { linkRepName, unlinkRepName } from "./actions";
+import { linkRepName, markFormerRep, unlinkRepName, unmarkFormerRep } from "./actions";
 import { PrNativeList, lineCounts } from "@/components/pr-native-list";
 import type { PrRow } from "@/lib/price-requests";
 import { isCleared, prfClearedBefore } from "@/lib/prf-cleared";
@@ -56,12 +56,15 @@ export default async function PriceRequestsPage() {
 
   let error = "";
   let items: ReturnType<typeof toItems> = [];
-  const [{ data: staffRows }, linksRes, reviewsRes, clearedBefore] = await Promise.all([
+  const [{ data: staffRows }, linksRes, reviewsRes, clearedBefore, formerRes] = await Promise.all([
     supabase.from("profiles").select("id, full_name, email, role, status").in("role", ["employee", "admin"]).eq("demo", false).order("full_name"),
     supabase.from("rep_name_links").select("rep_name, profile_id"),
     supabase.from("prf_reviews").select("submission_id"),
     prfClearedBefore(supabase),
+    supabase.from("app_settings").select("value").eq("key", "prf_former_reps").maybeSingle<{ value: { keys?: string[] } }>(),
   ]);
+  // Reps who left (an admin said so): their names don't show as unmatched.
+  const former = new Set(formerRes.data?.value?.keys ?? []);
   const reviewed = new Set(((reviewsRes.error ? [] : reviewsRes.data ?? []) as { submission_id: string }[]).map((r) => r.submission_id));
   const staff = (staffRows ?? []) as { id: string; full_name: string | null; email: string; role: string; status: string }[];
   const links = (linksRes.error ? [] : linksRes.data ?? []) as RepLink[];
@@ -81,7 +84,7 @@ export default async function PriceRequestsPage() {
   const unmatched = admin
     ? Array.from(
         items
-          .filter((i) => i.repKey && !i.ownerId)
+          .filter((i) => i.repKey && !i.ownerId && !former.has(i.repKey))
           .reduce((m, i) => m.set(i.repKey, { name: i.rep, count: (m.get(i.repKey)?.count ?? 0) + 1 }), new Map<string, { name: string; count: number }>()),
       )
     : [];
@@ -129,6 +132,9 @@ export default async function PriceRequestsPage() {
                   ))}
                 </select>
                 <button className="btn sm" type="submit">Link</button>
+                <button className="btn dark sm" type="submit" formAction={markFormerRep} formNoValidate title="They left: stop listing them here. Their requests stay.">
+                  No longer works here
+                </button>
               </form>
             ))}
           </div>
@@ -136,6 +142,21 @@ export default async function PriceRequestsPage() {
       ) : null}
 
       <PrfList items={items} mineIds={mine.map((m) => m.id)} admin={admin} owners={Object.fromEntries(staff.map((s) => [s.id, s.full_name || s.email]))} />
+
+      {admin && former.size ? (
+        <details className="card">
+          <summary className="small"><b>Former reps</b> <span className="muted">· {former.size}</span></summary>
+          <div className="col" style={{ marginTop: 10, gap: 8 }}>
+            {[...former].map((k) => (
+              <form key={k} action={unmarkFormerRep} className="row small" style={{ gap: 8 }}>
+                <input type="hidden" name="rep_name" value={k} />
+                <span className="grow">{k}</span>
+                <button className="linkbtn" type="submit">Undo</button>
+              </form>
+            ))}
+          </div>
+        </details>
+      ) : null}
 
       {admin && (links.length || blank) ? (
         <details className="card">
