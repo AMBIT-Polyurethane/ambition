@@ -17,7 +17,7 @@ const TABS = [
   { key: "log", label: "Spray log", icon: NotebookPen },
   { key: "areas", label: "Areas", icon: Ruler },
   { key: "photos", label: "Photos", icon: Camera },
-  { key: "finish", label: "Finish", icon: FlagTriangleRight },
+  { key: "finish", label: "Wrap up", icon: FlagTriangleRight },
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
 

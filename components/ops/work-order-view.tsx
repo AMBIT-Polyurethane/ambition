@@ -172,6 +172,13 @@ function DayView({ day }: { day: WoDetail["days"][number] }) {
   return (
     <section className="card col" style={{ gap: 10 }}>
       <div className="row between"><b>Spray log · {dayText(day.work_date)}</b>{day.updated_by_name ? <span className="tiny faint">{day.updated_by_name}</span> : null}</div>
+      {obj(q.day_end).at ? (
+        <span className="small">
+          Ended for the day {new Date(String(obj(q.day_end).at)).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+          {obj(q.day_end).by ? ` by ${String(obj(q.day_end).by)}` : ""}{obj(q.day_end).note ? `: ${String(obj(q.day_end).note)}` : ""}
+        </span>
+      ) : null}
+      {m.none_used ? <span className="small muted">No material used this day (the crew checked it).</span> : null}
       {kv([["Sky", c.sky], ["Wind", c.wind], ["Meter", c.meter], ["Primer", c.primer], ["Prep", Object.entries(prep).filter(([, v]) => v).map(([k]) => ({ clean: "Clean", dry: "Dry", no_frost: "No frost", no_oil: "No oil/dust", sound: "Sound" } as R)[k] ?? k).join(", ") || null]])}
       <div className="table-wrap">
         <table className="table">

@@ -10,11 +10,12 @@ import { syncNow } from "@/lib/ops/field/sync";
 import type { Bundle, Failed, FieldTrip, Op, Queued } from "@/lib/ops/field/types";
 import { Ctx, dayLabel, localDate, nowIso, uuid, type FieldCtx } from "./bits";
 import { TripView } from "./trip-view";
+import { flushOpsAlerts } from "@/app/(app)/ops/alerts/actions";
 
 // AMBIT-OPS crew work orders, on the phone, with or without signal. Everything the crew does is kept
 // on the phone first and sent when there's signal; the screen never waits for the network.
 
-const OP_LABEL: Record<Op["t"], string> = { time: "Time punch", day: "Spray log", mat: "Material", area: "Area", photo: "Photo", wo: "Notes", finish: "Finish" };
+const OP_LABEL: Record<Op["t"], string> = { time: "Time punch", day: "Spray log", mat: "Material", area: "Area", photo: "Photo", wo: "Notes", finish: "Complete project" };
 
 export function FieldApp({ userId, brand }: { userId: string; brand: string }) {
   const [store, setStore] = useState<FieldStore | null>(null);
@@ -71,6 +72,7 @@ export function FieldApp({ userId, brand }: { userId: string; brand: string }) {
         setBox(q);
         setFailed(f);
         if (r.bundle) setBase(r.bundle);
+        if (r.sent > 0) flushOpsAlerts().catch(() => undefined); // material alerts to the owner's phone
         if (r.ok) {
           setLastSync(Date.now());
           setErr(null);

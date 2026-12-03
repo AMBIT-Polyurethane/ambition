@@ -25,10 +25,27 @@ import { LogoUpload } from "./settings/company/logo-upload";
 import { betaContact, type BetaContact } from "@/lib/ops/beta";
 import { CalendarCheck, Mail, MessageSquareText, Phone } from "lucide-react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { pushOpsAlerts, type OpsAlert } from "@/lib/ops/alerts";
+import { OpsAlerts } from "@/components/ops/ops-alerts";
 import type { Profile } from "@/lib/types";
 
 export const metadata = { title: "AMBIT-OPS" };
 export const dynamic = "force-dynamic";
+
+async function materialAlerts(supabase: SupabaseClient, co: string, role: string | null) {
+  if (!opsCan.costingOrDispatch(role)) return [] as OpsAlert[];
+  if (opsCan.manage(role)) await pushOpsAlerts(co).catch(() => 0); // anything the crew's phones logged that hasn't gone out
+  const since = new Date(Date.now() - 14 * 86400000).toISOString();
+  const { data, error } = await supabase
+    .from("ops_alerts")
+    .select("id, job_id, kind, level, title, body, created_at")
+    .eq("company_id", co)
+    .is("seen_at", null)
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(40);
+  return error ? [] : ((data ?? []) as OpsAlert[]);
+}
 
 export default async function OpsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -158,13 +175,24 @@ async function WorkspaceHome({ supabase, profile, ws, alerts }: { supabase: Supa
   // Private beta (0131): upload the logo, then schedule onboarding with AMBIT.
   const { data: bco, error: bErr } = await supabase.from("companies").select("ops_beta").eq("id", co).maybeSingle<{ ops_beta: boolean }>();
   const asked = ((ws.company.ops_settings ?? {}) as { beta_onboarding_asked?: string }).beta_onboarding_asked ?? null;
-  const betaOn = !bErr && !!bco?.ops_beta && !ws.support && opsCan.manage(role) && (!ws.logoUrl || !asked);
+  // Then (0134) the rigs, installers and bidding yields, before the onboarding call.
+  const yieldsDone = !!((ws.company.ops_settings ?? {}) as { setup_yields_at?: string }).setup_yields_at;
+  const [{ count: rigN }, { count: crewN }] = !bErr && bco?.ops_beta
+    ? await Promise.all([
+        supabase.from("ops_rigs").select("id", { count: "exact", head: true }).eq("company_id", co).eq("active", true),
+        supabase.from("ops_crew").select("id", { count: "exact", head: true }).eq("company_id", co).eq("active", true),
+      ])
+    : [{ count: 0 }, { count: 0 }];
+  const setupDone = (rigN ?? 0) > 0 && (crewN ?? 0) > 0 && yieldsDone;
+  const betaOn = !bErr && !!bco?.ops_beta && !ws.support && opsCan.manage(role) && (!ws.logoUrl || !asked || !setupDone);
   const contact = betaOn ? await betaContact() : null;
+  const matAlerts = await materialAlerts(supabase, co, role);
 
   return (
     <main className="shell wide ops-home">
       {alerts}
-      {betaOn && contact ? <BetaStart ws={ws} contact={contact} asked={asked} who={profile.full_name || profile.email} /> : null}
+      <OpsAlerts alerts={matAlerts} />
+      {betaOn && contact ? <BetaStart ws={ws} contact={contact} asked={asked} who={profile.full_name || profile.email} setup={{ rigs: rigN ?? 0, crew: crewN ?? 0, yields: yieldsDone }} /> : null}
 
       <section className="oh-hero">
         <div className="oh-hero-main">
@@ -670,7 +698,14 @@ function CrewWeek({ trips }: { trips: CrewTrip[] }) {
 }
 
 // ------------------------------------------------------------------ private beta: first steps
-function BetaStart({ ws, contact, asked, who }: { ws: Workspace; contact: BetaContact; asked: string | null; who: string }) {
+function BetaStart({ ws, contact, asked, who, setup }: { ws: Workspace; contact: BetaContact; asked: string | null; who: string; setup: { rigs: number; crew: number; yields: boolean } }) {
+  const steps = [
+    { done: setup.rigs > 0, title: "Set up your rigs", text: setup.rigs ? `${setup.rigs} rig${setup.rigs === 1 ? "" : "s"} set up. Add more any time.` : "Each truck: rig type, its proportioners or blowing machines, and what it does in a day.", href: "/ops/setup/rigs", go: setup.rigs ? "Add or change rigs" : "Set up rigs" },
+    { done: setup.crew > 0, title: "Add your installers", text: setup.crew ? `${setup.crew} installer${setup.crew === 1 ? "" : "s"} added.` : "Name, contact, what they do in a day and how they're paid. Each gets a login for the time clock and work orders.", href: "/ops/setup/installers", go: setup.crew ? "Add or change installers" : "Add installers" },
+    { done: setup.yields, title: "Set your bidding yields", text: "The board feet per set you bid open and closed cell at.", href: "/ops/setup/yields", go: setup.yields ? "Change yields" : "Set yields" },
+  ];
+  const ready = !!ws.logoUrl && steps.every((x) => x.done);
+  const firstOpen = !ws.logoUrl ? -1 : steps.findIndex((x) => !x.done);
   const theme = ((ws.company.ops_settings ?? {}) as { theme?: { primary?: string; secondary?: string; palette?: string[] } }).theme ?? null;
   const digits = (contact.phone ?? "").replace(/\D/g, "");
   const msg = `Hi ${contact.first}, it's ${who} with ${ws.brand}. We're set up on AMBIT-OPS and ready to schedule our onboarding. What times work for you?`;
@@ -688,8 +723,20 @@ function BetaStart({ ws, contact, asked, who }: { ws: Workspace; contact: BetaCo
           <LogoUpload companyId={ws.company.id} url={ws.logoUrl} theme={theme} />
         </div>
       </div>
-      <div className={`beta-step${asked ? " done" : ws.logoUrl ? " now" : ""}`}>
-        <span className="beta-num">{asked ? <CircleCheck size={18} /> : "2"}</span>
+      {steps.map((x, i) => (
+        <div key={x.href} className={`beta-step${x.done ? " done" : i === firstOpen ? " now" : ""}`}>
+          <span className="beta-num">{x.done ? <CircleCheck size={18} /> : i + 2}</span>
+          <div className="grow col" style={{ gap: 8, minWidth: 0 }}>
+            <b>{x.title}</b>
+            <span className="small muted">{x.text}</span>
+            <div className="row wrap" style={{ gap: 8 }}>
+              <Link href={x.href} className={`btn sm${i === firstOpen ? "" : " dark"}`}>{x.go}</Link>
+            </div>
+          </div>
+        </div>
+      ))}
+      <div className={`beta-step${asked ? " done" : ready ? " now" : ""}`}>
+        <span className="beta-num">{asked ? <CircleCheck size={18} /> : "5"}</span>
         <div className="grow col" style={{ gap: 8, minWidth: 0 }}>
           <b>Schedule your onboarding with {contact.first}</b>
           <span className="small muted">

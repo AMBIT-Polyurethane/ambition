@@ -48,7 +48,7 @@ export default async function AdminOpsPage({ searchParams }: { searchParams: Pro
 
   return (
     <main className="shell wide">
-      <TopBar title="AMBIT-OPS workspaces" back="/admin" />
+      <TopBar title="AMBIT-OPS workspaces" back="/admin" right={<Link href="/ops/board" className="btn sm dark">Beta community board</Link>} />
       {sp.msg ? <div className="alert ok" role="status"><CircleCheck size={18} style={{ flex: "none", marginTop: 1 }} /><span>{sp.msg}</span></div> : null}
       {sp.err ? <div className="alert err" role="alert"><CircleAlert size={18} style={{ flex: "none", marginTop: 1 }} /><span>{sp.err}</span></div> : null}
       <p className="muted small" style={{ margin: 0 }}>

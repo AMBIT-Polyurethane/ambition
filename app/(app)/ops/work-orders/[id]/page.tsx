@@ -5,6 +5,8 @@ import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { loadWorkOrder, woLabel } from "@/lib/ops/work-orders-server";
 import { WorkOrderView } from "@/components/ops/work-order-view";
+import { PiecePayCard } from "@/components/ops/piece-pay";
+import { tripPiecePay } from "@/lib/ops/pay-server";
 import { Submit } from "@/components/forms";
 import { TopBar } from "@/components/ui";
 import { reopenWorkOrder, reviewWorkOrder } from "../actions";
@@ -20,6 +22,7 @@ export default async function WorkOrderPage({ params, searchParams }: { params: 
   if (!d || !d.mine) notFound();
   const dispatch = opsCan.dispatch(ws.role);
   const w = d.wo;
+  const pay = opsCan.costing(ws.role) || dispatch ? await tripPiecePay(supabase, d.trip.id) : null;
   return (
     <main className="shell wide">
       <TopBar title={`Work order · ${woLabel(d)}`} back="/ops/work-orders" />
@@ -51,6 +54,8 @@ export default async function WorkOrderPage({ params, searchParams }: { params: 
         </form>
       ) : null}
       {w.share_ambit ? <span className="tiny faint">A copy went to AMBIT tech support{w.ambit_seen_at ? " (they've opened it)" : ""}. Change this in Settings &gt; Work orders.</span> : null}
+
+      {pay ? <PiecePayCard pay={pay} trip={d.trip.id} back={`/ops/work-orders/${w.id}`} canSplit={dispatch && w.status !== "reviewed"} /> : null}
 
       <WorkOrderView d={d} />
     </main>

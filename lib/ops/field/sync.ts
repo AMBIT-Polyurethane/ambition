@@ -49,7 +49,10 @@ async function run(store: FieldStore, pull: boolean): Promise<SyncResult> {
 
     // 2. Changes, oldest first, in batches. A photo goes only once its file is up.
     const box = await store.outbox();
-    const ready: Queued[] = box.filter((q) => q.op.t !== "photo" || q.op.deleted || uploaded.get(q.op.id) !== false);
+    const held = box.filter((q) => q.op.t === "photo" && !q.op.deleted && uploaded.get(q.op.id) === false);
+    // Completing a project needs its completion photos there first (0134): hold it while one is still uploading.
+    const waitTrips = new Set(held.map((q) => q.op.trip));
+    const ready: Queued[] = box.filter((q) => !held.includes(q) && !(q.op.t === "finish" && waitTrips.has(q.op.trip)));
     for (let i = 0; i < ready.length; i += 100) {
       const batch = ready.slice(i, i + 100);
       const { data, error } = await supabase.rpc("ops_wo_sync", { p_ops: batch.map((q) => q.op) });

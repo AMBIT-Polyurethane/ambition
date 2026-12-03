@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { CalendarOff, CircleAlert, CircleCheck, KeyRound, Plus, Trash2, Truck, UserRound } from "lucide-react";
 import { requireOps, locationsOf } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
@@ -28,7 +29,16 @@ export default async function RigsPage({ searchParams }: { searchParams: Promise
   const nameOf = new Map(crew.map((c) => [c.id, c.name]));
   return (
     <main className="shell">
-      <TopBar title="Rigs and crews" back="/ops/schedule" />
+      <TopBar
+        title="Rigs and crews"
+        back="/ops/schedule"
+        right={
+          <span className="row" style={{ gap: 6 }}>
+            <Link href="/ops/setup/rigs" className="btn sm dark">Rig setup</Link>
+            <Link href="/ops/setup/installers" className="btn sm dark">Installers and pay</Link>
+          </span>
+        }
+      />
       {sp.msg ? <div className="alert ok" role="status"><CircleCheck size={18} style={{ flex: "none", marginTop: 1 }} /><span>{sp.msg}</span></div> : null}
       {sp.err ? <div className="alert err" role="alert"><CircleAlert size={18} style={{ flex: "none", marginTop: 1 }} /><span>{sp.err}</span></div> : null}
       <p className="small muted" style={{ margin: 0 }}>

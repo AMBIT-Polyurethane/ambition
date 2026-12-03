@@ -7,7 +7,7 @@ import { nowIso, useField } from "./bits";
 
 const KINDS = [
   { k: "before", l: "Before", hint: "The area before you spray" },
-  { k: "after", l: "After", hint: "Finished work, depth gauge in the shot" },
+  { k: "after", l: "After", hint: "Finished and cleaned up, depth gauge in the shot. At least 5 to complete the project." },
   { k: "issue", l: "Issues", hint: "Anything wrong: damage, off-ratio foam, pull-away" },
 ] as const;
 
