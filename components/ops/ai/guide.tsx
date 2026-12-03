@@ -69,7 +69,7 @@ const ICONS: Record<BriefIcon, typeof Flame> = {
   clear: BadgeCheck,
 };
 
-export function Guide({ userId, first, today, steps, brief, setupSay, briefSay }: { userId: string; first: string; brand: string; today: string; steps: SetupStep[]; brief: Brief; setupSay: Say; briefSay: Say }) {
+export function Guide({ userId, first, today, steps, brief, setupSay, briefSay, auto = true }: { userId: string; first: string; brand: string; today: string; steps: SetupStep[]; brief: Brief; setupSay: Say; briefSay: Say; auto?: boolean }) {
   const [mode, setMode] = useState<"setup" | "brief" | null>(null);
   const [talking, setTalking] = useState(false);
   const router = useRouter();
@@ -78,6 +78,7 @@ export function Guide({ userId, first, today, steps, brief, setupSay, briefSay }
   useEffect(() => {
     const st = read(userId);
     const t = setTimeout(() => {
+      if (!auto) return; // beta workspaces: AMBIT onboards them in person (0131)
       if (left.length && !st.setupOff && st.setupLater !== today && !st.coach) setMode("setup");
       else if (st.brief !== today && brief.items.length) setMode("brief");
     }, 900);

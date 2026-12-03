@@ -9,6 +9,7 @@ import { ambitPrices } from "@/lib/ops/seed";
 import { currentOrigin } from "@/lib/origin";
 import { newToken, type InviteResult } from "@/lib/invites";
 import { sendOpsInvite } from "@/lib/ops/invite";
+import { sendBetaInvite } from "@/lib/ops/beta";
 import { dateShort, orderNo } from "@/lib/format";
 import { chartFor, chartKeyFor } from "@/lib/ops/coverage";
 
@@ -282,6 +283,16 @@ export async function inviteMember(_prev: InviteResult, f: FormData): Promise<In
   const origin = await currentOrigin();
   const by = profile.full_name || profile.email;
   const existing = !invId;
+  // Private beta (0131): a new person gets the beta link (video, NDA, then login). Someone already on the company's
+  // logins is added right away and signs the NDA the first time they open AMBIT-OPS.
+  const { data: bco, error: bErr } = await supabase.from("companies").select("ops_beta").eq("id", ws.company.id).maybeSingle<{ ops_beta: boolean }>();
+  if (!existing && !bErr && bco?.ops_beta) {
+    const link = `${origin}/beta/${token}`;
+    const res = await sendBetaInvite({ email, phone, name, company: ws.brand, by, link, team: true });
+    await supabase.rpc("ops_invite_sent", { p_invite: invId, p_status: res.status });
+    revalidatePath("/ops/settings/team");
+    return { ok: true, email, name, phone, existing, link, emailStatus: res.status, emailError: res.error, subject: res.subject, text: res.text, smsStatus: res.sms?.status, smsError: res.sms?.error };
+  }
   const link = existing ? `${origin}/signin` : `${origin}/join/${token}`;
   const res = await sendOpsInvite({ email, name, role, company: ws.brand, by, link, existing });
   if (invId) await supabase.rpc("ops_invite_sent", { p_invite: invId, p_status: res.status });

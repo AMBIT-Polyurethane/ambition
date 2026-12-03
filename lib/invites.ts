@@ -23,6 +23,9 @@ export type InviteResult =
       emailError?: string;
       subject: string;
       text: string;
+      /** AMBIT-OPS beta invites also go by text message (0131). */
+      smsStatus?: string;
+      smsError?: string;
     }
   | { ok: false; error: string }
   | null;

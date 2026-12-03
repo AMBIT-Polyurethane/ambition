@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Blocks, CircleAlert, CircleCheck, FlaskConical, LifeBuoy, Search } from "lucide-react";
+import { Blocks, CircleAlert, CircleCheck, FileSignature, FlaskConical, LifeBuoy, Search, Send } from "lucide-react";
 import { requireAdmin } from "@/lib/session";
 import { TopBar } from "@/components/ui";
 import { ConfirmSubmit, Submit } from "@/components/forms";
@@ -24,6 +24,18 @@ export default async function AdminOpsPage({ searchParams }: { searchParams: Pro
     sp.c ? supabase.from("companies").select("id, name, account_no, city, state, ops_enabled, ops_demo, ops_enabled_at, ops_support_until").eq("id", sp.c).maybeSingle<Co>() : Promise.resolve({ data: null }),
   ]);
   const workspaces = (on ?? []) as Co[];
+  // Private beta (0131): which workspaces are in it, and the signed NDAs. Quiet until database update 0131 has run.
+  const [betaRes, ndaRes, betaPick] = await Promise.all([
+    supabase.from("companies").select("id").eq("ops_beta", true),
+    supabase.from("ops_nda_signatures").select("id, full_name, title, email, company_name, signed_at").order("signed_at", { ascending: false }).limit(60),
+    sp.b ? supabase.from("companies").select("id, name").eq("id", sp.b).maybeSingle<{ id: string; name: string }>() : Promise.resolve({ data: null }),
+  ]);
+  const betaIds = new Set(((betaRes.error ? [] : betaRes.data) ?? []).map((r) => r.id as string));
+  type Nda = { id: string; full_name: string; title: string | null; email: string; company_name: string | null; signed_at: string };
+  const ndas = ((ndaRes.error ? [] : ndaRes.data) ?? []) as Nda[];
+  const { data: betaLogins } = betaPick.data
+    ? await supabase.from("profiles").select("id, full_name, email, phone").eq("company_id", betaPick.data.id).eq("role", "customer").order("full_name")
+    : { data: [] };
   const ids = workspaces.map((c) => c.id);
   const [{ data: team }, { data: logins }] = await Promise.all([
     ids.length ? supabase.from("profiles").select("company_id, full_name, email, ops_role").in("company_id", ids).not("ops_role", "is", null) : Promise.resolve({ data: [] }),
@@ -59,6 +71,7 @@ export default async function AdminOpsPage({ searchParams }: { searchParams: Pro
                     <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
                       <b className="ellipsis">{c.name}</b>
                       {c.ops_demo ? <span className="pill grey">Demo</span> : null}
+                      {betaIds.has(c.id) ? <span className="pill">Beta</span> : null}
                       {!c.ops_enabled ? <span className="pill warn">Off</span> : null}
                       {!c.ops_demo && supportOpen(c) ? <span className="pill ok">AMBIT can help until {dateShort(c.ops_support_until)}</span> : null}
                     </div>
@@ -68,6 +81,9 @@ export default async function AdminOpsPage({ searchParams }: { searchParams: Pro
                     </span>
                   </div>
                   <div className="row wrap" style={{ gap: 8 }}>
+                    {c.ops_enabled && !c.ops_demo ? (
+                      <Link href={`/admin/ops?b=${c.id}#beta`} className="btn sm dark"><Send size={15} /> Beta invite</Link>
+                    ) : null}
                     {c.ops_enabled && supportOpen(c) ? (
                       <form action={openWorkspace}>
                         <input type="hidden" name="company_id" value={c.id} />
@@ -103,6 +119,41 @@ export default async function AdminOpsPage({ searchParams }: { searchParams: Pro
               );
             })}
           </div>
+        )}
+      </section>
+
+      {betaPick.data ? (
+        <section className="section card col" style={{ gap: 12 }} id="beta">
+          <div className="row between" style={{ gap: 8 }}>
+            <div className="col tight">
+              <b>Send an AMBIT-OPS beta invite · {betaPick.data.name}</b>
+              <span className="tiny faint">A private link by text and email: the welcome video, the NDA to sign with their finger, then their login. Everyone else they add later gets their own invite and signs too.</span>
+            </div>
+            <Link href="/admin/ops" className="linkbtn tiny">Close</Link>
+          </div>
+          <TurnOnForm companyId={betaPick.data.id} logins={(betaLogins ?? []) as { id: string; full_name: string | null; email: string; phone: string | null }[]} mode="beta" />
+        </section>
+      ) : null}
+
+      <section className="section card col" style={{ gap: 10 }}>
+        <div className="col tight">
+          <b><FileSignature size={16} style={{ verticalAlign: -3 }} /> Signed beta NDAs ({ndas.length})</b>
+          <span className="tiny faint">Every person signs before they get a login. A signed copy is emailed to them and to you.</span>
+        </div>
+        {ndas.length ? (
+          <div className="list">
+            {ndas.map((n) => (
+              <Link key={n.id} href={`/admin/ops/nda/${n.id}`} className="item">
+                <div className="ic"><FileSignature size={18} /></div>
+                <div className="grow" style={{ minWidth: 0 }}>
+                  <div className="t ellipsis">{n.full_name}{n.title ? `, ${n.title}` : ""} · {n.company_name ?? "—"}</div>
+                  <div className="s ellipsis">{n.email} · signed {dateShort(n.signed_at)}</div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <span className="small muted">None yet.</span>
         )}
       </section>
 

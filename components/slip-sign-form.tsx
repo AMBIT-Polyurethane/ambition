@@ -14,7 +14,7 @@ export type SignRow = {
 };
 
 /** A box to sign in with a finger, a stylus or a mouse. Hands back a PNG (data URL), or null once cleared. */
-function SignaturePad({ label, onChange }: { label: string; onChange: (png: string | null) => void }) {
+export function SignaturePad({ label, onChange }: { label: string; onChange: (png: string | null) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
   const last = useRef<{ x: number; y: number } | null>(null);

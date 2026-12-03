@@ -6185,3 +6185,89 @@ body:has(.adc) { background: #f4f4f2; }
 .pgs-none { padding: 8px 10px; font-size: 13px; color: var(--text3); }
 .side-search { margin: 0 0 10px; }
 .side .pgs-list { width: 100%; }
+
+/* ===========================================================================================
+   AMBIT-OPS private beta (0131): the invite link (video, welcome, NDA, login), add-to-devices,
+   the first-steps card on the OPS home, and the signed NDA record.
+   Always AMBIT dark, whatever the phone's theme.
+   =========================================================================================== */
+.beta-root, .beta-gone {
+  --bg: #0a0a0b; --s1: #141416; --s2: #1c1c1f; --s3: #26262a; --line: #2a2a2f; --text: #ffffff; --text2: #b4b4bc; --text3: #8a8a93;
+  --line-hover: #3a3a40; --placeholder: #6e6e78; --red-text: #ff6b5e; --err-text: #ffb4ad; --ok-text: #a6f0b2; --warn-text: #f7d58a;
+  color-scheme: dark; background: #0a0a0b; color: #fff; min-height: 100dvh;
+}
+.beta-video { position: fixed; inset: 0; z-index: 50; background: #000; display: flex; align-items: center; justify-content: center; }
+.beta-video video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.beta-tap { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; border: 0; color: #fff; cursor: pointer;
+  background: radial-gradient(circle at 50% 45%, rgba(227, 53, 39, 0.35), rgba(0, 0, 0, 0.82) 60%); font: inherit; }
+.beta-tap .beta-atom { width: 112px; height: 112px; animation: beta-pulse 1.6s ease-in-out infinite; }
+.beta-tap-b { display: inline-flex; align-items: center; gap: 10px; background: var(--red); padding: 16px 26px; border-radius: 999px; font-weight: 900; font-stretch: 118%; font-size: 18px; letter-spacing: 0.06em; text-transform: uppercase; box-shadow: 0 16px 40px -12px rgba(227, 53, 39, 0.9); }
+.beta-tap-s { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: rgba(255, 255, 255, 0.75); letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; }
+@keyframes beta-pulse { 0%, 100% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(227, 53, 39, 0)); } 50% { transform: scale(1.06); filter: drop-shadow(0 0 26px rgba(227, 53, 39, 0.8)); } }
+.beta-skip { position: absolute; right: 16px; top: max(16px, env(safe-area-inset-top)); display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(0, 0, 0, 0.45); color: #fff; font: inherit; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; backdrop-filter: blur(6px); }
+.beta-page { max-width: 640px; margin: 0 auto; padding: max(22px, env(safe-area-inset-top)) 18px 48px; display: flex; flex-direction: column; gap: 18px; }
+.beta-gone { padding-top: 40px; }
+.beta-top { display: flex; align-items: center; gap: 10px; }
+.beta-atom { display: inline-block; width: 40px; height: 40px; flex: none; }
+.beta-atom img { width: 100%; height: 100%; display: block; }
+.beta-mark { font-weight: 900; font-stretch: 125%; font-size: 20px; letter-spacing: 0.04em; }
+.beta-mark span { color: var(--red); }
+.beta-tag { font-size: 11px; font-weight: 900; font-stretch: 125%; letter-spacing: 0.22em; padding: 4px 9px 3px; border-radius: 6px; background: var(--red); color: #fff; }
+.beta-kicker { font-size: 12px; font-weight: 800; font-stretch: 125%; letter-spacing: 0.24em; color: var(--red-text); }
+.beta-welcome { gap: 14px; padding: 26px 22px; border-radius: 24px; border: 1px solid rgba(227, 53, 39, 0.45);
+  background: radial-gradient(circle at 90% 0%, rgba(227, 53, 39, 0.38), rgba(227, 53, 39, 0) 55%), linear-gradient(160deg, #1d1d20, #0f0f11); animation: beta-in 0.5s ease-out both; }
+.beta-welcome h1 { margin: 0; font-size: clamp(30px, 8vw, 44px); line-height: 1.02; font-weight: 900; font-stretch: 118%; }
+.beta-welcome h1 span { color: var(--red); white-space: nowrap; }
+.beta-welcome p { margin: 0; color: var(--text2); font-size: 16px; line-height: 1.5; }
+.beta-steps { margin: 4px 0 6px; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; color: var(--text2); font-size: 15px; line-height: 1.45; }
+.beta-steps b { color: #fff; }
+.beta-steps li::marker { color: var(--red); font-weight: 900; }
+.beta-cta { min-height: 54px; font-size: 15px; }
+@keyframes beta-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+.beta-login { gap: 14px; animation: beta-in 0.4s ease-out both; }
+.beta-login h1 { margin: 0; font-size: 30px; font-weight: 900; font-stretch: 118%; }
+
+.nda { gap: 12px; animation: beta-in 0.4s ease-out both; }
+.nda-head { display: flex; align-items: center; gap: 12px; color: var(--red-text); }
+.nda-head b { display: block; color: var(--text); font-size: 20px; font-weight: 900; font-stretch: 112%; }
+.nda-head span { display: block; color: var(--text3); font-size: 13px; margin-top: 2px; }
+.nda-progress { height: 4px; border-radius: 2px; background: var(--s3); overflow: hidden; }
+.nda-progress i { display: block; height: 100%; background: var(--red); transition: width 0.15s; }
+.nda-box { max-height: 56dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 20px 20px 26px; border-radius: 16px; background: #f6f6f7; color: #18181b; font-size: 14px; line-height: 1.6;
+  border: 1px solid var(--line); -webkit-user-select: none; user-select: none; }
+.nda-box h2 { margin: 0; font-size: 17px; font-weight: 900; font-stretch: 110%; line-height: 1.25; }
+.nda-ver { color: #71717a; font-size: 12px; margin: 4px 0 10px; }
+.nda-box h3 { margin: 16px 0 4px; font-size: 14px; font-weight: 800; }
+.nda-box p { margin: 0 0 8px; text-align: justify; }
+.nda-end { margin-top: 18px; text-align: center; font-size: 11px; font-weight: 800; letter-spacing: 0.22em; color: #a1a1aa; text-transform: uppercase; }
+.nda-more { align-self: center; display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--s2); color: var(--text2); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.nda-sign { gap: 12px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.nda-sign:disabled { opacity: 0.45; }
+.nda-agree { align-items: flex-start; font-size: 14px; line-height: 1.45; }
+.nda-go { min-height: 54px; }
+
+.beta-done { align-items: flex-start; gap: 10px; margin: 8px 0 18px; }
+.beta-done h1 { margin: 0; font-size: 30px; font-weight: 900; font-stretch: 118%; line-height: 1.05; }
+.beta-done p { margin: 0; line-height: 1.5; }
+.beta-done-ic { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: var(--red-soft); color: var(--red-text); }
+.install-card summary { display: flex; align-items: center; gap: 12px; cursor: pointer; list-style: none; }
+.install-card summary::-webkit-details-marker { display: none; }
+.install-card.mine { border-color: rgba(227, 53, 39, 0.55); }
+.install-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--s3); flex: none; }
+.install-steps { margin: 14px 0 2px; padding-left: 22px; display: flex; flex-direction: column; gap: 9px; color: var(--text2); line-height: 1.5; font-size: 15px; }
+.install-steps b { color: var(--text); }
+.install-steps li::marker { color: var(--red); font-weight: 900; }
+
+.beta-start { gap: 14px; border-color: rgba(227, 53, 39, 0.5); background: linear-gradient(160deg, rgba(227, 53, 39, 0.12), var(--s1) 55%); margin-bottom: 16px; }
+.beta-step { display: flex; gap: 14px; padding: 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--s1); }
+.beta-step.now { border-color: rgba(227, 53, 39, 0.6); box-shadow: 0 0 0 3px rgba(227, 53, 39, 0.12); }
+.beta-step.done { opacity: 0.75; }
+.beta-num { width: 32px; height: 32px; border-radius: 50%; flex: none; display: grid; place-items: center; font-weight: 900; background: var(--s3); color: var(--text); }
+.beta-step.now .beta-num { background: var(--red); color: #fff; }
+.beta-step.done .beta-num { background: var(--ok-soft); color: var(--ok-text); }
+
+.nda-paper p { margin: 0 0 6px; font-size: 13px; line-height: 1.55; text-align: justify; }
+.nda-paper section h2 { margin-top: 12px; }
+.nda-sigblock { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; border-top: 2px solid #e4e4e8; padding-top: 16px; margin-top: 8px; }
+.nda-sigblock img { width: 280px; max-width: 100%; border: 1px solid #e4e4e8; border-radius: 8px; background: #fff; }

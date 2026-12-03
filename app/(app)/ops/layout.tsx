@@ -6,6 +6,10 @@ import { Submit } from "@/components/forms";
 import { leaveWorkspace } from "./workspace-actions";
 import { brandCss, pickBrand, type BrandTheme } from "@/lib/ops/brand";
 import { GuideCoach } from "@/components/ops/ai/guide";
+import { createClient } from "@/lib/supabase/server";
+import { NdaSign } from "@/components/ops/nda-sign";
+import { NDA_TITLE, NDA_VERSION, ndaSections } from "@/lib/ops/nda";
+import { opsSignNda } from "@/app/beta/actions";
 
 // Every AMBIT-OPS screen: the contractor's colors, the workflow strip across the top, and a banner when an
 // AMBIT admin is helping in a contractor's workspace (so it's never mistaken for AMBIT's own data).
@@ -15,6 +19,32 @@ export default async function OpsLayout({ children }: { children: React.ReactNod
   const { ws, profile } = s;
   // The contractor's colors (from their logo) for everything inside the workspace. AMBIT keeps the frame.
   const brand = pickBrand(((ws.company.ops_settings ?? {}) as { theme?: BrandTheme }).theme, ws.settings.color);
+  // Private beta (0131): everyone on the team signs the NDA before they can use AMBIT-OPS (AMBIT support excepted).
+  // Beta contractors get onboarded by AMBIT in person, so the automatic setup guide stays out of the way.
+  let beta = false;
+  if (!ws.support) {
+    const supabase = await createClient();
+    const { data: co, error } = await supabase.from("companies").select("ops_beta").eq("id", ws.company.id).maybeSingle<{ ops_beta: boolean }>();
+    if (!error && co?.ops_beta) {
+      beta = true;
+      const { data: signed } = await supabase.rpc("ops_nda_signed", { p_company: ws.company.id });
+      if (!signed) {
+        return (
+          <main className="shell">
+            <div className="beta-top" style={{ marginBottom: 14 }}>
+              <span className="beta-atom" aria-hidden="true"><img src="/brand/atom-mark.png" alt="" /></span>
+              <span className="beta-mark">AMBIT<span>-OPS</span></span>
+              <span className="beta-tag">BETA</span>
+            </div>
+            <p className="muted small" style={{ marginTop: 0 }}>
+              AMBIT-OPS is in a private beta. Before you can use it, read and sign the confidentiality agreement for {ws.brand}.
+            </p>
+            <NdaSign title={NDA_TITLE} version={NDA_VERSION} company={ws.brand} sections={ndaSections(ws.brand)} defaultName={profile.full_name ?? ""} action={opsSignNda} />
+          </main>
+        );
+      }
+    }
+  }
   return (
     <div className={`ops-brand${brand.fromLogo ? " has-brand" : ""}`}>
       <style dangerouslySetInnerHTML={{ __html: brandCss(brand) }} />
@@ -33,7 +63,7 @@ export default async function OpsLayout({ children }: { children: React.ReactNod
       ) : null}
       {!opsCan.fieldOnly(ws.role) ? <OpsNav crm={opsCan.crm(ws.role)} manage={opsCan.manage(ws.role)} /> : null}
       {children}
-      {opsCan.manage(ws.role) ? <GuideCoach userId={profile.id} /> : null}
+      {opsCan.manage(ws.role) && !beta ? <GuideCoach userId={profile.id} /> : null}
     </div>
   );
 }

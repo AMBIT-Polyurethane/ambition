@@ -8,6 +8,9 @@ import { newToken, type InviteResult } from "@/lib/invites";
 import { sendOpsInvite } from "@/lib/ops/invite";
 import { starterProducts } from "@/lib/ops/seed";
 import { DEFAULT_SETTINGS } from "@/lib/ops/defaults";
+import { sendBetaInvite } from "@/lib/ops/beta";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Profile } from "@/lib/types";
 
 // Admin → AMBIT-OPS: turn a contractor's workspace on or off, name its owner, AMBIT demo workspaces,
 // and open a workspace to help (only when the owner allows it).
@@ -25,6 +28,60 @@ async function enable(companyId: string, demo: boolean) {
   return error ? error.message : null;
 }
 
+/**
+ * AMBIT-OPS private beta (0131): mark the workspace as beta and send the owner a private link that opens on the
+ * welcome video, then the NDA, then their login. By email, and by text when there's a cell number.
+ */
+async function betaInvite(supabase: SupabaseClient, me: Profile, companyId: string, who: { email: string; name: string | null; phone: string | null }): Promise<InviteResult> {
+  const email = who.email.toLowerCase();
+  const { data: existing } = await supabase.from("profiles").select("id, role, company_id").eq("email", email).maybeSingle();
+  if (existing && existing.role !== "customer") return { ok: false, error: "That email belongs to an AMBIT employee account." };
+  if (existing && existing.company_id && existing.company_id !== companyId) return { ok: false, error: "That email already belongs to another company's login." };
+  const { error: flagErr } = await supabase.from("companies").update({ ops_beta: true }).eq("id", companyId);
+  if (flagErr) return { ok: false, error: /ops_beta/.test(flagErr.message) ? "Run database update 0131 first." : flagErr.message };
+  const { data: co } = await supabase.from("companies").select("name, ops_settings").eq("id", companyId).single();
+  const company = ((co?.ops_settings as { display_name?: string } | null)?.display_name || (co?.name as string)) ?? "your company";
+  const { token, hash } = newToken();
+  await supabase.from("invites").update({ cancelled_at: new Date().toISOString() }).eq("email", email).is("accepted_at", null).is("cancelled_at", null);
+  const { data: inv, error } = await supabase
+    .from("invites")
+    .insert({ email, full_name: who.name, phone: who.phone, role: "customer", company_id: companyId, ops_role: "owner", ops_beta: true, token_hash: hash, invited_by: me.id, invited_by_name: me.full_name || me.email })
+    .select("id")
+    .single();
+  if (error || !inv) return { ok: false, error: error?.message ?? "Could not save the invite." };
+  const link = `${await currentOrigin()}/beta/${token}`;
+  const res = await sendBetaInvite({ email, phone: who.phone, name: who.name, company, by: me.full_name || me.email, link });
+  await supabase.from("invites").update({ sent_at: new Date().toISOString(), email_status: res.status }).eq("id", inv.id);
+  revalidatePath("/admin/ops");
+  return {
+    ok: true, email, name: who.name, phone: who.phone, existing: false, link, emailStatus: res.status, emailError: res.error, subject: res.subject, text: res.text,
+    smsStatus: res.sms?.status ?? (who.phone ? undefined : "no_phone"), smsError: res.sms?.error,
+  };
+}
+
+/** Who the beta invite goes to: one of the customer's logins, or a typed-in person. */
+async function betaWho(supabase: SupabaseClient, form: FormData): Promise<{ email: string; name: string | null; phone: string | null } | string> {
+  const ownerId = s(form, "owner_id");
+  if (ownerId) {
+    const { data: p } = await supabase.from("profiles").select("email, full_name, phone").eq("id", ownerId).single();
+    if (!p) return "That login isn't there anymore.";
+    return { email: p.email as string, name: (p.full_name as string) ?? null, phone: s(form, "owner_phone") || ((p.phone as string) ?? null) };
+  }
+  const email = s(form, "owner_email").toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return "Pick the person, or type their email.";
+  return { email, name: s(form, "owner_name") || null, phone: s(form, "owner_phone") || null };
+}
+
+/** A beta invite for a workspace that's already on (pilots, or a new link for someone whose expired). */
+export async function sendBeta(_prev: InviteResult, form: FormData): Promise<InviteResult> {
+  const { supabase, profile: me } = await requireAdmin();
+  const companyId = s(form, "company_id");
+  if (!companyId) return { ok: false, error: "Pick the customer." };
+  const who = await betaWho(supabase, form);
+  if (typeof who === "string") return { ok: false, error: who };
+  return betaInvite(supabase, me, companyId, who);
+}
+
 /** Turn AMBIT-OPS on for a customer and name the owner: one of their logins, or invite someone. */
 export async function turnOn(_prev: InviteResult, form: FormData): Promise<InviteResult> {
   const { supabase, profile: me } = await requireAdmin();
@@ -38,6 +95,11 @@ export async function turnOn(_prev: InviteResult, form: FormData): Promise<Invit
 
   const err = await enable(companyId, false);
   if (err) return { ok: false, error: err };
+  if (form.get("beta") === "1") {
+    const who = await betaWho(supabase, form);
+    if (typeof who === "string") return { ok: false, error: who };
+    return betaInvite(supabase, me, companyId, who);
+  }
   const { data: co } = await supabase.from("companies").select("name").eq("id", companyId).single();
   const company = (co?.name as string) ?? "your company";
   const origin = await currentOrigin();

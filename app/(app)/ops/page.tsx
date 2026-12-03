@@ -20,6 +20,10 @@ import { dailyBrief, setupLine } from "@/lib/ops/brief";
 import { signSay } from "@/lib/ops/ai/voice-server";
 import { Guide, GuideButton } from "@/components/ops/ai/guide";
 import { enterWorkspace } from "./workspace-actions";
+import { requestOnboarding } from "./beta-actions";
+import { LogoUpload } from "./settings/company/logo-upload";
+import { betaContact, type BetaContact } from "@/lib/ops/beta";
+import { CalendarCheck, Mail, MessageSquareText, Phone } from "lucide-react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Profile } from "@/lib/types";
 
@@ -151,9 +155,16 @@ async function WorkspaceHome({ supabase, profile, ws, alerts }: { supabase: Supa
   ].filter(Boolean);
   const summaryText = summary.length > 1 ? `${summary[0]} ${summary.slice(1).join(", and ")}.` : summary[0];
 
+  // Private beta (0131): upload the logo, then schedule onboarding with AMBIT.
+  const { data: bco, error: bErr } = await supabase.from("companies").select("ops_beta").eq("id", co).maybeSingle<{ ops_beta: boolean }>();
+  const asked = ((ws.company.ops_settings ?? {}) as { beta_onboarding_asked?: string }).beta_onboarding_asked ?? null;
+  const betaOn = !bErr && !!bco?.ops_beta && !ws.support && opsCan.manage(role) && (!ws.logoUrl || !asked);
+  const contact = betaOn ? await betaContact() : null;
+
   return (
     <main className="shell wide ops-home">
       {alerts}
+      {betaOn && contact ? <BetaStart ws={ws} contact={contact} asked={asked} who={profile.full_name || profile.email} /> : null}
 
       <section className="oh-hero">
         <div className="oh-hero-main">
@@ -184,9 +195,10 @@ async function WorkspaceHome({ supabase, profile, ws, alerts }: { supabase: Supa
         brief={brief}
         setupSay={{ text: setupText, sig: signSay(setupText) }}
         briefSay={{ text: brief.speech, sig: signSay(brief.speech) }}
+        auto={!betaOn}
       />
 
-      {steps.length && left ? (
+      {steps.length && left && !betaOn ? (
         <section className="card oh-setup">
           <div className="row between" style={{ gap: 12, flexWrap: "wrap" }}>
             <span className="col tight">
@@ -653,6 +665,48 @@ function CrewWeek({ trips }: { trips: CrewTrip[] }) {
       ) : (
         <div className="card small muted">Nothing on your schedule for the next 7 days. When the office puts you on a trip, it shows up here.</div>
       )}
+    </section>
+  );
+}
+
+// ------------------------------------------------------------------ private beta: first steps
+function BetaStart({ ws, contact, asked, who }: { ws: Workspace; contact: BetaContact; asked: string | null; who: string }) {
+  const theme = ((ws.company.ops_settings ?? {}) as { theme?: { primary?: string; secondary?: string; palette?: string[] } }).theme ?? null;
+  const digits = (contact.phone ?? "").replace(/\D/g, "");
+  const msg = `Hi ${contact.first}, it's ${who} with ${ws.brand}. We're set up on AMBIT-OPS and ready to schedule our onboarding. What times work for you?`;
+  return (
+    <section className="card beta-start col">
+      <div className="row" style={{ gap: 10, alignItems: "center" }}>
+        <span className="beta-tag">BETA</span>
+        <b className="grow">Welcome to AMBIT-OPS, {ws.brand}</b>
+      </div>
+      <div className={`beta-step${ws.logoUrl ? " done" : " now"}`}>
+        <span className="beta-num">{ws.logoUrl ? <CircleCheck size={18} /> : "1"}</span>
+        <div className="grow col" style={{ gap: 8, minWidth: 0 }}>
+          <b>Upload your logo</b>
+          <span className="small muted">It goes on your quotes, proposals and customer texts, and AMBIT-OPS picks up your colors from it.</span>
+          <LogoUpload companyId={ws.company.id} url={ws.logoUrl} theme={theme} />
+        </div>
+      </div>
+      <div className={`beta-step${asked ? " done" : ws.logoUrl ? " now" : ""}`}>
+        <span className="beta-num">{asked ? <CircleCheck size={18} /> : "2"}</span>
+        <div className="grow col" style={{ gap: 8, minWidth: 0 }}>
+          <b>Schedule your onboarding with {contact.first}</b>
+          <span className="small muted">
+            A one-on-one walkthrough to set up your crews, rigs, pricing and first jobs. {asked ? `${contact.first} has your request and will reach out.` : `Reach out to ${contact.first} to pick a time.`}
+          </span>
+          <div className="row wrap" style={{ gap: 8 }}>
+            {digits ? <a className="btn sm" href={`sms:${digits}?&body=${encodeURIComponent(msg)}`}><MessageSquareText size={15} /> Text {contact.first}</a> : null}
+            {digits ? <a className="btn sm dark" href={`tel:${digits}`}><Phone size={15} /> Call</a> : null}
+            {contact.email ? <a className="btn sm dark" href={`mailto:${contact.email}?subject=${encodeURIComponent(`AMBIT-OPS onboarding: ${ws.brand}`)}&body=${encodeURIComponent(msg)}`}><Mail size={15} /> Email</a> : null}
+            {!asked ? (
+              <form action={requestOnboarding}>
+                <Submit className="btn sm dark" pendingText="Sending…"><CalendarCheck size={15} /> Ask {contact.first} to reach out</Submit>
+              </form>
+            ) : null}
+          </div>
+        </div>
+      </div>
     </section>
   );
 }
