@@ -5,6 +5,7 @@ import "server-only";
 
 export function fakeSheetRead(w: number, h: number, name: string, correction?: string | null, pdfText = "") {
   const elev = /elevation/i.test(pdfText) || /elev/i.test(name);
+  const roof = !elev && /roof/i.test(name);
   const x0 = Math.round(w * 0.3);
   const y0 = Math.round(h * 0.28);
   const x1 = Math.round(w * 0.7);
@@ -14,13 +15,15 @@ export function fakeSheetRead(w: number, h: number, name: string, correction?: s
   const fixed = Boolean(correction);
   return {
     summary: `Stand-in reading of ${name} for testing. First floor plan; conditioned rectangle with a garage on the right.${fixed ? ` Correction applied: ${correction}` : ""}`,
-    sheet_kind: elev ? "elevation" : "floor_plan",
+    sheet_kind: elev ? "elevation" : roof ? "roof" : "floor_plan",
     sheet_number: name.slice(0, 10),
-    level: "first floor",
+    level: roof ? "roof" : "first floor",
     elevation_side: elev ? "front" : "none",
     scale: { text: '1/4" = 1\'-0"', feet_per_inch: 4 },
     dimension_check: { found: true, x1: x0, y1: y0 - 20, x2: x1, y2: y0 - 20, feet: 55, quote: "55'-0\"" },
-    assemblies: [
+    assemblies: roof
+      ? [{ assembly: "roof_line", instance: "main roof", points: [[x0, y0], [gx, y0], [gx, y1], [x0, y1]], height_ft: 0, pitch: 8, height_source: "plan", note: "" }]
+      : [
       { assembly: "exterior_walls", instance: "house", points: [[gx, y0], [x0, y0], [x0, y1], [gx, y1]], height_ft: 10, pitch: 0, height_source: "plan", note: "10' plate per section" },
       { assembly: "garage_partition_walls", instance: "garage wall", points: [[gx, y0], [gx, y1]], height_ft: 10, pitch: 0, height_source: "plan", note: "" },
       { assembly: "slab", instance: "first floor footprint", points: [[x0, y0], [gx, y0], [gx, y1], [x0, y1]], height_ft: 0, pitch: 0, height_source: "none", note: "" },

@@ -25,7 +25,8 @@ export type AssemblyKey =
   | "rim_joist_attic"
   | "garage_exterior_walls"
   | "sound_walls"
-  | "sound_floors";
+  | "sound_floors"
+  | "attic_gable_walls";
 
 /** line = length x height; area = flat area; sloped = flat area x the pitch factor. */
 export type Measure = "line" | "area" | "sloped";
@@ -155,7 +156,16 @@ export const ASSEMBLIES: Assembly[] = [
     what: "Floors between two conditioned levels that get sound insulation, only when the estimator says so.",
     material: "fiberglass_batts", thickness_in: null, area_code: "FL", color: "#38bdf8",
   },
+  {
+    key: "attic_gable_walls", n: 22, label: "Gable & dormer walls", between: "Sealed attic ↔ outdoors (gable ends, dormer walls)", measure: "line", height: DEFAULT_HEIGHT.demising,
+    what: "The vertical triangle walls of a sealed attic: a gable end above the top plate, and a dormer's face and cheek walls. Traced on the roof plan along the base of the wall, with the roof's pitch: the triangle comes from it.",
+    material: "open_cell", thickness_in: 5.5, area_code: "RL", color: "#ea580c",
+  },
 ];
+
+/** Walls traced as a line along their base, sized as a triangle from the roof pitch. */
+export const GABLE_KEYS: AssemblyKey[] = ["attic_demising_walls", "attic_gable_walls"];
+export const isGableKey = (k: string | null | undefined) => GABLE_KEYS.includes(k as AssemblyKey);
 
 export const ASSEMBLY_KEYS = ASSEMBLIES.map((a) => a.key) as AssemblyKey[];
 export const assemblyOf = (k: string | null | undefined) => ASSEMBLIES.find((a) => a.key === k) ?? null;
@@ -169,6 +179,7 @@ const BY_NAME: [RegExp, AssemblyKey][] = [
   [/^exterior wall/i, "exterior_walls"],
   [/^knee wall/i, "knee_walls"],
   [/^(attic )?demising/i, "attic_demising_walls"],
+  [/^(gable|dormer)/i, "attic_gable_walls"],
   [/^attic ceiling/i, "attic_ceilings"],
   [/^under deck/i, "under_decking"],
   [/^vault/i, "vaulted_ceilings"],

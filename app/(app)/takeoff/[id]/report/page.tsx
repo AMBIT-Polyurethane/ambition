@@ -7,7 +7,7 @@ import { PrintButton } from "@/components/print-button";
 import { dateShort } from "@/lib/format";
 import { loadReport } from "@/lib/takeoff/load";
 import { STATUS_TEXT, assembly, feetInches, isFoam, num, pitchFactor } from "@/lib/takeoff/calc";
-import { deleteTakeoff, saveTemplate, updateTakeoff } from "../../actions";
+import { deleteTakeoff, duplicateTakeoff, saveTemplate, updateTakeoff } from "../../actions";
 import { assemblyFor, assemblyOf, colorOf } from "@/lib/takeoff/assemblies";
 import { readSetup } from "@/lib/takeoff/setup";
 import { defaultPricing, estimate, readPricing } from "@/lib/takeoff/pricing";
@@ -247,6 +247,31 @@ export default async function TakeoffReportPage({ params, searchParams }: { para
             <input className="input" name="template_name" defaultValue={t.name} required maxLength={120} placeholder="The plan's name, e.g. Magnolia 2034" />
           </label>
           <Submit className="btn sm dark" pendingText="Saving…">Save as template</Submit>
+        </form>
+        <form action={duplicateTakeoff} className="row" style={{ gap: 10, marginTop: 18, flexWrap: "wrap", alignItems: "flex-end", borderTop: "1px solid var(--line)", paddingTop: 14 }}>
+          <input type="hidden" name="id" value={t.id} />
+          <label className="field grow" style={{ minWidth: 220 }}>
+            <span className="label">Duplicate this takeoff</span>
+            <input className="input" name="dup_name" defaultValue={`${t.name} (copy)`} required maxLength={120} />
+          </label>
+          <label className="field" style={{ minWidth: 220 }}>
+            <span className="label">Copy</span>
+            <select className="select" name="what" defaultValue="fresh">
+              <option value="fresh">The plans and job answers (read it again with AI)</option>
+              <option value="all">Everything (shapes and quantities too)</option>
+            </select>
+          </label>
+          {setup?.attic === "roof_deck" ? (
+            <label className="field" style={{ minWidth: 200 }}>
+              <span className="label">Garage attic in the copy</span>
+              <select className="select" name="garage" defaultValue="keep">
+                <option value="keep">Same as this one</option>
+                <option value="separate">Left out (demising wall)</option>
+                <option value="included">Included (roof line, ceiling, gables)</option>
+              </select>
+            </label>
+          ) : null}
+          <Submit className="btn sm dark" pendingText="Copying…">Duplicate</Submit>
         </form>
         <form action={deleteTakeoff} className="row" style={{ gap: 10, marginTop: 18, flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: 14 }}>
           <input type="hidden" name="id" value={t.id} />

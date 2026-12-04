@@ -5,7 +5,7 @@
 // - AI shapes start "unchecked" (dashed). Reading a sheet again replaces only its unchecked AI shapes:
 //   anything a person drew or edited stays, and a new shape that matches one of those is skipped.
 
-import { assemblyOf, type AssemblyKey } from "@/lib/takeoff/assemblies";
+import { assemblyOf, isGableKey, type AssemblyKey } from "@/lib/takeoff/assemblies";
 import type { ReadShape, SheetAi, SheetKind } from "@/lib/takeoff/ai-read";
 import { polygonArea, polylineLength, type Pt, type TItem, type TMark, type TSheet } from "@/lib/takeoff/calc";
 import { setupMaterial, slabTaken, type TakeoffSetup } from "@/lib/takeoff/setup";
@@ -75,7 +75,7 @@ export function counted(kind: SheetKind, level: string, a: AssemblyKey, ctx: Cou
     if (kind === "roof") return true;
     return kind === "floor_plan" && !ctx.roofLines;
   }
-  if (a === "attic_demising_walls") return kind === "roof" || (kind === "floor_plan" && !ctx.roofPlan);
+  if (isGableKey(a)) return kind === "roof" || (kind === "floor_plan" && !ctx.roofPlan);
   if (kind === "foundation") return a === "rim_joist_ambient";
   return kind === "floor_plan";
 }
@@ -89,7 +89,7 @@ const feetIn = (ft: number) => {
 function splitValue(s: ReadShape, pitch?: number | null): number | null {
   const def = assemblyOf(s.assembly)!;
   // A demising wall is a gable under the roof: its pitch sizes it.
-  if (s.assembly === "attic_demising_walls") return r2(s.pitch || pitch || TEAM_PITCH);
+  if (isGableKey(s.assembly)) return r2(s.pitch || pitch || TEAM_PITCH);
   if (def.measure === "line") return r2(s.height_ft ?? def.height ?? 0) || null;
   if (def.measure === "sloped") return r2(s.pitch ?? def.pitch ?? 0) || null;
   return null;
@@ -98,7 +98,7 @@ function splitValue(s: ReadShape, pitch?: number | null): number | null {
 function itemName(a: AssemblyKey, v: number | null): string {
   const def = assemblyOf(a)!;
   if (v === null) return def.label;
-  if (a === "attic_demising_walls") return `${def.label} · ${r2(v)}/12 gable`;
+  if (isGableKey(a)) return `${def.label} · ${r2(v)}/12 gable`;
   return def.measure === "line" ? `${def.label} · ${feetIn(v)}` : `${def.label} · ${r2(v)}/12`;
 }
 
@@ -108,7 +108,7 @@ function itemMatches(it: TItem, a: AssemblyKey, v: number | null): boolean {
   const def = assemblyOf(a)!;
   const isIt = it.assembly ? it.assembly === a : it.name.trim().toLowerCase().startsWith(def.label.toLowerCase());
   if (!isIt) return false;
-  if (a === "attic_demising_walls") return it.kind === "linear" && it.shape === "gable" && sameValue(it.pitch, v);
+  if (isGableKey(a)) return it.kind === "linear" && it.shape === "gable" && sameValue(it.pitch, v);
   if (def.measure === "line") return it.kind === "linear" && it.shape !== "gable" && sameValue(it.height_ft, v);
   if (def.measure === "sloped") return it.kind === "area" && sameValue(it.pitch, v);
   return it.kind === "area";
@@ -195,13 +195,13 @@ export function planApply(opts: {
       material: setupMaterial(opts.setup ?? null, s.assembly)?.material ?? def.material,
       thickness_in: setupMaterial(opts.setup ?? null, s.assembly) ? setupMaterial(opts.setup ?? null, s.assembly)!.thickness_in : def.thickness_in,
       r_value: null,
-      height_ft: s.assembly === "attic_demising_walls" ? null : line ? v ?? def.height ?? null : null,
-      pitch: s.assembly === "attic_demising_walls" || def.measure === "sloped" ? v ?? def.pitch ?? null : null,
+      height_ft: isGableKey(s.assembly) ? null : line ? v ?? def.height ?? null : null,
+      pitch: isGableKey(s.assembly) || def.measure === "sloped" ? v ?? def.pitch ?? null : null,
       deduct_sqft: 0,
       hidden: false,
       sort: ++sort,
       area_code: def.area_code,
-      shape: s.assembly === "attic_demising_walls" ? "gable" : null,
+      shape: isGableKey(s.assembly) ? "gable" : null,
       assembly: s.assembly,
       ai: true,
     };

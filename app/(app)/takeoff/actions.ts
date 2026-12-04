@@ -107,6 +107,49 @@ export async function deleteTakeoff(form: FormData) {
   redirect(`${back}${back.includes("?") ? "&" : "?"}${error ? "err=" + encodeURIComponent(error.message) : "msg=" + encodeURIComponent("Takeoff deleted.")}`);
 }
 
+/**
+ * Duplicate: a copy of this takeoff, with everything, or just the plans, sheets and job answers to read again with
+ * the AI (and, for a sealed attic, the garage attic answered another way: walled off or included).
+ */
+export async function duplicateTakeoff(form: FormData) {
+  const s = await team();
+  if (!s) return;
+  const id = clip(form.get("id"), 40);
+  if (!UUID.test(id)) return;
+  const name = clip(form.get("dup_name"), 120);
+  const back = `/takeoff/${id}/report`;
+  if (!name) redirect(`${back}?err=${encodeURIComponent("Name the copy.")}`);
+  const { data: src } = await s.supabase.from("takeoffs").select("*").eq("id", id).maybeSingle<Record<string, unknown>>();
+  if (!src) redirect(`/takeoff?err=${encodeURIComponent("That takeoff isn't there any more.")}`);
+  const fresh = form.get("what") === "fresh";
+  const garage = clip(form.get("garage"), 20);
+  let setup: unknown = undefined;
+  if (src!.setup && typeof src!.setup === "object" && (garage === "separate" || garage === "included")) {
+    setup = { ...(src!.setup as Record<string, unknown>), garage_attic: garage, at: new Date().toISOString() };
+  }
+  const made = await copyTakeoff(
+    s.supabase,
+    id,
+    {
+      name,
+      customer: (src!.customer as string | null) ?? null,
+      address: (src!.address as string | null) ?? null,
+      due_date: (src!.due_date as string | null) ?? null,
+      is_template: false,
+      ops_company_id: (src!.ops_company_id as string | null) ?? null,
+      lead_id: (src!.lead_id as string | null) ?? null,
+      ops_customer_id: (src!.ops_customer_id as string | null) ?? null,
+      created_by: s.user.id,
+      created_by_name: s.profile!.full_name || s.profile!.email,
+      setup,
+    },
+    { fresh },
+  );
+  if ("error" in made) redirect(`${back}?err=${encodeURIComponent(made.error)}`);
+  revalidatePath("/takeoff");
+  redirect(`/takeoff/${made.id}?msg=${encodeURIComponent(fresh ? "Copied the plans and job answers. Tap Read plan set with AI to read it again." : "Copied. Change what's different.")}`);
+}
+
 /** Saves a copy of this takeoff as a template (plans, shapes and quantities), for plans built over and over. */
 export async function saveTemplate(form: FormData) {
   const s = await team();

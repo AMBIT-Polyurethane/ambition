@@ -1,7 +1,7 @@
 // What the takeoff AI returns for one plan sheet (shapes in pixels of the picture it was shown), the
 // cross-sheet check, and how a reading is cleaned up. Client-safe: the workspace draws from these.
 
-import { ASSEMBLY_KEYS, assemblyOf, type AssemblyKey } from "@/lib/takeoff/assemblies";
+import { ASSEMBLY_KEYS, assemblyOf, isGableKey, type AssemblyKey } from "@/lib/takeoff/assemblies";
 
 export const SHEET_KINDS = ["floor_plan", "foundation", "elevation", "section", "roof", "schedule", "site", "cover", "mep", "other"] as const;
 export type SheetKind = (typeof SHEET_KINDS)[number];
@@ -151,7 +151,7 @@ export function cleanRead(raw: unknown, w: number, h: number): SheetRead {
       shape: line ? "line" : "polygon",
       points: pts,
       height_ft: line ? hgt : null,
-      pitch: def.measure === "sloped" || def.key === "attic_demising_walls" ? pitch : null,
+      pitch: def.measure === "sloped" || isGableKey(def.key) ? pitch : null,
       source: pick(x.height_source ?? x.source, ["plan", "default", "none"] as const, "none"),
       note: str(x.note, 240),
     });

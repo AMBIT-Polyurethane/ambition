@@ -19,7 +19,7 @@ Insulation contractors bid GROSS wall area (wall length × height, windows and d
 What to trace on each kind of sheet:
 - Floor plan: exterior walls (outside face, a corner at every jog), garage partition walls, knee walls (tray and coffered risers, walls between a lower and a higher ceiling, bonus-room walls facing the attic), every ceiling area over the rooms it covers (attic ceilings under a vented attic; vaulted, cathedral, sloped and tray parts as separate areas; under decking below an HVAC platform; garage ceiling only under a sealed attic), floor over garage and floor over ambient on upper floors, rim joists between floors. On the lowest conditioned floor, also trace the slab (only when the job answers don't say the slab gets no spray foam): the conditioned footprint only (garage, porches and patios left out), its outline is its perimeter. Attic demising walls are NOT traced on floor plans (they go on the roof plan) unless the job answers say there's no roof plan.
 - Foundation plan: the slab outline (conditioned footprint only) and foundation or stem walls.
-- Roof plan: roof line and garage roof line planes only when the attic (or the attic over the garage) is sealed / encapsulated; stop at the exterior wall line, no overhangs. Attic demising walls (sealed attic only, where the job answers say the garage or porch attic is NOT included): a line across the roof where the sealed house attic meets the vented garage or porch attic, right over the wall that separates them; its length is the bottom of a gable-shaped wall, so give the roof pitch there (rise per 12) and height 0.
+- Roof plan: roof line and garage roof line planes only when the attic (or the attic over the garage) is sealed / encapsulated; stop at the exterior wall line, no overhangs. Attic demising walls (sealed attic only, where the job answers say the garage or porch attic is NOT included): a line across the roof where the sealed house attic meets the vented garage or porch attic, right over the wall that separates them; its length is the bottom of a gable-shaped wall, so give the roof pitch there (rise per 12) and height 0. Gable & dormer walls (attic_gable_walls, only where the job answers say so, e.g. a garage attic included in the sealed envelope): a line along the base of each gable end and dormer wall, with the pitch. On every roof plan, find the garage first (match the building outline to the first floor plan: the roof plan rarely labels it) and say in notes where it is.
 - Elevations and sections: trace only what helps check a height or shape (they're kept for reference and never counted). Read plate heights, ceiling heights and pitches into facts.
 - Schedules, notes, site plans: no shapes. Read facts only.
 
@@ -234,4 +234,46 @@ export const PAINT_SCHEMA = {
     },
   },
   required: ["elevations"],
+} as const;
+
+// ------------------------------------------------------------------ the garage check (after a plan set is read)
+/**
+ * A roof plan read in parts can miss the garage (it's rarely labeled there). This look puts the first floor plan
+ * (garage labeled) next to the whole roof plan and traces only the garage's part of the envelope.
+ */
+export function garageSystem(mode: "separate" | "included"): string {
+  return [
+    "You are AMBIT Intelligence's takeoff AI, doing one focused check for a spray foam takeoff.",
+    "Picture 1 is a FLOOR PLAN of the house where the attached garage is labeled. Picture 2 is the ROOF PLAN of the same house. Find the garage on picture 1, then find the same part of the building on picture 2: plans in a set are almost always drawn the same way up, so match the building's outline (bump-outs, jogs, porches) and the garage's position. The garage roof is the roof over that footprint.",
+    "The attic is ENCAPSULATED (spray foam at the roof deck).",
+    mode === "separate"
+      ? "The garage attic is NOT part of the sealed attic. Trace on picture 2 the attic demising wall: a line (assembly attic_demising_walls, instance \"garage\") along the wall between the house and the garage, where the sealed house attic meets the vented garage attic. It runs over the wall that separates them on the floor plan. Where living space sits over that wall (a second floor or bonus room), skip that part: there's no attic there. Give pitch = the roof's pitch (rise per 12) at that wall, and say in note where you put it. Don't trace roof planes."
+      : "The garage attic IS part of the sealed attic. Trace on picture 2: (1) garage_roof_line: one polygon per roof plane over the garage (dormer roofs too), stopping at the garage's exterior wall line (no overhangs), each with its pitch (rise per 12); (2) attic_gable_walls: a line along the base of each gable end of the garage roof and along each dormer's face and cheek walls, with the pitch of that roof. Don't trace a demising wall between the house and the garage: there isn't one.",
+    "Give every coordinate in pixels of picture 2 (origin top-left, x to the right, y down). If you can't find the garage on picture 2 with confidence, set garage_found false, trace nothing and say why.",
+  ].join("\n");
+}
+
+const gxy = { type: "array", items: { type: "array", items: { type: "number" } }, description: "[[x, y], ...] in pixels of picture 2" };
+export const GARAGE_SCHEMA = {
+  type: "object",
+  properties: {
+    garage_found: { type: "boolean" },
+    where: { type: "string", description: "Where the garage is on picture 1 and on picture 2, in a few words" },
+    shapes: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          assembly: { type: "string", enum: ["attic_demising_walls", "garage_roof_line", "attic_gable_walls"] },
+          instance: { type: "string" },
+          points: gxy,
+          pitch: { type: "number", description: "Rise per 12" },
+          note: { type: "string" },
+        },
+        required: ["assembly", "instance", "points", "pitch", "note"],
+      },
+    },
+    notes: { type: "array", items: { type: "string" } },
+  },
+  required: ["garage_found", "where", "shapes", "notes"],
 } as const;

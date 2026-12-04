@@ -11,7 +11,7 @@ import { num } from "@/lib/takeoff/calc";
 // (accept, discard, tell it what it got wrong and remember it) and the alerts.
 
 type SheetLite = { id: string; name: string | null; page: number; ai?: SheetAi | null };
-export type RunState = { phase: "reading" | "checking" | "painting" | "done"; sheets: Record<string, { state: "waiting" | "reading" | "done" | "error"; msg?: string }>; cost: number };
+export type RunState = { phase: "reading" | "garage" | "checking" | "painting" | "done"; sheets: Record<string, { state: "waiting" | "reading" | "done" | "error"; msg?: string }>; cost: number };
 
 const cents = (c: number) => (c >= 100 ? `$${num(c / 100, 2)}` : `${num(c, 1)}¢`);
 
@@ -86,7 +86,9 @@ export function AiReadDialog({
               {busy ? <LoaderCircle size={18} className="spin" /> : <Check size={18} />}
               {run.phase === "reading"
                 ? `Reading sheets: ${done} of ${Object.keys(run.sheets).length} done…`
-                : run.phase === "checking"
+                : run.phase === "garage"
+                  ? "Finding the garage on the roof plan…"
+                  : run.phase === "checking"
                   ? "Checking the sheets against each other…"
                   : run.phase === "painting"
                     ? "Painting the envelope on the elevations…"

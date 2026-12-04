@@ -5,7 +5,7 @@ import sharp from "sharp";
 import { revalidatePath } from "next/cache";
 import { takeoffAccess, type TakeoffAccess } from "@/lib/takeoff/access";
 import { ClaudeStop, claudeReady, costCents, friendlyClaudeError, streamForm } from "@/lib/ai/claude";
-import { CORRECTION_TEMPLATE, PAINT_SCHEMA, PAINT_SYSTEM, RECONCILE_SCHEMA, RECONCILE_SYSTEM, SHEET_SCHEMA, SHEET_SYSTEM, rulesBlock, tileIntro } from "@/lib/takeoff/ai-prompts";
+import { CORRECTION_TEMPLATE, GARAGE_SCHEMA, PAINT_SCHEMA, PAINT_SYSTEM, RECONCILE_SCHEMA, RECONCILE_SYSTEM, SHEET_SCHEMA, SHEET_SYSTEM, garageSystem, rulesBlock, tileIntro } from "@/lib/takeoff/ai-prompts";
 import { PAINT_KEYS, paintColorKey, type PaintFace, type PaintKey, type PaintOpening, type SheetPaint } from "@/lib/takeoff/paint";
 import { assemblyFor, assemblyOf, type AssemblyKey } from "@/lib/takeoff/assemblies";
 import { readSetup, setupPrompt } from "@/lib/takeoff/setup";
@@ -66,7 +66,7 @@ function systemFor(t: TakeoffRow, rules: string): Anthropic.Messages.TextBlockPa
   return system;
 }
 
-async function log(a: TakeoffAccess, t: TakeoffRow, row: { sheet_id?: string | null; sheet_name?: string | null; kind: "read" | "correct" | "reconcile" | "paint"; model: string; ok: boolean; error?: string | null; usage?: Anthropic.Messages.Usage | null; ms?: number; rules?: number; result?: unknown }) {
+async function log(a: TakeoffAccess, t: TakeoffRow, row: { sheet_id?: string | null; sheet_name?: string | null; kind: "read" | "correct" | "reconcile" | "paint" | "garage"; model: string; ok: boolean; error?: string | null; usage?: Anthropic.Messages.Usage | null; ms?: number; rules?: number; result?: unknown }) {
   await a.supabase.from("takeoff_ai_calls").insert({
     takeoff_id: t.id,
     sheet_id: row.sheet_id ?? null,
@@ -606,5 +606,118 @@ function fakePaint(w: number, h: number) {
         openings: [win(x0 + 40, yMid + 20), win(x0 + 200, yMid + 20), win(x0 + 40, yTop + 20), { kind: "door", x1: Math.round((x0 + x1) / 2), y1: yMid + 12, x2: Math.round((x0 + x1) / 2) + 40, y2: yBot }],
       },
     ],
+  };
+}
+
+// ------------------------------------------------------------------ the garage check
+export type GarageInput = {
+  roof_sheet_id: string;
+  floor_sheet_id: string;
+  /** The whole roof plan and the floor plan with the garage, as JPEG data URLs. */
+  roof: string;
+  floor: string;
+  /** Pixels of the roof picture per PDF point. */
+  px_per_pt: number;
+};
+export type GarageShape = { assembly: "attic_demising_walls" | "garage_roof_line" | "attic_gable_walls"; instance: string; points: [number, number][]; pitch: number | null; note: string };
+export type GarageResult = { ok: true; found: boolean; where: string; shapes: GarageShape[]; notes: string[]; w: number; h: number; cost_cents: number } | { ok: false; error: string };
+
+/**
+ * The garage's part of the envelope, from the floor plan and the roof plan side by side: the demising wall when
+ * the garage attic is left out, or the garage roof line and its gable and dormer walls when it's included.
+ * Nothing is saved here: the browser adds the shapes to the roof plan's reading.
+ */
+export async function garageCheckAi(takeoffId: string, input: GarageInput): Promise<GarageResult> {
+  const l = await load(takeoffId);
+  if ("error" in l) return { ok: false, error: l.error };
+  const { a, t } = l;
+  const setup = readSetup(t.setup);
+  const mode = setup?.attic === "roof_deck" && (setup.garage_attic === "separate" || setup.garage_attic === "included") ? setup.garage_attic : null;
+  if (!mode) return { ok: false, error: "The job setup doesn't call for a garage check (sealed attic with a garage attic)." };
+  if (!UUID.test(input.roof_sheet_id) || !UUID.test(input.floor_sheet_id)) return { ok: false, error: "Sheet not found." };
+  const { data: rows } = await a.supabase.from("takeoff_sheets").select("id, name, page").eq("takeoff_id", t.id).in("id", [input.roof_sheet_id, input.floor_sheet_id]);
+  if ((rows ?? []).length < 2) return { ok: false, error: "Sheet not found." };
+  if (!claudeReady() && !fake()) return { ok: false, error: "The AI isn't set up in this app yet (ANTHROPIC_API_KEY)." };
+  const r = dataUrl.exec(input.roof ?? "");
+  const f = dataUrl.exec(input.floor ?? "");
+  if (!r || !f || r[2].length + f[2].length > 3_900_000) return { ok: false, error: "The plan pictures didn't come through (too big)." };
+  let w = 0;
+  let h = 0;
+  try {
+    const meta = await sharp(Buffer.from(r[2], "base64")).metadata();
+    w = meta.width ?? 0;
+    h = meta.height ?? 0;
+  } catch {
+    // checked below
+  }
+  if (!w || !h) return { ok: false, error: "The roof plan picture didn't come through." };
+  const roofName = (rows ?? []).find((x) => x.id === input.roof_sheet_id)?.name ?? "roof plan";
+  const model = fake() ? "stand-in" : PLAN_MODEL();
+  let raw: unknown;
+  let usage: Anthropic.Messages.Usage | null = null;
+  let ms = 0;
+  try {
+    if (fake()) {
+      raw = {
+        garage_found: true,
+        where: "Stand-in: the right side of the building.",
+        shapes:
+          mode === "separate"
+            ? [{ assembly: "attic_demising_walls", instance: "garage", points: [[w * 0.7, h * 0.3], [w * 0.7, h * 0.6]], pitch: 8, note: "Stand-in garage demising wall." }]
+            : [
+                { assembly: "garage_roof_line", instance: "garage", points: [[w * 0.7, h * 0.3], [w * 0.9, h * 0.3], [w * 0.9, h * 0.6], [w * 0.7, h * 0.6]], pitch: 8, note: "Stand-in garage roof." },
+                { assembly: "attic_gable_walls", instance: "garage gable", points: [[w * 0.9, h * 0.3], [w * 0.9, h * 0.6]], pitch: 8, note: "Stand-in gable end." },
+              ],
+        notes: [],
+      };
+    } else {
+      const job = setupPrompt(setup);
+      const out = await streamForm<Record<string, unknown>>({
+        model,
+        maxTokens: 16000,
+        system: [{ type: "text", text: garageSystem(mode) }, ...(job ? [{ type: "text" as const, text: job }] : [])],
+        content: [
+          { type: "text", text: `Picture 1: the floor plan with the garage. Picture 2: the roof plan (${roofName}), exactly ${w} × ${h} pixels.` },
+          { type: "image", source: { type: "base64", media_type: f[1] === "png" ? "image/png" : "image/jpeg", data: f[2] } },
+          { type: "image", source: { type: "base64", media_type: r[1] === "png" ? "image/png" : "image/jpeg", data: r[2] } },
+        ],
+        schema: GARAGE_SCHEMA as unknown as Record<string, unknown>,
+        effort: "high",
+        guardImages: true,
+      });
+      raw = out.data;
+      usage = out.usage;
+      ms = out.ms;
+    }
+  } catch (e) {
+    await log(a, t, { sheet_id: input.roof_sheet_id, sheet_name: `${roofName} · garage check`, kind: "garage", model, ok: false, error: e instanceof Error ? e.message : String(e) });
+    return { ok: false, error: e instanceof ClaudeStop ? e.message : friendlyClaudeError(e) };
+  }
+  const x = (raw ?? {}) as { garage_found?: unknown; where?: unknown; shapes?: unknown; notes?: unknown };
+  const allowed = mode === "separate" ? ["attic_demising_walls"] : ["garage_roof_line", "attic_gable_walls"];
+  const shapes: GarageShape[] = [];
+  for (const s of Array.isArray(x.shapes) ? x.shapes.slice(0, 40) : []) {
+    const o = (s ?? {}) as Record<string, unknown>;
+    const asm = String(o.assembly ?? "");
+    if (!allowed.includes(asm)) continue;
+    const pts = (Array.isArray(o.points) ? o.points : [])
+      .map((p) => (Array.isArray(p) ? [Number(p[0]), Number(p[1])] : [NaN, NaN]) as [number, number])
+      .filter(([px, py]) => Number.isFinite(px) && Number.isFinite(py))
+      .map(([px, py]) => [Math.max(0, Math.min(w, px)), Math.max(0, Math.min(h, py))] as [number, number]);
+    if (asm === "garage_roof_line" ? pts.length < 3 : pts.length < 2) continue;
+    const pitch = Number(o.pitch);
+    shapes.push({ assembly: asm as GarageShape["assembly"], instance: String(o.instance ?? "garage").slice(0, 80), points: pts, pitch: Number.isFinite(pitch) && pitch >= 0.5 && pitch <= 30 ? pitch : null, note: String(o.note ?? "").slice(0, 240) });
+  }
+  const found = x.garage_found === true && shapes.length > 0;
+  await log(a, t, { sheet_id: input.roof_sheet_id, sheet_name: `${roofName} · garage check`, kind: "garage", model, ok: true, usage, ms, result: raw });
+  return {
+    ok: true,
+    found,
+    where: String(x.where ?? "").slice(0, 300),
+    shapes: found ? shapes : [],
+    notes: (Array.isArray(x.notes) ? x.notes : []).map((n) => String(n).slice(0, 300)).slice(0, 10),
+    w,
+    h,
+    cost_cents: usage ? costCents(model, usage) : 0,
   };
 }

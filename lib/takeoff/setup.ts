@@ -144,8 +144,14 @@ export function setupPrompt(s: TakeoffSetup | null): string {
   }
   if (s.attic === "roof_deck") {
     out.push("- The attic is ENCAPSULATED (spray foam at the roof deck): trace roof_line on the roof (stop at the exterior wall line, no overhangs). Don't trace attic_ceilings: the ceilings under a sealed attic aren't insulated. Knee walls and demising walls still apply where a vented space remains.");
-    if (s.garage_attic === "included") out.push("- The garage attic is included in the encapsulation: trace garage_roof_line for the roof over the garage and the garage_ceiling. No demising wall between the house attic and the garage attic.");
-    if (s.garage_attic === "separate") out.push("- The garage attic is NOT included: trace an attic_demising_walls line (vertical wall in the attic) where the house attic meets the garage attic. No garage_roof_line, no garage_ceiling.");
+    if (s.garage_attic === "included")
+      out.push(
+        "- The garage attic is INCLUDED in the encapsulation: on the roof plan trace garage_roof_line for every roof plane over the garage (dormer roofs too), and attic_gable_walls for the garage attic's gable ends and its dormer face and cheek walls (a line along the base, with the roof pitch). On the floor plan trace the garage_ceiling (the garage's area). There is NO demising wall between the house attic and the garage attic.",
+      );
+    if (s.garage_attic === "separate")
+      out.push(
+        "- The garage attic is NOT included: trace an attic_demising_walls line (vertical wall in the attic) where the house attic meets the garage attic, with the instance \"garage\". The roof plan usually doesn't label the garage: find it on the first floor plan and match the building's outline. No garage_roof_line, no garage_ceiling.",
+      );
     if (s.porch_attic === "included") out.push("- Porch attics are included in the encapsulation: the roof over the porches is part of roof_line.");
     if (s.porch_attic === "separate") out.push("- Porch attics are NOT included: trace an attic_demising_walls line where the house attic meets each porch attic. The porch roof is not roof_line.");
   } else {
@@ -171,7 +177,7 @@ export function setupPrompt(s: TakeoffSetup | null): string {
   return out.join("\n");
 }
 
-const WALLS: AssemblyKey[] = ["exterior_walls", "garage_partition_walls", "garage_exterior_walls", "knee_walls", "attic_demising_walls", "sound_walls"];
+const WALLS: AssemblyKey[] = ["exterior_walls", "garage_partition_walls", "garage_exterior_walls", "knee_walls", "attic_demising_walls", "attic_gable_walls", "sound_walls"];
 const FLOORS: AssemblyKey[] = ["floor_over_ambient", "floor_over_garage", "sound_floors"];
 const CEILINGS: AssemblyKey[] = ["attic_ceilings", "under_decking", "vaulted_ceilings", "cathedral_ceilings", "sloped_ceilings", "roof_line", "garage_roof_line", "garage_ceiling"];
 const ROOF: AssemblyKey[] = ["roof_line", "garage_roof_line", "sloped_ceilings"];

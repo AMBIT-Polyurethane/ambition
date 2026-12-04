@@ -3,7 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 // Copies a takeoff with everything in it: plan files (copied in storage), sheets (with their AI readings),
 // items, shapes, and windows and doors. Used for templates (save one, start a new takeoff from one): no AI
-// call is needed, the copy is checked and adjusted.
+// call is needed, the copy is checked and adjusted. "Duplicate" uses it too, and can copy only the plans,
+// sheets and job answers (fresh) so the copy is read again with the AI, with other job answers.
 
 type Fields = {
   name: string;
@@ -18,15 +19,23 @@ type Fields = {
   ops_customer_id?: string | null;
   created_by: string;
   created_by_name: string;
+  /** The job answers (0133) for the copy; leave out to keep the original's. */
+  setup?: unknown;
+};
+
+type Opts = {
+  /** Only the plans, sheets (names, scales, which to skip) and job answers: no AI readings, shapes or quantities. */
+  fresh?: boolean;
 };
 
 /** A row without some columns (they're filled in again: created_at gets now()). */
 const without = (r: Record<string, unknown>, ...keys: string[]) => Object.fromEntries(Object.entries(r).filter(([k]) => !keys.includes(k)));
 const chunk = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 
-export async function copyTakeoff(db: SupabaseClient, srcId: string, f: Fields): Promise<{ id: string } | { error: string }> {
-  const { data: src } = await db.from("takeoffs").select("id, builder, notes, ai_scan, ai_read, ops_company_id").eq("id", srcId).maybeSingle();
+export async function copyTakeoff(db: SupabaseClient, srcId: string, f: Fields, o: Opts = {}): Promise<{ id: string } | { error: string }> {
+  const { data: src } = await db.from("takeoffs").select("*").eq("id", srcId).maybeSingle();
   if (!src) return { error: "That takeoff or template isn't there any more." };
+  const fresh = !!o.fresh;
   const [{ data: files }, { data: sheets }, { data: items }, { data: comps }] = await Promise.all([
     db.from("takeoff_files").select("*").eq("takeoff_id", srcId),
     db.from("takeoff_sheets").select("*").eq("takeoff_id", srcId),
@@ -40,9 +49,15 @@ export async function copyTakeoff(db: SupabaseClient, srcId: string, f: Fields):
     if (!data || data.length < 1000) break;
   }
 
+  // The newer columns (job answers 0133, estimate numbers 0135) come along when the database has them.
+  const extra: Record<string, unknown> = {};
+  if ("setup" in src) extra.setup = f.setup !== undefined ? f.setup : src.setup;
+  if ("pricing" in src) extra.pricing = src.pricing;
+  const { setup: _s, ...fields } = f;
+  void _s;
   const { data: made, error } = await db
     .from("takeoffs")
-    .insert({ ...f, builder: src.builder, notes: f.is_template ? src.notes : null, ai_scan: src.ai_scan, ai_read: src.ai_read })
+    .insert({ ...fields, ...extra, builder: src.builder, notes: f.is_template ? src.notes : null, ai_scan: src.ai_scan, ai_read: fresh ? null : src.ai_read })
     .select("id")
     .single<{ id: string }>();
   if (error || !made) return { error: error?.message ?? "Couldn't make the copy." };
@@ -67,12 +82,18 @@ export async function copyTakeoff(db: SupabaseClient, srcId: string, f: Fields):
   const sheetRows = ((sheets ?? []) as Record<string, unknown>[]).map((s) => {
     const nid = crypto.randomUUID();
     sheetId.set(String(s.id), nid);
-    return { ...s, id: nid, takeoff_id: id, file_id: fileId.get(String(s.file_id)) };
+    return { ...s, id: nid, takeoff_id: id, file_id: fileId.get(String(s.file_id)), ...(fresh ? { ai: null, ...("paint" in s ? { paint: null } : {}) } : {}) };
   });
   for (const c of chunk(sheetRows, 200)) {
     const { error: e } = await db.from("takeoff_sheets").insert(c);
     if (e) return fail(e.message);
   }
+  // The overlay (0135) points at sheets: point it at the copies.
+  if (!fresh && "overlay" in src && src.overlay && typeof src.overlay === "object") {
+    const ov = JSON.parse(JSON.stringify(src.overlay).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, (m) => sheetId.get(m) ?? m));
+    await db.from("takeoffs").update({ overlay: ov }).eq("id", id);
+  }
+  if (fresh) return { id };
   const itemId = new Map<string, string>();
   const itemRows = ((items ?? []) as Record<string, unknown>[]).map((i) => {
     const nid = crypto.randomUUID();

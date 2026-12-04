@@ -45,7 +45,7 @@ import { TEAM_PITCH } from "@/lib/takeoff/guide";
 import { PrescanDialog } from "@/components/takeoff/prescan";
 import type { ScanResult } from "@/lib/takeoff/prescan";
 import { AiReadDialog, AiSheetCard, AlertsTab, type RunState } from "@/components/takeoff/ai-panel";
-import { checkAlert, paintElevationAi, readSheetAi, readTileAi, reconcileAi, saveSheetAi, setTakeoffBuilder, type ReadInput, type ReadResult } from "@/app/(app)/takeoff/ai-actions";
+import { checkAlert, garageCheckAi, paintElevationAi, readSheetAi, readTileAi, reconcileAi, saveSheetAi, setTakeoffBuilder, type ReadInput, type ReadResult } from "@/app/(app)/takeoff/ai-actions";
 import { isElevation, paintColor, painted, readPaint, takenAssemblies } from "@/lib/takeoff/paint";
 import { ASSEMBLIES, assemblyFor, assemblyOf, colorOf, type AssemblyKey } from "@/lib/takeoff/assemblies";
 import { readSetup, setupLines, setupMaterial, slabTaken, type TakeoffSetup } from "@/lib/takeoff/setup";
@@ -58,7 +58,7 @@ import { footprint, overhangs, place, readOverlay, unplace, type FloorOverlay } 
 import { defaultPricing, estimate, hubPerSqft, type TakeoffPricing } from "@/lib/takeoff/pricing";
 import { packageMath, priceAt, type CostBook } from "@/lib/ops/cost-hub";
 import { planApply, type ApplyPlan, type ComponentRow, type SheetWithAi } from "@/lib/takeoff/ai-apply";
-import type { SheetAi, TakeoffAi } from "@/lib/takeoff/ai-read";
+import type { ReadShape, SheetAi, TakeoffAi } from "@/lib/takeoff/ai-read";
 import {
   COLORS,
   MATERIALS,
@@ -205,6 +205,7 @@ const PRESETS: { label: string; item: Draft }[] = [
   { label: "Garage partition walls", item: { assembly: "garage_partition_walls", name: "Garage partition walls", kind: "linear", material: "fiberglass_batts", height_ft: 9, area_code: "EW" } },
   { label: "Knee walls", item: { assembly: "knee_walls", name: "Knee walls", kind: "linear", material: "open_cell", thickness_in: 5.5, height_ft: 4, area_code: "KW" } },
   { label: "Attic demising wall", item: { assembly: "attic_demising_walls", name: "Attic demising wall", kind: "linear", material: "open_cell", thickness_in: 5.5, shape: "gable", pitch: TEAM_PITCH, area_code: "RL" } },
+  { label: "Gable or dormer wall", item: { assembly: "attic_gable_walls", name: "Gable & dormer walls", kind: "linear", material: "open_cell", thickness_in: 5.5, shape: "gable", pitch: TEAM_PITCH, area_code: "RL" } },
   { label: "Foundation walls", item: { assembly: "foundation_walls", name: "Foundation walls", kind: "linear", material: "closed_cell", thickness_in: 2, height_ft: 8 } },
   { label: "Rim joist to outdoors", item: { assembly: "rim_joist_ambient", name: "Rim joist to outdoors", kind: "linear", material: "closed_cell", thickness_in: 3, height_ft: 11.25 / 12, area_code: "RJ" } },
   { label: "Rim joist to attic", item: { assembly: "rim_joist_attic", name: "Rim joist to attic", kind: "linear", material: "closed_cell", thickness_in: 3, height_ft: 11.25 / 12, area_code: "RJ" } },
@@ -1490,6 +1491,66 @@ export function TakeoffWorkspace(props: {
     };
   };
 
+  /** A whole sheet, small (for a look that puts two sheets side by side). */
+  const renderSmall = async (sh: SheetWithAi, edge = 1400) => {
+    const doc = await loadDoc(sh.file_id);
+    const page = await doc.getPage(sh.page);
+    const base = page.getViewport({ scale: 1 });
+    const scale = edge / Math.max(base.width, base.height);
+    const vp = page.getViewport({ scale });
+    const c = document.createElement("canvas");
+    c.width = Math.floor(vp.width);
+    c.height = Math.floor(vp.height);
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvas: c, viewport: vp }).promise;
+    page.cleanup();
+    let image = c.toDataURL("image/jpeg", 0.75);
+    for (const q of [0.6, 0.45]) if (image.length > 1_800_000) image = c.toDataURL("image/jpeg", q);
+    return { image, px_per_pt: c.width / base.width };
+  };
+
+  /**
+   * The garage check (sealed attic with a garage attic): a roof plan read in parts can miss the garage, since it's
+   * rarely labeled there. The first floor plan and the roof plan go to the AI side by side, and what it finds joins
+   * the roof plan's reading: the demising wall (garage attic left out) or the garage roof line with its gable and
+   * dormer walls (garage attic included). Skipped when the roof plan already has them.
+   */
+  const garageCheck = async (work: Work): Promise<{ work: Work; note: string | null } | null> => {
+    const mode = setup?.attic === "roof_deck" && (setup.garage_attic === "separate" || setup.garage_attic === "included") ? setup.garage_attic : null;
+    if (!mode) return null;
+    const roof = work.sheets.find((x) => x.ai?.read.sheet_kind === "roof");
+    if (!roof?.ai) return null;
+    const has = roof.ai.read.assemblies.some((a) => (mode === "separate" ? a.assembly === "attic_demising_walls" && /garage/i.test(a.instance) : a.assembly === "garage_roof_line"));
+    if (has) return null;
+    const floors = work.sheets.filter((x) => x.ai?.read.sheet_kind === "floor_plan");
+    const withGarage = floors.filter((x) => x.ai!.read.assemblies.some((a) => a.assembly === "garage_partition_walls" || a.assembly === "garage_ceiling"));
+    const floor = withGarage.find((x) => !/second|2nd|upper|third|3rd|bonus/i.test(x.ai!.read.level)) ?? withGarage[0] ?? floors.find((x) => /first|1st|main|ground/i.test(x.ai!.read.level)) ?? floors[0];
+    if (!floor) return null;
+    const [rp, fp] = await Promise.all([renderSmall(roof), renderSmall(floor, 1200)]);
+    const res = await garageCheckAi(t.id, { roof_sheet_id: roof.id, floor_sheet_id: floor.id, roof: rp.image, floor: fp.image, px_per_pt: rp.px_per_pt });
+    if (!res.ok) return { work, note: `Garage check didn't run: ${res.error}` };
+    if (!res.found) return { work, note: `Garage check: the garage wasn't found on ${roof.name || "the roof plan"}${res.notes[0] ? ` (${res.notes[0]})` : ""}. Trace the garage ${mode === "separate" ? "demising wall" : "roof line"} by hand.` };
+    const k = roof.ai.px_per_pt / rp.px_per_pt;
+    const added: ReadShape[] = res.shapes.map((x) => ({
+      assembly: x.assembly,
+      instance: x.instance || "garage",
+      shape: x.assembly === "garage_roof_line" ? "polygon" : "line",
+      points: x.points.map(([px, py]) => [Math.round(px * k * 10) / 10, Math.round(py * k * 10) / 10] as [number, number]),
+      height_ft: null,
+      pitch: x.pitch,
+      source: "plan",
+      note: `Garage check: ${x.note}`.slice(0, 240),
+    }));
+    const ai: SheetAi = { ...roof.ai, cost_cents: Math.round((roof.ai.cost_cents + res.cost_cents) * 1000) / 1000, read: { ...roof.ai.read, assemblies: [...roof.ai.read.assemblies, ...added], notes: [...roof.ai.read.notes, `Garage check: ${res.where}`] } };
+    const saved = await saveSheetAi(t.id, roof.id, ai);
+    if (!saved.ok) return { work, note: `Garage check didn't save: ${saved.error}` };
+    const next = (await applyAi(roof, saved.ai, work)).work;
+    setSheets((l) => l.map((x) => (x.id === roof.id ? { ...x, ai: saved.ai } : x)));
+    return { work: next, note: `Garage check: added ${added.length} ${mode === "separate" ? "garage demising wall" : "garage roof line / gable"} shape${added.length === 1 ? "" : "s"} on ${roof.name || "the roof plan"}.` };
+  };
+
   const recheck = async () => {
     setChecking(true);
     const rec = await reconcileAi(t.id);
@@ -1540,6 +1601,19 @@ export function TakeoffWorkspace(props: {
       if (ai) work = (await applyAi(sh, ai, work)).work;
     }
     setSheets((l) => l.map((x) => (got.has(x.id) ? { ...x, ai: got.get(x.id)! } : x)));
+    if (got.size && setup?.attic === "roof_deck" && (setup.garage_attic === "separate" || setup.garage_attic === "included")) {
+      st.phase = "garage";
+      show();
+      try {
+        const g = await garageCheck(work);
+        if (g) {
+          work = g.work;
+          if (g.note) flash(/didn't|wasn't/.test(g.note) ? "err" : "ok", g.note);
+        }
+      } catch (e) {
+        flash("err", `Garage check didn't run: ${e instanceof Error ? e.message : "error"}`);
+      }
+    }
     if (got.size) {
       st.phase = "checking";
       show();
