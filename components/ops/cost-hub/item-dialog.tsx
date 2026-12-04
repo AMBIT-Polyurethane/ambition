@@ -1,0 +1,231 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { X } from "lucide-react";
+import { CATEGORIES, LABOR_UNITS, UNITS, buyCost, itemMargin, marginDefault, priceAt, type HubProduct } from "@/lib/ops/cost-hub";
+import { removeItem, saveItem, type ItemInput } from "@/app/(app)/ops/cost-hub/actions";
+import { Note, NumIn, m2, m3, num, s, useSave } from "./shared";
+
+const BIG = ["case", "box", "bundle", "pallet", "pack"];
+
+function fromProduct(p: HubProduct | null, type: "product" | "service"): ItemInput {
+  if (!p)
+    return { id: null, item_type: type, name: "", sku: "", category: type === "service" ? "other" : "air_seal", foam_kind: "foam_oc", labor_from: "own", r_value: "", facing: "unfaced", buy_unit: "tube", stock_unit: "tube", buy_cost: "", conv: "", conv_dir: "stock_per_buy", coverage: "", yield_bf: "", labor_rate: "", labor_unit: "sqft", overhead: "", waste_pct: type === "service" ? "0" : "10", margin_pct: String(marginDefault(type === "service" ? "other" : "air_seal")) };
+  const buy = p.buy_unit ?? p.unit;
+  const per = p.buy_per_stock ?? 1;
+  const dir: ItemInput["conv_dir"] = per < 1 ? "stock_per_buy" : "buy_per_stock";
+  return {
+    id: p.id,
+    item_type: p.item_type,
+    name: p.name,
+    sku: p.sku ?? "",
+    category: p.category ?? "other",
+    foam_kind: p.kind.startsWith("foam") ? p.kind : "foam_oc",
+    labor_from: p.family === "batt" ? "batt" : p.family === "loose_fg" || p.family === "loose_cell" ? "loose" : "own",
+    r_value: s(p.r_value),
+    facing: p.facing ?? "unfaced",
+    buy_unit: buy,
+    stock_unit: p.unit,
+    buy_cost: s(buyCost(p)),
+    conv: buy === p.unit ? "" : s(dir === "stock_per_buy" ? Math.round((1 / per) * 1000) / 1000 : per),
+    conv_dir: dir,
+    coverage: s(p.sqft_per_unit),
+    yield_bf: s(p.yield_bf),
+    labor_rate: s(p.labor_rate),
+    labor_unit: p.labor_unit ?? "sqft",
+    overhead: s(p.overhead),
+    waste_pct: s(p.waste_pct ?? 10),
+    margin_pct: s(itemMargin(p)),
+  };
+}
+
+/** Add item / edit item: an installed product (bought, stocked, covers, labor) or a service (labor + overhead). */
+export function ItemDialog({ item, type, onClose }: { item: HubProduct | null; type: "product" | "service"; onClose: () => void }) {
+  const [f, setF] = useState<ItemInput>(() => fromProduct(item, type));
+  const [customBuy, setCustomBuy] = useState(false);
+  const [customStock, setCustomStock] = useState(false);
+  const { pending, msg, run } = useSave();
+  const set = <K extends keyof ItemInput>(k: K) => (v: ItemInput[K]) => setF((x) => ({ ...x, [k]: v }));
+  const service = f.item_type === "service";
+  const foam = !service && f.category === "foam";
+  const insul = !service && ["fiberglass", "cellulose", "rock_wool"].includes(f.category);
+
+  const calc = useMemo(() => {
+    const cost = num(f.buy_cost);
+    const same = f.buy_unit === f.stock_unit;
+    const conv = num(f.conv);
+    const per = same ? 1 : conv ? (f.conv_dir === "stock_per_buy" ? 1 / conv : conv) : null;
+    const stock = cost !== null && per ? cost * per : null;
+    const cov = num(f.coverage);
+    const waste = (num(f.waste_pct) ?? 0) / 100;
+    const material = stock !== null && cov ? (stock / cov) * (1 + waste) : null;
+    const labor = num(f.labor_rate) ?? 0;
+    const overhead = num(f.overhead) ?? 0;
+    const margin = num(f.margin_pct) ?? 0;
+    if (service) return { stock, material: null, cost: labor + overhead, price: priceAt(labor + overhead, margin), margin };
+    const perSq = material !== null ? material + (f.labor_unit === "sqft" ? labor : 0) : null;
+    return { stock, material, cost: perSq, price: perSq !== null ? priceAt(perSq, margin) : null, margin };
+  }, [f, service]);
+
+  const unitSelect = (value: string, onChange: (v: string) => void, custom: boolean, setCustom: (b: boolean) => void, label: string) =>
+    custom || !(UNITS as readonly string[]).includes(value) ? (
+      <input className="input sm" value={value} onChange={(e) => onChange(e.target.value.toLowerCase())} placeholder="bundle" aria-label={label} maxLength={20} autoFocus={custom} />
+    ) : (
+      <select
+        className="select sm"
+        value={value}
+        aria-label={label}
+        onChange={(e) => {
+          if (e.target.value === "__new") {
+            setCustom(true);
+            onChange("");
+          } else onChange(e.target.value);
+        }}
+      >
+        {UNITS.map((u) => <option key={u} value={u}>{u[0].toUpperCase() + u.slice(1)}</option>)}
+        <option value="__new">+ New unit</option>
+      </select>
+    );
+
+  return (
+    <div className="ops-modal" role="dialog" aria-modal="true" aria-label={item ? `Edit ${item.name}` : "Add item"} onClick={onClose}>
+      <div className="ops-modal-card col ch-dialog" style={{ gap: 12 }} onClick={(e) => e.stopPropagation()}>
+        <div className="row between">
+          <b>{item ? `Edit ${item.name}` : service ? "Add a service" : "Add a product"}</b>
+          <button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </div>
+        {!item ? (
+          <div className="seg" role="radiogroup" aria-label="Product or service">
+            <button type="button" role="radio" aria-checked={!service} className={!service ? "on" : ""} onClick={() => setF((x) => ({ ...x, item_type: "product", waste_pct: "10", margin_pct: String(marginDefault(x.category)) }))}>Installed product</button>
+            <button type="button" role="radio" aria-checked={service} className={service ? "on" : ""} onClick={() => setF((x) => ({ ...x, item_type: "service", waste_pct: "0", labor_unit: "sqft", margin_pct: String(marginDefault("other")) }))}>Service</button>
+          </div>
+        ) : null}
+        <span className="tiny faint">{service ? "Labor only: removals, prep, trip charges. Overhead covers what the labor doesn't: dump fees, bags, the vacuum truck. Both are per unit." : "Material you buy, stock and install."}</span>
+        <div className="grid2">
+          <label className="field"><span className="label">Name</span><input className="input" value={f.name} onChange={(e) => set("name")(e.target.value)} maxLength={120} placeholder={service ? "Removal 1 to 7 inches" : "Caulk"} /></label>
+          <label className="field"><span className="label">SKU</span><input className="input" value={f.sku} onChange={(e) => set("sku")(e.target.value)} maxLength={40} placeholder="Optional" /></label>
+        </div>
+        {!service ? (
+          <div className="grid2">
+            <label className="field">
+              <span className="label">Category</span>
+              <select className="select" value={f.category} onChange={(e) => setF((x) => ({ ...x, category: e.target.value, margin_pct: String(marginDefault(e.target.value)) }))}>
+                {CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+              </select>
+            </label>
+            {foam ? (
+              <label className="field">
+                <span className="label">Foam type</span>
+                <select className="select" value={f.foam_kind} onChange={(e) => set("foam_kind")(e.target.value)}>
+                  <option value="foam_oc">Open cell</option>
+                  <option value="foam_cc">Closed cell</option>
+                  <option value="foam_roof">Roofing</option>
+                </select>
+              </label>
+            ) : insul ? (
+              <label className="field">
+                <span className="label">Labor from</span>
+                <select className="select" value={f.labor_from} onChange={(e) => set("labor_from")(e.target.value as ItemInput["labor_from"])}>
+                  <option value="own">Its own labor</option>
+                  <option value="batt">Batt labor by R-value</option>
+                  <option value="loose">Blown-in labor by R-value</option>
+                </select>
+              </label>
+            ) : null}
+          </div>
+        ) : null}
+        {insul && f.labor_from === "batt" ? (
+          <div className="grid2">
+            <label className="field"><span className="label">R-value</span><NumIn value={f.r_value ?? ""} onChange={set("r_value")} label="R-value" pre="R-" width={70} /></label>
+            <label className="field">
+              <span className="label">Facing</span>
+              <select className="select" value={f.facing} onChange={(e) => set("facing")(e.target.value)}>
+                <option value="unfaced">Unfaced</option>
+                <option value="faced">Kraft faced (adds face staple)</option>
+              </select>
+            </label>
+          </div>
+        ) : null}
+
+        {!service ? (
+          <>
+            <div className="ch-grid">
+              <label className="field"><span className="label">Bought in</span>{unitSelect(f.buy_unit, set("buy_unit"), customBuy, setCustomBuy, "Bought in")}</label>
+              <label className="field"><span className="label">Cost per {f.buy_unit || "unit"}</span><NumIn value={f.buy_cost} onChange={set("buy_cost")} label="Cost per bought unit" pre="$" width={90} /></label>
+              <label className="field"><span className="label">Stocked in</span>{unitSelect(f.stock_unit, set("stock_unit"), customStock, setCustomStock, "Stocked in")}</label>
+              {f.buy_unit !== f.stock_unit && f.buy_unit && f.stock_unit ? (
+                <label className="field">
+                  <span className="label">
+                    <select className="ch-inline-select" value={f.conv_dir} onChange={(e) => set("conv_dir")(e.target.value as ItemInput["conv_dir"])} aria-label="Which way">
+                      <option value="stock_per_buy">{cap(f.stock_unit)}s in one {f.buy_unit}</option>
+                      <option value="buy_per_stock">{cap(f.buy_unit)}s in one {f.stock_unit}</option>
+                    </select>
+                  </span>
+                  <NumIn value={f.conv} onChange={set("conv")} label="How many" width={80} placeholder={BIG.includes(f.buy_unit) ? "12" : "1000"} />
+                </label>
+              ) : null}
+            </div>
+            {f.buy_unit !== f.stock_unit && calc.stock !== null ? <span className="tiny faint">Cost per {f.stock_unit}: <b>{m2(calc.stock)}</b></span> : null}
+            <div className="ch-grid">
+              {foam ? (
+                <label className="field"><span className="label">Yield per set (board ft)</span><NumIn value={f.yield_bf ?? ""} onChange={set("yield_bf")} label="Yield" width={90} /></label>
+              ) : f.labor_from !== "loose" ? (
+                <label className="field"><span className="label">Covers (sq ft per {f.stock_unit || "unit"})</span><NumIn value={f.coverage} onChange={set("coverage")} label="Sq ft per stocked unit" width={90} placeholder={f.category === "poly" ? "Your roll size" : "45"} /></label>
+              ) : null}
+              {!foam && f.labor_from === "own" ? (
+                <>
+                  <label className="field"><span className="label">Labor</span><NumIn value={f.labor_rate} onChange={set("labor_rate")} label="Labor" pre="$" width={80} placeholder="–" /></label>
+                  <label className="field">
+                    <span className="label">Labor per</span>
+                    <select className="select sm" value={f.labor_unit} onChange={(e) => set("labor_unit")(e.target.value)}>
+                      <option value="sqft">Sq ft</option>
+                      <option value="unit">{cap(f.stock_unit || "unit")}</option>
+                      <option value="hour">Hour</option>
+                      <option value="lf">Linear ft</option>
+                    </select>
+                  </label>
+                </>
+              ) : null}
+              <label className="field"><span className="label">Waste</span><NumIn value={f.waste_pct} onChange={set("waste_pct")} label="Waste" post="%" width={56} /></label>
+              <label className="field"><span className="label">Margin</span><NumIn value={f.margin_pct} onChange={set("margin_pct")} label="Margin" post="%" width={56} /></label>
+            </div>
+            {foam ? <span className="tiny faint">Foam labor is set on the Spray foam tab ($475 a set to start). Depths 1/4&quot; apart are added for you.</span> : null}
+            {f.labor_from === "batt" ? <span className="tiny faint">Labor comes from the R-{f.r_value || "?"} row on the Batts tab.</span> : null}
+            {f.labor_from === "loose" ? <span className="tiny faint">Coverage and labor come from the R-value rows on the Blown-in tab.</span> : null}
+            {calc.material !== null && calc.cost !== null ? (
+              <div className="ch-sum">Per sq ft: material <b>{m3(calc.material)}</b> (with {f.waste_pct || 0}% waste){f.labor_unit === "sqft" && f.labor_from === "own" ? <> + labor <b>{m3(num(f.labor_rate) ?? 0)}</b></> : null} = cost <b>{m3(calc.cost)}</b> · price at {calc.margin}% <b>{m2(calc.price ?? 0)}</b></div>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <div className="ch-grid">
+              <label className="field">
+                <span className="label">Per</span>
+                <select className="select sm" value={f.labor_unit} onChange={(e) => set("labor_unit")(e.target.value)}>
+                  {LABOR_UNITS.filter((u) => !["bf", "set"].includes(u.key)).map((u) => <option key={u.key} value={u.key}>{u.label.replace("per ", "")}</option>)}
+                </select>
+              </label>
+              <label className="field"><span className="label">Labor cost</span><NumIn value={f.labor_rate} onChange={set("labor_rate")} label="Labor cost per unit" pre="$" width={80} /></label>
+              <label className="field"><span className="label">Overhead cost</span><NumIn value={f.overhead} onChange={set("overhead")} label="Overhead per unit" pre="$" width={80} placeholder="–" /></label>
+              <label className="field"><span className="label">Margin</span><NumIn value={f.margin_pct} onChange={set("margin_pct")} label="Margin" post="%" width={56} /></label>
+            </div>
+            <div className="ch-sum">Cost <b>{m2(calc.cost ?? 0)}</b> per {LABOR_UNITS.find((u) => u.key === f.labor_unit)?.label.replace("per ", "") ?? "unit"} · price at {calc.margin}% <b>{m2(calc.price ?? 0)}</b></div>
+          </>
+        )}
+        <Note msg={msg} />
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button type="button" className="btn" disabled={pending} onClick={() => run(() => saveItem(f), service ? "Service saved." : "Item saved.", (r) => r.ok && onClose())}>
+            {pending ? "Saving…" : service ? "Save service" : "Save item"}
+          </button>
+          {item ? (
+            <button type="button" className="btn dark" disabled={pending} onClick={() => run(() => removeItem(item.id), "Removed.", (r) => r.ok && onClose())}>
+              Remove
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const cap = (u: string) => (u ? u[0].toUpperCase() + u.slice(1) : u);

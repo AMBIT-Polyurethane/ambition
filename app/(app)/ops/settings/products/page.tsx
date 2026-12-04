@@ -9,7 +9,7 @@ import { addFromCatalog, markProductsReviewed, refreshAmbitCosts, saveProduct } 
 import { YieldField } from "./yield-field";
 import { COVERAGE, chartFor } from "@/lib/ops/coverage";
 
-export const metadata = { title: "Products and AMBIT costs" };
+export const metadata = { title: "AMBIT catalog and invoice costs" };
 export const dynamic = "force-dynamic";
 
 type P = {
@@ -52,8 +52,15 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const have = new Set(products.map((p) => p.product_id).filter(Boolean));
   const reviewed = !!(((ws.company.ops_settings ?? {}) as Record<string, unknown>).reviewed as Record<string, boolean> | undefined)?.products;
 
+  const hub = !!((ws.company.ops_settings ?? {}) as { cost_hub_labor?: string }).cost_hub_labor;
+
   return (
-    <SettingsShell title="Products and AMBIT costs" sp={sp} wide>
+    <SettingsShell title="AMBIT catalog and invoice costs" sp={sp} wide>
+      {hub ? (
+        <Link href="/ops/cost-hub" className="alert ok small" style={{ textDecoration: "none" }}>
+          <span>Labor, waste, margins and item packages live in the <b>Cost HUB</b> now. Use this page to add AMBIT catalog items and pull your latest AMBIT invoice costs; they show up in the Cost HUB.</span>
+        </Link>
+      ) : null}
       <p className="muted small" style={{ margin: 0 }}>
         Your foam sets and fiberglass are loaded from AMBIT, with costs from your own AMBIT invoices (locked, so job costing stays true). Products from other brands are priced by you.
       </p>

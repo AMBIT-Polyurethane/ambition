@@ -10,8 +10,8 @@ export const dynamic = "force-dynamic";
 const SECTIONS = [
   { href: "company", icon: Building2, title: "Company and logo", sub: "Name, logo, phone, address and brand color on everything customers see" },
   { href: "team", icon: Users, title: "Team", sub: "Invite people and set what each role can do" },
-  { href: "pricing", icon: SlidersHorizontal, title: "Pricing, margins and labor", sub: "Target and lowest margin, labor rates, waste, tax, how crews measure foam" },
-  { href: "products", icon: Package, title: "Products and AMBIT costs", sub: "Foam sets, fiberglass and supplies with your AMBIT invoice prices and yields" },
+  { href: "/ops/cost-hub", icon: Package, title: "Cost HUB", sub: "Labor and material costs: foam depths, batts, blown-in, net & blow, air seal, services and item packages" },
+  { href: "pricing", icon: SlidersHorizontal, title: "Quote settings", sub: "Target and lowest margin, labor burden, tax, deposit, minimum job, how crews measure foam" },
   { href: "pipeline", icon: SquareKanban, title: "Pipeline and lists", sub: "Lead stages, lead sources, lost reasons, work areas, services" },
   { href: "locations", icon: MapPinned, title: "Locations", sub: "Shops or branches, each with its own crews and stock" },
   { href: "/ops/schedule/rigs", icon: Truck, title: "Rigs and crews", sub: "Each rig, what it sprays in a day, and its regular crew" },

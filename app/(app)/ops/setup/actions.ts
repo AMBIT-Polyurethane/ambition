@@ -184,7 +184,7 @@ export async function removeInstaller(id: string): Promise<Res> {
   return { ok: true, id };
 }
 
-/** The bidding yields: every open and closed cell product, and the starting value for new ones. */
+/** The bidding yields: every open and closed cell product, and the starting value for new ones. Then the Cost HUB. */
 export async function saveYields(f: FormData) {
   const { supabase, ws } = await requireOps(opsCan.manage);
   const oc = n(f.get("oc"), 3000, 40000);
@@ -195,6 +195,7 @@ export async function saveYields(f: FormData) {
   await supabase.from("ops_products").update({ yield_bf: cc }).eq("company_id", ws.company.id).eq("kind", "foam_cc");
   const { error } = await supabase.rpc("ops_save_settings", { p_patch: { bid_yields: { oc, cc }, setup_yields_at: new Date().toISOString() } });
   if (error) redirect(`${back}?err=${encodeURIComponent(error.message)}`);
+  // Yields feed the Cost HUB's foam (sq ft per set at each depth); next step is the Cost HUB.
   revalidatePath("/ops");
-  redirect(`/ops?msg=${encodeURIComponent("Bidding yields saved. Last step: schedule your onboarding.")}`);
+  redirect("/ops/setup/cost");
 }

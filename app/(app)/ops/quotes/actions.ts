@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { linesFromTakeoff, loadProducts, loadQuote, quoteParams, type QuoteRow } from "@/lib/ops/quotes";
+import { loadCostBook } from "@/lib/ops/cost-hub-server";
 import { priceLines, quoteTotals, type QLine, type QOption } from "@/lib/ops/quote-calc";
 import { currentOrigin } from "@/lib/origin";
 import { sendEmail, wrapEmail } from "@/lib/email";
@@ -127,14 +128,22 @@ async function persist(id: string, body: { fields?: Partial<QuoteFields>; option
   if (!options.length) return { ok: false, error: "A quote needs at least one option." };
   const optIds = new Set(options.map((o) => o.id));
   const raw = (body.lines ?? []).filter((l) => UUID.test(l.id) && (l.option_id === null || optIds.has(l.option_id))).slice(0, 400);
-  const products = await loadProducts(supabase, ws.company.id);
+  const [products, book] = await Promise.all([loadProducts(supabase, ws.company.id), loadCostBook(supabase, ws.company.id)]);
   const byId = new Map(products.map((p) => [p.id, p]));
   const params = quoteParams({ ...cur, ...f }, ws.settings);
+  const pkgIds = new Set(book.packages.map((p) => p.id));
   const lines = priceLines(
-    raw.map((l, i) => ({ ...l, sort: i, product_id: l.product_id && byId.has(l.product_id) ? l.product_id : null })),
+    raw.map((l, i) => ({
+      ...l,
+      sort: i,
+      product_id: l.product_id && byId.has(l.product_id) ? l.product_id : null,
+      package_id: l.package_id && pkgIds.has(l.package_id) ? l.package_id : null,
+      margin_pct: l.margin_pct === null || l.margin_pct === undefined || !Number.isFinite(Number(l.margin_pct)) ? null : Math.max(0, Math.min(95, Number(l.margin_pct))),
+    })),
     byId,
     ws.settings,
     params,
+    book,
   );
   const totals = quoteTotals(options, lines, params);
   const needsApproval = totals.below_floor.length > 0;
@@ -145,6 +154,12 @@ async function persist(id: string, body: { fields?: Partial<QuoteFields>; option
     p_lines: lines,
   });
   if (error) return { ok: false, error: error.message };
+  // Cost HUB (0136): each line's package and its own margin.
+  const extra = lines.filter((l) => l.package_id || (l.margin_pct !== null && l.margin_pct !== undefined));
+  if (extra.length) {
+    const { error: xe } = await supabase.rpc("ops_quote_lines_extra", { p_quote: id, p_lines: extra.map((l) => ({ id: l.id, package_id: l.package_id ?? null, margin_pct: l.margin_pct ?? null })) });
+    if (xe) return { ok: false, error: /ops_quote_lines_extra|function/i.test(xe.message) ? "Packages and line margins need database update 0136 first." : xe.message };
+  }
   return { ok: true, lines, totals, needsApproval, at: new Date().toISOString() };
 }
 

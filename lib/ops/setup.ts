@@ -26,17 +26,17 @@ const STEPS: Omit<SetupStep, "done">[] = [
   },
   {
     key: "products",
-    label: "Check your products and AMBIT costs",
-    hint: "Foam sets and fiberglass are loaded from your AMBIT invoices",
-    href: "/ops/settings/products",
-    coach: "These are the products you buy from AMBIT, with your AMBIT cost. Check the yields and costs, add anything else you sell, then tap These look right.",
+    label: "Set up your Cost HUB",
+    hint: "Labor and material costs, with AMBIT's starting numbers",
+    href: "/ops/cost-hub",
+    coach: "Tap Use default labor entries to start from AMBIT's numbers (or I'll enter my own). Then check your foam cost per pound, your batt and bag costs, and the labor on each tab.",
   },
   {
     key: "pricing",
-    label: "Set labor rates and margins",
-    hint: "Defaults are in; add your target and lowest margin",
+    label: "Set your margins and tax",
+    hint: "Target and lowest margin, tax, deposit",
     href: "/ops/settings/pricing",
-    coach: "Type the margin you aim for and the lowest you'll go. Check the labor rates (foam is per set), then tap Save pricing and labor.",
+    coach: "Type the margin you aim for and the lowest you'll go, your sales tax and deposit, then tap Save quote settings.",
   },
   {
     key: "team",
@@ -71,11 +71,12 @@ export async function setupSteps(supabase: SupabaseClient, ws: Workspace): Promi
     supabase.from("invites").select("id", { count: "exact", head: true }).eq("company_id", co).is("accepted_at", null).is("cancelled_at", null),
   ]);
   const s = ws.settings;
-  const reviewed = (((ws.company.ops_settings ?? {}) as Record<string, unknown>).reviewed ?? {}) as Record<string, boolean>;
+  const raw = (ws.company.ops_settings ?? {}) as Record<string, unknown>;
+  const reviewed = (raw.reviewed ?? {}) as Record<string, boolean>;
   const done: Record<SetupStep["key"], boolean> = {
     company: !!ws.company.ops_logo_path && !!s.phone,
-    products: !!reviewed.products && (products ?? 0) > 0,
-    pricing: !!reviewed.labor && s.target_margin !== null && s.floor_margin !== null,
+    products: (!!raw.cost_hub_labor || !!reviewed.products) && (products ?? 0) > 0,
+    pricing: (!!reviewed.labor || !!raw.cost_hub_labor) && s.target_margin !== null && s.floor_margin !== null,
     team: (team ?? 0) + (invites ?? 0) > 1,
     customers: (customers ?? 0) > 0,
     form: !!reviewed.form,

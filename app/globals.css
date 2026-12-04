@@ -6478,3 +6478,41 @@ body:has(.adc) { background: #f4f4f2; }
 .to-paintbar { display: flex; align-items: center; gap: 8px; margin: 0 12px 8px; padding: 7px 10px; border-radius: 10px; background: var(--s2); border: 1px solid var(--line); color: var(--text2); }
 .to-paintbar .linkbtn { white-space: nowrap; }
 .to-ovl-panel { top: auto; bottom: 12px; }
+
+/* ------------------------------------------------------------------ AMBIT-OPS Cost HUB (0136) */
+.ch-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.ch-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; width: 100%; background: transparent; border: 0; padding: 0; color: var(--text); cursor: pointer; }
+.ch-kicker { font-size: 11px; font-weight: 800; letter-spacing: 0.12em; color: var(--text3); }
+.ch-title { font-size: 20px; font-weight: 800; }
+.ch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 12px; align-items: end; }
+.ch-num .input { text-align: right; }
+.ch-table { font-variant-numeric: tabular-nums; }
+.ch-table th.r, .ch-table td.r { text-align: right; }
+.ch-table td .price-in { justify-content: flex-end; }
+.ch-table tr.on td { background: var(--s1); }
+.ch-table td { white-space: nowrap; }
+.ch-own { margin-left: 6px; color: var(--red); font-weight: 800; }
+.ch-prod { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.ch-prod:last-child { border-bottom: 0; }
+.ch-dialog { width: min(720px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.ch-inline-select { background: transparent; border: 0; color: inherit; font: inherit; padding: 0; cursor: pointer; text-decoration: underline dotted; }
+.ch-sum { padding: 10px 12px; border-radius: 10px; background: var(--s1); border: 1px solid var(--line); font-size: 13px; color: var(--text2); }
+.ch-sum b { color: var(--text); }
+.ch-pk { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.ch-pk-list { max-height: 78vh; overflow-y: auto; }
+.ch-pk-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 8px 10px; border-radius: 9px; border: 1px solid transparent; background: transparent; color: var(--text); font-size: 13px; cursor: pointer; }
+.ch-pk-item:hover { background: var(--s2); }
+.ch-pk-item.on { border-color: var(--red); background: var(--s1); box-shadow: inset 3px 0 0 var(--red); }
+.ch-find { display: flex; align-items: center; gap: 6px; color: var(--text3); }
+.ch-find .input { flex: 1; min-width: 0; }
+.ch-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.ch-totals > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--s1); border: 1px solid var(--line); }
+.ch-totals > div b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.ch-totals > div.hi { border-color: var(--red); }
+.ch-totals > div.hi b { color: var(--ok); }
+.ch-start { border-color: var(--red); }
+@media (max-width: 760px) {
+  .ch-pk { grid-template-columns: minmax(0, 1fr); }
+  .ch-pk-list { max-height: 40vh; }
+}
+.ch-dialog .ch-sum { background: var(--s2); }

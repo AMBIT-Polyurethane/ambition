@@ -55,7 +55,8 @@ import { JobSetupDialog } from "@/components/takeoff/job-setup";
 import { PricingDialog } from "@/components/takeoff/pricing-dialog";
 import { OverlayPanel, type OvlStep } from "@/components/takeoff/overlay-panel";
 import { footprint, overhangs, place, readOverlay, unplace, type FloorOverlay } from "@/lib/takeoff/envelope";
-import { defaultPricing, estimate, type TakeoffPricing } from "@/lib/takeoff/pricing";
+import { defaultPricing, estimate, hubPerSqft, type TakeoffPricing } from "@/lib/takeoff/pricing";
+import { packageMath, priceAt, type CostBook } from "@/lib/ops/cost-hub";
 import { planApply, type ApplyPlan, type ComponentRow, type SheetWithAi } from "@/lib/takeoff/ai-apply";
 import type { SheetAi, TakeoffAi } from "@/lib/takeoff/ai-read";
 import {
@@ -283,8 +284,11 @@ export function TakeoffWorkspace(props: {
   staff?: boolean;
   /** The live estimate's numbers (0135). */
   pricing?: TakeoffPricing;
+  /** The contractor's Cost HUB (0136): items can be priced with a package, product or service. */
+  book?: CostBook | null;
 }) {
   const t = props.takeoff;
+  const book = props.book && props.book.ready ? props.book : null;
   const supabase = useMemo(() => createClient(), []);
   const [files, setFiles] = useState(props.files);
   const [sheets, setSheets] = useState(props.sheets);
@@ -529,6 +533,7 @@ export function TakeoffWorkspace(props: {
     shape: it.shape ?? null,
     assembly: it.assembly ?? null,
     ai: it.ai ?? false,
+    ...(book && it.cost_ref ? { cost_ref: it.cost_ref } : {}),
   });
   const markRow = (m: TMark) => ({ id: m.id, takeoff_id: t.id, item_id: m.item_id, sheet_id: m.sheet_id, points: m.points, cutout: m.cutout, ai: m.ai ?? false, ref: m.ref ?? false, note: m.note ?? null });
 
@@ -1143,6 +1148,7 @@ export function TakeoffWorkspace(props: {
       deduct_sqft: kind === "linear" ? Number(d.deduct_sqft ?? 0) : 0,
       area_code: d.area_code || null,
       shape: kind === "linear" && d.shape === "gable" ? "gable" : null,
+      ...(book ? { cost_ref: d.cost_ref && d.cost_ref.id ? d.cost_ref : null } : {}),
     };
     if (d.id) {
       const cur = itemMap.get(d.id);
@@ -1751,8 +1757,24 @@ export function TakeoffWorkspace(props: {
   const totals = useMemo(() => new Map(items.map((i) => [i.id, itemTotals(i, marks, sheetMap)])), [items, marks, sheetMap]);
   const here = useMemo(() => new Map(items.map((i) => [i.id, itemTotals(i, marks, sheetMap, sheetId ?? undefined)])), [items, marks, sheetMap, sheetId]);
   const foamBf = (mat: string) => items.filter((i) => i.material === mat).reduce((a, i) => a + (totals.get(i.id)?.bf ?? 0), 0);
-  const otherSqft = items.filter((i) => !isFoam(i.material) && i.kind !== "count").reduce((a, i) => a + (totals.get(i.id)?.sqft ?? 0), 0);
-  const est = estimate(pricing, { ocBf: foamBf("open_cell"), ccBf: foamBf("closed_cell"), otherSqft });
+  // Items priced from the Cost HUB add their own material and labor; the rest of "other" uses the $/sq ft.
+  const hubEst = (() => {
+    if (!book) return undefined;
+    const out = { material: 0, labor: 0, missing: [] as string[], ids: new Set<string>() };
+    for (const i of items) {
+      if (!i.cost_ref || i.kind === "count" || isFoam(i.material)) continue;
+      const per = hubPerSqft(book, i.cost_ref, i);
+      if (!per) continue;
+      const sq = totals.get(i.id)?.sqft ?? 0;
+      out.material += per.material * sq;
+      out.labor += per.labor * sq;
+      if (per.missing && !out.missing.includes(per.missing)) out.missing.push(per.missing);
+      out.ids.add(i.id);
+    }
+    return out;
+  })();
+  const otherSqft = items.filter((i) => !isFoam(i.material) && i.kind !== "count" && !hubEst?.ids.has(i.id)).reduce((a, i) => a + (totals.get(i.id)?.sqft ?? 0), 0);
+  const est = estimate(pricing, { ocBf: foamBf("open_cell"), ccBf: foamBf("closed_cell"), otherSqft, hub: hubEst });
   const savePricing = async (p: TakeoffPricing) => {
     setPricingSaving(true);
     const { error } = await supabase.from("takeoffs").update({ pricing: p }).eq("id", t.id);
@@ -2612,6 +2634,7 @@ export function TakeoffWorkspace(props: {
           }}
           onSave={(d) => void saveItem(d)}
           onDelete={editor.id ? () => void deleteItem(editor.id!) : undefined}
+          book={book}
         />
       ) : null}
 
@@ -2634,7 +2657,45 @@ export function TakeoffWorkspace(props: {
 
 // ======================================================================================
 
-function ItemEditor({ draft, fromPreset, used, areas, onCancel, onSave, onDelete }: { draft: Draft; fromPreset: (d: Draft) => Draft; used: number; areas: WorkArea[]; onCancel: () => void; onSave: (d: Draft) => void; onDelete?: () => void }) {
+/** Cost HUB (0136): what a non-foam item is priced with on the estimate and the quote. */
+function PriceWith({ book, d, set }: { book: CostBook; d: Draft; set: (p: Partial<Draft>) => void }) {
+  const ref = d.cost_ref ?? null;
+  const [tab, setTab] = useState<"package" | "product" | "service">(ref?.kind ?? "package");
+  const options =
+    tab === "package"
+      ? book.packages.filter((x) => x.active).map((x) => ({ id: x.id, label: `${x.name} · $${packageMath(book, x).cost.toFixed(3)}/sq ft` }))
+      : book.products
+          .filter((p) => p.active && !p.kind.startsWith("foam") && (tab === "service" ? p.item_type === "service" : p.item_type === "product"))
+          .map((p) => ({ id: p.id, label: p.name }));
+  const per = ref ? hubPerSqft(book, ref, { r_value: d.r_value ?? null, thickness_in: d.thickness_in ?? null, kind: d.kind ?? "area" }) : null;
+  const margin = ref?.kind === "package" ? book.packages.find((x) => x.id === ref.id)?.margin_pct ?? 40 : null;
+  return (
+    <div className="field">
+      <span className="label">Price it with (Cost HUB)</span>
+      <div className="seg" role="radiogroup" aria-label="Price it with">
+        {(["product", "service", "package"] as const).map((k) => (
+          <button key={k} type="button" role="radio" aria-checked={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{k[0].toUpperCase() + k.slice(1)}</button>
+        ))}
+      </div>
+      <select className="select sm" value={ref?.kind === tab ? ref.id : ""} onChange={(e) => set({ cost_ref: e.target.value ? { kind: tab, id: e.target.value } : null })} aria-label={`Pick a ${tab}`}>
+        <option value="">{ref && ref.kind !== tab ? "Keep what's picked" : "None (the estimate's $/sq ft)"}</option>
+        {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+      </select>
+      {per ? (
+        <span className="tiny faint">
+          {per.name}: material ${per.material.toFixed(3)} + labor ${per.labor.toFixed(3)} = <b>${(per.material + per.labor).toFixed(3)}/sq ft</b>
+          {margin !== null ? <> · ${priceAt(per.material + per.labor, margin).toFixed(2)} at {margin}%</> : null}
+          {per.missing ? <> · <span className="warn-text">{per.missing}</span></> : null}
+        </span>
+      ) : (
+        <span className="tiny faint">Batts and blown-in take the item&apos;s R-value; walls blow at 2x4 or 2x6 by the thickness.</span>
+      )}
+      {ref ? <button type="button" className="linkbtn tiny" style={{ alignSelf: "flex-start" }} onClick={() => set({ cost_ref: null })}>Clear</button> : null}
+    </div>
+  );
+}
+
+function ItemEditor({ draft, fromPreset, used, areas, onCancel, onSave, onDelete, book }: { draft: Draft; fromPreset: (d: Draft) => Draft; used: number; areas: WorkArea[]; onCancel: () => void; onSave: (d: Draft) => void; onDelete?: () => void; book?: CostBook | null }) {
   const [d, setD] = useState<Draft>(draft);
   const [sure, setSure] = useState(false);
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
@@ -2788,6 +2849,7 @@ function ItemEditor({ draft, fromPreset, used, areas, onCancel, onSave, onDelete
         {isFoam(d.material) && d.thickness_in && d.kind !== "count" ? (
           <p className="tiny faint" style={{ margin: 0 }}>Board feet = square feet × {num(Number(d.thickness_in), 2)}&quot;.</p>
         ) : null}
+        {book && d.kind !== "count" && !isFoam(d.material) ? <PriceWith book={book} d={d} set={set} /> : null}
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
           <button type="submit" className="btn sm">{d.id ? "Save" : "Add item"}</button>
           <button type="button" className="btn sm dark" onClick={onCancel}>Cancel</button>

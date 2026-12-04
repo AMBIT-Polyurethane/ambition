@@ -36,8 +36,8 @@ export default async function SetupYieldsPage({ searchParams }: { searchParams: 
             <span className="tiny faint">AMBIT&apos;s starting point: 3,700</span>
           </label>
         </div>
-        <span className="tiny faint">Saving sets these on your open and closed cell products. You can change a single product&apos;s yield later in Settings › Products.</span>
-        <Submit className="btn" pendingText="Saving…">Save yields and finish setup</Submit>
+        <span className="tiny faint">Saving sets these on your open and closed cell products. You can change a single product&apos;s yield later in the Cost HUB.</span>
+        <Submit className="btn" pendingText="Saving…">Save yields and continue: Cost HUB</Submit>
       </form>
     </main>
   );

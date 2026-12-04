@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { Package } from "lucide-react";
 import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { LABOR_METHODS, MEASURE_UNITS } from "@/lib/ops/defaults";
@@ -5,7 +7,7 @@ import { SettingsShell } from "@/components/ops/settings-shell";
 import { Submit } from "@/components/forms";
 import { savePricing } from "../actions";
 
-export const metadata = { title: "Pricing, margins and labor" };
+export const metadata = { title: "Quote settings" };
 export const dynamic = "force-dynamic";
 
 const v = (n: number | null) => (n === null || n === undefined ? "" : String(n));
@@ -14,8 +16,35 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   const sp = await searchParams;
   const { ws } = await requireOps(opsCan.manage);
   const s = ws.settings;
+  const hub = !!((ws.company.ops_settings ?? {}) as { cost_hub_labor?: string }).cost_hub_labor;
+  const laborRows = (
+    <div className="ops-labor">
+      <div className="ops-labor-row head" aria-hidden="true"><span>Work</span><span>Paid</span><span>Rate</span></div>
+      {s.labor.map((l) => (
+        <div key={l.key} className="ops-labor-row">
+          <input type="hidden" name="labor_key" value={l.key} />
+          <input className="input sm" name="labor_name" defaultValue={l.name} maxLength={60} aria-label="Work" />
+          <select className="select sm" name="labor_method" defaultValue={l.method} aria-label={`How ${l.name} is paid`}>
+            {LABOR_METHODS.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+          </select>
+          <span className="price-in">
+            <span aria-hidden="true">$</span>
+            <input className="input sm" name="labor_rate" inputMode="decimal" defaultValue={v(l.rate)} placeholder="–" aria-label={`Rate for ${l.name}`} />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
   return (
-    <SettingsShell title="Pricing, margins and labor" sp={sp} wide>
+    <SettingsShell title="Quote settings" sp={sp} wide>
+      <Link href="/ops/cost-hub" className="card row" style={{ gap: 12, alignItems: "center", textDecoration: "none" }}>
+        <Package size={20} style={{ flex: "none", color: "var(--red)" }} />
+        <span className="grow col" style={{ gap: 2 }}>
+          <b>Labor, material costs, waste and item margins are in the Cost HUB</b>
+          <span className="tiny faint">Foam depths, batts, blown-in, net &amp; blow, air seal, services and item packages.</span>
+        </span>
+        <span className="btn sm dark">Open the Cost HUB</span>
+      </Link>
       <form action={savePricing} className="col" style={{ gap: 14 }}>
         <section className="card col" style={{ gap: 12 }}>
           <b>Margins</b>
@@ -40,26 +69,18 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
           </div>
         </section>
 
-        <section className="card col" style={{ gap: 12 }}>
-          <b>Labor rates</b>
-          <span className="tiny faint">What you pay crews for each kind of work. BIBS pays mesh and blowing separately. Leave a rate blank if you don&apos;t do that work.</span>
-          <div className="ops-labor">
-            <div className="ops-labor-row head" aria-hidden="true"><span>Work</span><span>Paid</span><span>Rate</span></div>
-            {s.labor.map((l) => (
-              <div key={l.key} className="ops-labor-row">
-                <input type="hidden" name="labor_key" value={l.key} />
-                <input className="input sm" name="labor_name" defaultValue={l.name} maxLength={60} aria-label="Work" />
-                <select className="select sm" name="labor_method" defaultValue={l.method} aria-label={`How ${l.name} is paid`}>
-                  {LABOR_METHODS.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
-                </select>
-                <span className="price-in">
-                  <span aria-hidden="true">$</span>
-                  <input className="input sm" name="labor_rate" inputMode="decimal" defaultValue={v(l.rate)} placeholder="–" aria-label={`Rate for ${l.name}`} />
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
+        {hub ? (
+          <details className="card col" style={{ gap: 12 }}>
+            <summary><b>Hourly and other labor</b> <span className="tiny faint">Only for quote lines not priced from the Cost HUB (hourly air sealing, prep, older lines).</span></summary>
+            {laborRows}
+          </details>
+        ) : (
+          <section className="card col" style={{ gap: 12 }}>
+            <b>Labor rates</b>
+            <span className="tiny faint">What you pay crews for each kind of work. BIBS pays mesh and blowing separately. Leave a rate blank if you don&apos;t do that work.</span>
+            {laborRows}
+          </section>
+        )}
 
         <section className="card col" style={{ gap: 12 }}>
           <b>Quotes</b>
@@ -104,7 +125,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
             ))}
           </div>
         </section>
-        <Submit className="btn" pendingText="Saving…">Save pricing and labor</Submit>
+        <Submit className="btn" pendingText="Saving…">Save quote settings</Submit>
       </form>
     </SettingsShell>
   );

@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { CircleCheck } from "lucide-react";
 
-// The setup steps (0134): rigs, installers, bidding yields, then back to the first steps card for onboarding.
+// The setup steps (0134, 0136): rigs, installers, bidding yields, the Cost HUB, then the onboarding call.
 const STEPS = [
   { key: "rigs", label: "Rigs", href: "/ops/setup/rigs" },
   { key: "installers", label: "Installers", href: "/ops/setup/installers" },
   { key: "yields", label: "Bidding yields", href: "/ops/setup/yields" },
+  { key: "cost", label: "Cost HUB", href: "/ops/setup/cost" },
 ] as const;
 
 export function SetupSteps({ now, done }: { now: (typeof STEPS)[number]["key"]; done: Partial<Record<(typeof STEPS)[number]["key"], boolean>> }) {
@@ -17,7 +18,7 @@ export function SetupSteps({ now, done }: { now: (typeof STEPS)[number]["key"]; 
           <span>{s.label}</span>
         </Link>
       ))}
-      <span className="setup-step tail"><span className="n">4</span><span>Onboarding call</span></span>
+      <span className="setup-step tail"><span className="n">5</span><span>Onboarding call</span></span>
     </nav>
   );
 }

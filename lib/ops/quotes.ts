@@ -124,6 +124,8 @@ export function toLine(r: Record<string, unknown>): QLine {
     price: Number(r.price ?? 0),
     price_locked: r.price_locked === true,
     takeoff_item_id: (r.takeoff_item_id as string | null) ?? null,
+    package_id: (r.package_id as string | null) ?? null,
+    margin_pct: n(r.margin_pct),
   };
 }
 
@@ -259,6 +261,32 @@ export async function linesFromTakeoff(supabase: SupabaseClient, takeoffId: stri
     }
     if (!t.sqft) {
       skipped.push(it.name);
+      continue;
+    }
+    // Priced with the Cost HUB on the takeoff (0136): the same package, product or service on the quote.
+    const ref = (raw as { cost_ref?: { kind?: string; id?: string } | null }).cost_ref;
+    if (ref?.id && ref.kind === "package") {
+      out.push(newLine({ id: crypto.randomUUID(), kind: "package", package_id: ref.id, name: (it.name || "Package").slice(0, 160), area_code: area, measure: "sqft", sqft: Math.round(t.sqft), takeoff_item_id: it.id, sort: out.length }));
+      continue;
+    }
+    const refP = ref?.id ? products.find((x) => x.id === ref.id) ?? null : null;
+    if (refP && !isFoamKind(refP.kind)) {
+      const walls = it.kind === "linear" && refP.kind === "blown";
+      out.push(
+        newLine({
+          id: crypto.randomUUID(),
+          kind: refP.kind,
+          product_id: refP.id,
+          name: (it.name ? `${it.name}: ${refP.name}` : refP.name).slice(0, 160),
+          area_code: area,
+          measure: "sqft",
+          sqft: Math.round(t.sqft),
+          r_value: r,
+          framing: walls ? (it.thickness_in && it.thickness_in >= 5 ? "2x6" : "2x4") : null,
+          takeoff_item_id: it.id,
+          sort: out.length,
+        }),
+      );
       continue;
     }
     const kind = p?.kind ?? (it.material === "open_cell" ? "foam_oc" : it.material === "closed_cell" ? "foam_cc" : it.material === "blown_fiberglass" ? "blown" : it.material === "fiberglass_batts" ? "batt" : "other");

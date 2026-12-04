@@ -108,14 +108,14 @@ export async function savePricing(f: FormData) {
     if (Number.isNaN(rate)) go(back, "err", `Check the labor rate for ${name}.`);
     labor.push({ key, name, method: (LABOR_METHODS.some((m) => m.key === method) ? method : "per_sqft") as LaborRate["method"], rate: rate as number | null });
   });
-  patch.labor = labor;
+  if (keys.length) patch.labor = labor; // (the labor rows are folded away once the Cost HUB is set up)
   const { supabase, ws } = await requireOps(opsCan.manage);
   const cur = ((ws.company.ops_settings ?? {}) as Record<string, unknown>).reviewed as Record<string, boolean> | undefined;
   patch.reviewed = { ...(cur ?? {}), labor: true };
   const { error } = await supabase.rpc("ops_save_settings", { p_patch: patch });
   if (error) go(back, "err", error.message);
   revalidatePath("/ops", "layout");
-  go(back, "msg", "Pricing and labor saved.");
+  go(back, "msg", "Quote settings saved.");
 }
 
 // ------------------------------------------------------------------ pipeline and lists

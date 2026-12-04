@@ -39,7 +39,11 @@ export type TItem = {
   assembly?: string | null;
   /** Set up by the AI. */
   ai?: boolean;
+  /** AMBIT-OPS Cost HUB (0136): what this item is priced with (a package, product or service). */
+  cost_ref?: CostRef | null;
 };
+
+export type CostRef = { kind: "package" | "product" | "service"; id: string };
 
 /**
  * One shape on a sheet. `ai`: drawn by the AI and not checked yet (dashed until someone accepts or edits it).

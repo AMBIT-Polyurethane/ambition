@@ -5,7 +5,9 @@ import { getWorkspace } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { DEFAULT_SETTINGS } from "@/lib/ops/defaults";
 import { catalogProducts, linesFromTakeoff, loadProducts, loadQuote, quoteParams } from "@/lib/ops/quotes";
-import { priceLines, type QLine, type QProduct } from "@/lib/ops/quote-calc";
+import { lineArea, newLine, priceLines, type QLine, type QProduct } from "@/lib/ops/quote-calc";
+import { loadCostBook } from "@/lib/ops/cost-hub-server";
+import { packageUnits } from "@/lib/ops/cost-hub";
 import { materialNeeds, type CatalogItem } from "@/lib/ops/materials";
 import { TopBar } from "@/components/ui";
 import { MaterialList } from "./material-list";
@@ -36,10 +38,18 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
     if (!loaded) notFound();
     const q = loaded.quote;
     const opt = loaded.options.find((o) => o.id === sp.option) ?? loaded.options.find((o) => o.id === q.signed_option_id) ?? loaded.options[0];
-    products = await loadProducts(supabase, ws.company.id);
+    const [prods, book] = await Promise.all([loadProducts(supabase, ws.company.id), loadCostBook(supabase, ws.company.id)]);
+    products = prods;
     const addons = q.status === "signed" ? new Set(q.signed_addons ?? []) : new Set<string>();
     lines = loaded.lines.filter((l) => l.option_id === opt?.id || (l.option_id === null && addons.has(l.id)));
-    lines = priceLines(lines, new Map(products.map((p) => [p.id, p])), settings, quoteParams(q, settings));
+    lines = priceLines(lines, new Map(products.map((p) => [p.id, p])), settings, quoteParams(q, settings), book);
+    // A Cost HUB package line orders each of its products (mesh, blowing bags, caulk, can foam…).
+    lines = lines.flatMap((l) => {
+      const pkg = l.kind === "package" ? book.packages.find((x) => x.id === l.package_id) : null;
+      if (!pkg) return [l];
+      const qty = pkg.measure === "lf" ? Number(l.lf ?? 0) : lineArea(l);
+      return packageUnits(book, pkg, qty).map((x) => ({ ...newLine({ id: `${l.id}-${x.product_id}`, kind: "supply", product_id: x.product_id }), units: x.units }));
+    });
     title = `Materials for quote #${q.number}${loaded.options.length > 1 && opt ? ` (${opt.name})` : ""}`;
     back = `/ops/quotes/${q.id}`;
   } else if (sp.takeoff && UUID.test(sp.takeoff)) {

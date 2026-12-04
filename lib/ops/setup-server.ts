@@ -46,12 +46,12 @@ export async function loadSetup(supabase: SupabaseClient, companyId: string, set
     batt_sqft_day: n(c.batt_sqft_day),
     pay: pay.get(String(c.id)) ?? null,
   }));
-  const s = (settings ?? {}) as { bid_yields?: { oc?: number; cc?: number }; setup_yields_at?: string };
+  const s = (settings ?? {}) as { bid_yields?: { oc?: number; cc?: number }; setup_yields_at?: string; cost_hub_at?: string };
   return {
     rigs,
     installers,
     yields: { oc: Number(s.bid_yields?.oc ?? 16500), cc: Number(s.bid_yields?.cc ?? 3700) },
-    done: { rigs: rigs.length > 0, installers: installers.length > 0, yields: !!s.setup_yields_at },
+    done: { rigs: rigs.length > 0, installers: installers.length > 0, yields: !!s.setup_yields_at, cost: !!s.cost_hub_at },
     needsUpdate: !!rErr || (rigRows?.length ? !("truck_number" in (rigRows[0] as object)) : false),
   };
 }

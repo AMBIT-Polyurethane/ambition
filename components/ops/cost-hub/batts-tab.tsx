@@ -1,0 +1,157 @@
+"use client";
+
+import { useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { itemMargin, priceAt, stockCost, type CostBook, type HubProduct } from "@/lib/ops/cost-hub";
+import { addRate, removeRate, saveQuick, saveRates } from "@/app/(app)/ops/cost-hub/actions";
+import { Note, NumIn, m2, m3, num, s, useSave } from "./shared";
+
+const size = (name: string) => /(\d+(?:\.\d+)?)"\s*x\s*(\d+(?:\.\d+)?)"/i.exec(name)?.slice(1, 3).join('" x ') ?? null;
+
+/** Batts: labor once per R-value (friction fit, plus face staple on kraft-faced), and every SKU priced per sq ft. */
+export function BattsTab({ book, canEdit }: { book: CostBook; canEdit: boolean }) {
+  const rates = book.rates.filter((r) => r.family === "batt").sort((a, b) => a.r_value - b.r_value);
+  const batts = book.products.filter((p) => p.active && (p.family === "batt" || p.kind === "batt"));
+  const skus = (r: number) => batts.filter((b) => Number(b.r_value) === r);
+  const save = useSave();
+  const [lab, setLab] = useState<Record<string, { l: string; st: string }>>(() => Object.fromEntries(rates.map((r) => [r.id, { l: s(r.labor_sqft), st: s(r.staple_sqft) }])));
+  const [newR, setNewR] = useState("");
+  const firstWith = rates.find((r) => skus(r.r_value).length)?.r_value ?? rates[0]?.r_value ?? null;
+  const [pick, setPick] = useState<number | null>(firstWith);
+  const changed = rates.filter((r) => lab[r.id] && (lab[r.id].l !== s(r.labor_sqft) || lab[r.id].st !== s(r.staple_sqft)));
+  const orphan = batts.filter((b) => !rates.some((r) => r.r_value === Number(b.r_value)));
+
+  return (
+    <div className="col" style={{ gap: 14 }}>
+      <span className="small muted">Enter labor once per R-value. Every SKU of that R-value picks it up. Face staple is an added rate that only goes on kraft-faced batts. Batts are bought by the bag; labor is per sq ft.</span>
+      <section className="card col" style={{ gap: 10 }}>
+        <div className="tbl-wrap">
+          <table className="table ch-table">
+            <thead>
+              <tr>
+                <th>R-value</th>
+                <th className="r">Friction fit $/sq ft</th>
+                <th className="r">Face staple add</th>
+                <th className="r">SKUs</th>
+                <th aria-label="Open" />
+              </tr>
+            </thead>
+            <tbody>
+              {rates.map((r) => {
+                const n = skus(r.r_value).length;
+                return (
+                  <tr key={r.id} className={pick === r.r_value ? "on" : ""}>
+                    <td><b>R-{r.r_value}</b></td>
+                    <td className="r">{canEdit ? <NumIn value={lab[r.id]?.l ?? ""} onChange={(v) => setLab((x) => ({ ...x, [r.id]: { ...x[r.id], l: v } }))} label={`R-${r.r_value} friction fit per sq ft`} pre="$" width={72} placeholder="–" /> : r.labor_sqft !== null ? m2(r.labor_sqft) : "–"}</td>
+                    <td className="r">{canEdit ? <NumIn value={lab[r.id]?.st ?? ""} onChange={(v) => setLab((x) => ({ ...x, [r.id]: { ...x[r.id], st: v } }))} label={`R-${r.r_value} face staple add per sq ft`} pre="+$" width={72} placeholder="–" /> : r.staple_sqft !== null ? `+${m2(r.staple_sqft)}` : "–"}</td>
+                    <td className="r">{n || <span className="faint">add yours</span>}</td>
+                    <td className="r">
+                      <span className="row" style={{ gap: 4, justifyContent: "flex-end" }}>
+                        {n ? <button type="button" className={`chip sm${pick === r.r_value ? " on" : ""}`} onClick={() => setPick(r.r_value)}>SKUs</button> : null}
+                        {canEdit && !n ? (
+                          <button type="button" className="iconbtn" aria-label={`Remove R-${r.r_value}`} onClick={() => save.run(() => removeRate(r.id), "R-value removed.")}>
+                            <Trash2 size={15} />
+                          </button>
+                        ) : null}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {canEdit ? (
+          <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+            <button type="button" className="btn sm" disabled={save.pending || !changed.length} onClick={() => save.run(() => saveRates(changed.map((r) => ({ id: r.id, labor_sqft: lab[r.id].l, staple_sqft: lab[r.id].st }))), "Batt labor saved. Every SKU picked it up.")}>
+              Save batt labor{changed.length ? ` (${changed.length})` : ""}
+            </button>
+            <span className="row" style={{ gap: 6, alignItems: "center" }}>
+              <NumIn value={newR} onChange={setNewR} label="New R-value" pre="R-" width={56} placeholder="25" />
+              <button type="button" className="btn sm dark" disabled={save.pending || !num(newR)} onClick={() => save.run(() => addRate("batt", newR, ""), "R-value added.", (r) => r.ok && setNewR(""))}>
+                <Plus size={15} /> Add an R-value
+              </button>
+            </span>
+          </div>
+        ) : null}
+        <Note msg={save.msg} />
+        <span className="tiny faint">AMBIT&apos;s starting tiers: R-11 to R-15 $0.07 · R-19 and R-21 $0.08 · R-30 and up $0.10 per sq ft friction fit. Face staple adds $0.03 on kraft-faced batts. A batt bought somewhere else? Add it with Add item and pick its R-value: it gets that R-value&apos;s labor too.</span>
+      </section>
+      {pick !== null ? <SkuTable key={pick} r={pick} items={skus(pick)} book={book} canEdit={canEdit} /> : null}
+      {orphan.length ? (
+        <div className="alert err small" role="alert">
+          <span>{orphan.length} batt{orphan.length === 1 ? " has an R-value" : "s have R-values"} with no labor row ({[...new Set(orphan.map((b) => `R-${b.r_value ?? "?"}`))].join(", ")}). Add the R-value above so they get labor.</span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function SkuTable({ r, items, book, canEdit }: { r: number; items: HubProduct[]; book: CostBook; canEdit: boolean }) {
+  const save = useSave();
+  const rate = book.rates.find((x) => x.family === "batt" && x.r_value === r) ?? null;
+  const [v, setV] = useState<Record<string, { cost: string; sq: string; margin: string }>>(() =>
+    Object.fromEntries(items.map((p) => [p.id, { cost: s(stockCost(p)), sq: s(p.sqft_per_unit), margin: s(itemMargin(p)) }])),
+  );
+  const changed = items.filter((p) => v[p.id] && (v[p.id].cost !== s(stockCost(p)) || v[p.id].sq !== s(p.sqft_per_unit) || v[p.id].margin !== s(itemMargin(p))));
+  return (
+    <section className="card col" style={{ gap: 10 }}>
+      <div className="col" style={{ gap: 2 }}>
+        <b>R-{r} · {items.length} SKU{items.length === 1 ? "" : "s"}</b>
+        <span className="tiny faint">Labor filled in from the R-{r} row · bought by the bag</span>
+      </div>
+      <div className="tbl-wrap">
+        <table className="table ch-table">
+          <thead>
+            <tr>
+              <th>SKU</th>
+              <th>Facing</th>
+              <th>Size</th>
+              <th className="r">Sq ft / bag</th>
+              <th className="r">Cost / bag</th>
+              <th className="r">Material $/sq ft</th>
+              <th className="r">Labor $/sq ft</th>
+              <th className="r">Cost $/sq ft</th>
+              <th className="r">Margin</th>
+              <th className="r">Price</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((p) => {
+              const x = v[p.id] ?? { cost: "", sq: "", margin: "" };
+              const cost = num(x.cost);
+              const sq = num(x.sq);
+              const material = cost !== null && sq ? (cost / sq) * (1 + (p.waste_pct ?? 10) / 100) : null;
+              const fit = rate?.labor_sqft ?? 0;
+              const st = p.facing === "faced" ? rate?.staple_sqft ?? 0 : 0;
+              const all = material !== null ? material + fit + st : null;
+              const margin = num(x.margin) ?? itemMargin(p);
+              return (
+                <tr key={p.id}>
+                  <td><b>{p.sku ?? "–"}</b></td>
+                  <td>{p.facing === "faced" ? "Kraft faced" : p.facing === "unfaced" ? "Unfaced" : "–"}</td>
+                  <td className="small">{size(p.name) ? `${size(p.name)}"` : "–"}</td>
+                  <td className="r">{canEdit ? <NumIn value={x.sq} onChange={(nv) => setV((o) => ({ ...o, [p.id]: { ...x, sq: nv } }))} label={`${p.sku} sq ft per bag`} width={76} /> : x.sq}</td>
+                  <td className="r">{canEdit ? <NumIn value={x.cost} onChange={(nv) => setV((o) => ({ ...o, [p.id]: { ...x, cost: nv } }))} label={`${p.sku} cost per bag`} pre="$" width={76} placeholder="–" /> : cost !== null ? m2(cost) : "–"}</td>
+                  <td className="r">{material !== null ? m3(material) : "–"}</td>
+                  <td className="r">{m2(fit)}{st ? ` + ${m2(st)}` : ""}</td>
+                  <td className="r">{all !== null ? m3(all) : "–"}</td>
+                  <td className="r">{canEdit ? <NumIn value={x.margin} onChange={(nv) => setV((o) => ({ ...o, [p.id]: { ...x, margin: nv } }))} label={`${p.sku} margin`} post="%" width={52} /> : `${margin}%`}</td>
+                  <td className="r"><b>{all !== null ? m2(priceAt(all, margin)) : "–"}</b></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {canEdit ? (
+        <div className="row" style={{ gap: 8 }}>
+          <button type="button" className="btn sm" disabled={save.pending || !changed.length} onClick={() => save.run(() => saveQuick(changed.map((p) => ({ id: p.id, cost: v[p.id].cost, sqft_per_unit: v[p.id].sq, margin_pct: v[p.id].margin }))), `R-${r} batts saved.`)}>
+            Save R-{r} batts{changed.length ? ` (${changed.length})` : ""}
+          </button>
+        </div>
+      ) : null}
+      <Note msg={save.msg} />
+    </section>
+  );
+}

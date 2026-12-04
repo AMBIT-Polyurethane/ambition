@@ -177,13 +177,14 @@ async function WorkspaceHome({ supabase, profile, ws, alerts }: { supabase: Supa
   const asked = ((ws.company.ops_settings ?? {}) as { beta_onboarding_asked?: string }).beta_onboarding_asked ?? null;
   // Then (0134) the rigs, installers and bidding yields, before the onboarding call.
   const yieldsDone = !!((ws.company.ops_settings ?? {}) as { setup_yields_at?: string }).setup_yields_at;
+  const costDone = !!((ws.company.ops_settings ?? {}) as { cost_hub_at?: string }).cost_hub_at;
   const [{ count: rigN }, { count: crewN }] = !bErr && bco?.ops_beta
     ? await Promise.all([
         supabase.from("ops_rigs").select("id", { count: "exact", head: true }).eq("company_id", co).eq("active", true),
         supabase.from("ops_crew").select("id", { count: "exact", head: true }).eq("company_id", co).eq("active", true),
       ])
     : [{ count: 0 }, { count: 0 }];
-  const setupDone = (rigN ?? 0) > 0 && (crewN ?? 0) > 0 && yieldsDone;
+  const setupDone = (rigN ?? 0) > 0 && (crewN ?? 0) > 0 && yieldsDone && costDone;
   const betaOn = !bErr && !!bco?.ops_beta && !ws.support && opsCan.manage(role) && (!ws.logoUrl || !asked || !setupDone);
   const contact = betaOn ? await betaContact() : null;
   const matAlerts = await materialAlerts(supabase, co, role);
@@ -192,7 +193,7 @@ async function WorkspaceHome({ supabase, profile, ws, alerts }: { supabase: Supa
     <main className="shell wide ops-home">
       {alerts}
       <OpsAlerts alerts={matAlerts} />
-      {betaOn && contact ? <BetaStart ws={ws} contact={contact} asked={asked} who={profile.full_name || profile.email} setup={{ rigs: rigN ?? 0, crew: crewN ?? 0, yields: yieldsDone }} /> : null}
+      {betaOn && contact ? <BetaStart ws={ws} contact={contact} asked={asked} who={profile.full_name || profile.email} setup={{ rigs: rigN ?? 0, crew: crewN ?? 0, yields: yieldsDone, cost: costDone }} /> : null}
 
       <section className="oh-hero">
         <div className="oh-hero-main">
@@ -698,11 +699,12 @@ function CrewWeek({ trips }: { trips: CrewTrip[] }) {
 }
 
 // ------------------------------------------------------------------ private beta: first steps
-function BetaStart({ ws, contact, asked, who, setup }: { ws: Workspace; contact: BetaContact; asked: string | null; who: string; setup: { rigs: number; crew: number; yields: boolean } }) {
+function BetaStart({ ws, contact, asked, who, setup }: { ws: Workspace; contact: BetaContact; asked: string | null; who: string; setup: { rigs: number; crew: number; yields: boolean; cost: boolean } }) {
   const steps = [
     { done: setup.rigs > 0, title: "Set up your rigs", text: setup.rigs ? `${setup.rigs} rig${setup.rigs === 1 ? "" : "s"} set up. Add more any time.` : "Each truck: rig type, its proportioners or blowing machines, and what it does in a day.", href: "/ops/setup/rigs", go: setup.rigs ? "Add or change rigs" : "Set up rigs" },
     { done: setup.crew > 0, title: "Add your installers", text: setup.crew ? `${setup.crew} installer${setup.crew === 1 ? "" : "s"} added.` : "Name, contact, what they do in a day and how they're paid. Each gets a login for the time clock and work orders.", href: "/ops/setup/installers", go: setup.crew ? "Add or change installers" : "Add installers" },
     { done: setup.yields, title: "Set your bidding yields", text: "The board feet per set you bid open and closed cell at.", href: "/ops/setup/yields", go: setup.yields ? "Change yields" : "Set yields" },
+    { done: setup.cost, title: "Set up your Cost HUB", text: "Your labor and material costs: what you pay for each product, what your crew costs to install it, waste and your margin. Start from AMBIT's numbers.", href: "/ops/setup/cost", go: setup.cost ? "Open the Cost HUB" : "Set up the Cost HUB" },
   ];
   const ready = !!ws.logoUrl && steps.every((x) => x.done);
   const firstOpen = !ws.logoUrl ? -1 : steps.findIndex((x) => !x.done);
@@ -736,7 +738,7 @@ function BetaStart({ ws, contact, asked, who, setup }: { ws: Workspace; contact:
         </div>
       ))}
       <div className={`beta-step${asked ? " done" : ready ? " now" : ""}`}>
-        <span className="beta-num">{asked ? <CircleCheck size={18} /> : "5"}</span>
+        <span className="beta-num">{asked ? <CircleCheck size={18} /> : "6"}</span>
         <div className="grow col" style={{ gap: 8, minWidth: 0 }}>
           <b>Schedule your onboarding with {contact.first}</b>
           <span className="small muted">

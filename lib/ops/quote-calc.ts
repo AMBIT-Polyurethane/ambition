@@ -5,6 +5,7 @@
 
 import { atticRow, chartFor, chartKeyFor, wallRow } from "@/lib/ops/coverage";
 import type { LaborRate, OpsSettings } from "@/lib/ops/defaults";
+import { FAMILY_LABEL, foamLaborSqft, isFamily, itemMargin, packageMath, rateRow, stockCost, type CostBook, type Family, type HubProduct } from "@/lib/ops/cost-hub";
 
 export type QProduct = {
   id: string;
@@ -57,6 +58,9 @@ export type QLine = {
   price: number;
   price_locked: boolean;
   takeoff_item_id: string | null;
+  /** Cost HUB (0136): an item package on this line, and the line's own margin (blank = the item's default). */
+  package_id?: string | null;
+  margin_pct?: number | null;
 };
 
 export type QOption = { id: string; name: string; note: string | null; sort: number };
@@ -92,10 +96,14 @@ export const KIND_LABEL: Record<string, string> = {
   labor: "Labor",
   credit: "Credit or rebate",
   other: "Other",
+  coverage: "Material",
+  service: "Service",
+  package: "Package",
 };
 
 /** How a line of this kind is measured. */
-export function measureFor(kind: string): Measure {
+export function measureFor(kind: string, laborUnit?: string | null): Measure {
+  if (kind === "service") return laborUnit === "hour" ? "hours" : laborUnit === "sqft" || laborUnit === "lf" ? "sqft" : "each";
   if (kind === "supply" || kind === "other" || kind === "credit") return "each";
   if (kind === "air_seal" || kind === "labor") return "hours";
   return "sqft";
@@ -149,6 +157,8 @@ export type LineMath = {
   labor_parts: { name: string; amount: number }[];
   price: number;
   margin: number | null; // %
+  /** The margin the price was figured at (the line's own, the item's default, or the quote's target). */
+  margin_used: number | null;
   detail: string;
   warn: string | null;
   per_bf: number | null;
@@ -176,7 +186,12 @@ export const marginFor = (q: Pick<QuoteParams, "price_level" | "target_margin">,
   q.price_level === "builder" && s.builder_margin !== null ? s.builder_margin : q.target_margin;
 
 /** Everything about one line: quantities, cost, and the price at the quote's margin (unless typed in). */
-export function lineMath(l: QLine, p: QProduct | null, s: Pick<OpsSettings, "labor" | "builder_margin">, q: QuoteParams): LineMath {
+export function lineMath(l: QLine, p: QProduct | null, s: Pick<OpsSettings, "labor" | "builder_margin">, q: QuoteParams, book?: CostBook | null): LineMath {
+  const hub = book && book.ready ? book : null;
+  if (hub) {
+    const hp = p ? hub.products.find((x) => x.id === p.id) ?? null : null;
+    if (l.kind === "package" || (hp && (hp.category || hp.family || hp.item_type === "service" || hp.kind === "coverage"))) return hubLineMath(l, hp, hub, s, q);
+  }
   const kind = p?.kind ?? l.kind;
   const area = lineArea(l);
   const waste = (l.waste_pct ?? p?.waste_pct ?? 0) / 100;
@@ -275,6 +290,139 @@ export function lineMath(l: QLine, p: QProduct | null, s: Pick<OpsSettings, "lab
     labor_parts: parts.map((x) => ({ ...x, amount: r2(x.amount * burden) })),
     price,
     margin,
+    margin_used: m,
+    detail: bits.join(" · "),
+    warn,
+    per_bf: bf && price ? price / bf : null,
+    per_sqft: area && price ? price / area : null,
+  };
+}
+
+// ------------------------------------------------------------------ Cost HUB lines (0136)
+/** The margin a line is priced at: its own, else the builder margin for builders, else the item's default, else the quote's. */
+export function lineMargin(l: Pick<QLine, "margin_pct">, itemDefault: number | null, q: Pick<QuoteParams, "price_level" | "target_margin">, s: Pick<OpsSettings, "builder_margin">): number | null {
+  if (l.margin_pct !== null && l.margin_pct !== undefined) return l.margin_pct;
+  if (q.price_level === "builder" && s.builder_margin !== null) return s.builder_margin;
+  return itemDefault ?? q.target_margin;
+}
+
+/** A line priced from the Cost HUB: its material and waste, its labor (by depth, R-value or framing), its margin. */
+function hubLineMath(l: QLine, hp: HubProduct | null, book: CostBook, s: Pick<OpsSettings, "labor" | "builder_margin">, q: QuoteParams): LineMath {
+  const kind = l.kind === "package" ? "package" : hp?.kind ?? l.kind;
+  const area = lineArea(l);
+  const burden = 1 + pos(q.burden_pct) / 100;
+  const waste = (l.waste_pct ?? hp?.waste_pct ?? 0) / 100;
+  const cost = hp ? stockCost(hp) : null;
+  const parts: { name: string; amount: number }[] = [];
+  const bits: string[] = [];
+  let material = 0;
+  let units: number | null = null;
+  let unit: string | null = hp?.unit ?? null;
+  let bf: number | null = null;
+  let warn: string | null = hp && cost === null && hp.item_type !== "service" ? `${hp.name} has no cost yet (Cost HUB).` : null;
+  let itemDefault: number | null = hp ? itemMargin(hp) : null;
+  const sq = (n: number) => `${Math.round(n).toLocaleString("en-US")} sq ft`;
+
+  if (kind === "package") {
+    const pkg = book.packages.find((x) => x.id === l.package_id) ?? null;
+    if (!pkg) warn = "Pick a package (Cost HUB › Item packages).";
+    else {
+      const pm = packageMath(book, pkg);
+      const qty = pkg.measure === "lf" ? pos(l.lf) : area;
+      material = (pm.material + pm.waste) * qty;
+      if (pm.labor) parts.push({ name: "Labor", amount: pm.labor * qty });
+      itemDefault = pkg.margin_pct ?? 40;
+      unit = null;
+      if (qty) bits.push(pkg.measure === "lf" ? `${Math.round(qty).toLocaleString("en-US")} linear ft` : sq(qty));
+      bits.push(pkg.name);
+      if (pm.missing.length) warn = `Missing in the Cost HUB: ${pm.missing.join(", ")}.`;
+    }
+  } else if (hp && hp.item_type === "service") {
+    const u = hp.labor_unit ?? "sqft";
+    const qty = u === "sqft" ? area : u === "lf" ? pos(l.lf) || area : u === "hour" ? pos(l.hours) : pos(l.qty) || (u === "job" ? 1 : 0);
+    if (hp.labor_rate === null) warn = `${hp.name} has no labor cost yet (Cost HUB › Services).`;
+    parts.push({ name: hp.name, amount: pos(hp.labor_rate) * qty });
+    material = pos(hp.overhead) * qty; // overhead (dump fees, bags…) counts with materials
+    units = u === "sqft" || u === "lf" ? null : qty; // (sq ft is already in the detail)
+    unit = u === "sqft" ? "sq ft" : u === "lf" ? "linear ft" : u === "hour" ? "hour" : u;
+    if (qty) bits.push(u === "sqft" ? sq(qty) : `${qty.toLocaleString("en-US")} ${unit}`);
+  } else if (hp && isFoamKind(hp.kind)) {
+    const depth = pos(l.depth_in);
+    bf = area * depth;
+    const y = pos(hp.yield_bf);
+    units = y ? (bf * (1 + waste)) / y : null;
+    unit = "set";
+    material = units !== null && cost !== null ? units * cost : 0;
+    if (!depth) warn = "Add the depth in inches.";
+    else if (!y) warn = `${hp.name} has no yield per set (Cost HUB › Spray foam).`;
+    else parts.push({ name: "Spray labor", amount: foamLaborSqft(book, hp, depth) * area });
+    if (area) bits.push(sq(area));
+    if (depth) bits.push(`${depth}" ${(KIND_LABEL[hp.kind] ?? "foam").toLowerCase()}`);
+    const r = l.r_value ?? book.depths.find((d) => d.product_id === hp.id && Math.abs(d.depth_in - depth) < 0.001)?.r_value ?? null;
+    if (r) bits.push(`R-${r}`);
+  } else if (hp && (hp.family === "batt" || hp.kind === "batt")) {
+    const per = pos(hp.sqft_per_unit);
+    units = per ? (area * (1 + waste)) / per : null;
+    unit = hp.unit || "bag";
+    material = units !== null && cost !== null ? units * cost : 0;
+    const r = hp.r_value ?? battR(hp) ?? l.r_value;
+    const row = book.rates.find((x) => x.family === "batt" && x.r_value === Number(r)) ?? (r ? rateRow(book, "batt", r) : null);
+    if (!per) warn = warn ?? `${hp.name} needs its sq ft per bag (Cost HUB › Batts).`;
+    if (row?.labor_sqft === null || !row) warn = warn ?? `No batt labor for R-${r ?? "?"} (Cost HUB › Batts).`;
+    if (row) {
+      parts.push({ name: "Friction fit", amount: pos(row.labor_sqft) * area });
+      if (hp.facing === "faced" && pos(row.staple_sqft)) parts.push({ name: "Face staple", amount: pos(row.staple_sqft) * area });
+    }
+    if (area) bits.push(sq(area));
+    if (r) bits.push(`R-${r} ${hp.facing === "faced" ? "kraft faced " : hp.facing === "unfaced" ? "unfaced " : ""}batts`);
+  } else if (hp && isFamily(hp.family)) {
+    // Blown-in: attic by R-value, or walls / floors by framing (dense pack).
+    const fam: Family = l.framing ? (hp.family === "loose_fg" ? "dense_fg" : hp.family === "loose_cell" ? "dense_cell" : hp.family) : hp.family;
+    const row = rateRow(book, fam, l.r_value, l.framing);
+    const chart = chartFor(hp.coverage_key ?? null);
+    const crow = chart ? (l.framing ? wallRow(chart, l.framing, l.r_value) : atticRow(chart, l.r_value)) : null;
+    const per1000 = crow ? crow.bags_per_1000 : row?.coverage_sqft ? 1000 / row.coverage_sqft : null;
+    units = per1000 ? ((area * per1000) / 1000) * (1 + waste) : null;
+    unit = hp.unit || "bag";
+    material = units !== null && cost !== null ? units * cost : 0;
+    if (!row) warn = warn ?? (l.framing ? `No ${l.framing} dense pack row in the Cost HUB (Net & blow).` : l.r_value ? `No R-${l.r_value} row in the Cost HUB (Blown-in).` : "Pick the R-value.");
+    else if (row.labor_sqft === null) warn = warn ?? `No labor for ${FAMILY_LABEL[fam].toLowerCase()} R-${row.r_value} (Cost HUB).`;
+    if (row) parts.push({ name: l.framing ? "Net & blow" : "Blowing", amount: pos(row.labor_sqft) * area });
+    if (area) bits.push(sq(area));
+    if (row) bits.push(l.framing ? `${l.framing} dense pack, R-${row.r_value}` : `R-${row.r_value}${row.depth_in ? ` at ${row.depth_in}"` : ""}`);
+  } else if (hp) {
+    // Priced by the sq ft it covers (caulk, can foam, mesh, poly…) or by the each.
+    const per = pos(hp.sqft_per_unit);
+    if (per && l.measure !== "each") {
+      units = (area * (1 + waste)) / per;
+      if (area) bits.push(sq(area));
+    } else {
+      units = pos(l.qty);
+      if (units) bits.push(`${units.toLocaleString("en-US")} ${hp.unit}`);
+    }
+    material = cost !== null ? units * cost : 0;
+    const u = hp.labor_unit ?? "sqft";
+    const lab = pos(hp.labor_rate) * (u === "sqft" ? area : u === "unit" ? units : u === "hour" ? pos(l.hours) : u === "lf" ? pos(l.lf) : 0);
+    if (lab) parts.push({ name: "Labor", amount: lab });
+  }
+
+  const labor = parts.reduce((a, x) => a + x.amount, 0) * burden;
+  const costAll = material + labor;
+  const m = lineMargin(l, itemDefault, q, s);
+  let price = l.price;
+  if (!l.price_locked) price = m !== null && m < 100 ? r2(costAll / (1 - m / 100)) : r2(l.price || 0);
+  const margin = price > 0 ? ((price - costAll) / price) * 100 : null;
+  return {
+    area,
+    bf,
+    units,
+    unit,
+    cost_material: r2(material),
+    cost_labor: r2(labor),
+    labor_parts: parts.map((x) => ({ ...x, amount: r2(x.amount * burden) })),
+    price,
+    margin,
+    margin_used: m,
     detail: bits.join(" · "),
     warn,
     per_bf: bf && price ? price / bf : null,
@@ -359,10 +507,10 @@ export function newLine(o: Partial<QLine> & { id: string }): QLine {
 }
 
 /** Recomputes every line (sizes, costs and prices) for saving or showing. */
-export function priceLines(lines: QLine[], products: Map<string, QProduct>, s: Pick<OpsSettings, "labor" | "builder_margin">, q: QuoteParams): QLine[] {
+export function priceLines(lines: QLine[], products: Map<string, QProduct>, s: Pick<OpsSettings, "labor" | "builder_margin">, q: QuoteParams, book?: CostBook | null): QLine[] {
   return lines.map((l) => {
     const p = l.product_id ? products.get(l.product_id) ?? null : null;
-    const m = lineMath(l, p, s, q);
+    const m = lineMath(l, p, s, q, book);
     return {
       ...l,
       kind: p?.kind ?? l.kind,

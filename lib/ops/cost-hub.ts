@@ -1,0 +1,291 @@
+// AMBIT-OPS Cost HUB (0136): each contractor's labor and material price book, and the math every takeoff
+// and quote prices itself with. Client-safe (the editor screens and the quote screen use it live).
+//
+// Material per sq ft = cost per stocked unit / sq ft it covers x (1 + waste). Labor per sq ft comes from:
+//   spray foam  - the depth's own labor, else labor per set x depth / yield ($475 a set to start)
+//   batts       - the R-value's friction fit, plus face staple on kraft-faced batts
+//   blown-in    - the R-value's labor (attic), or the framing's (dense pack, wet spray)
+//   other items - their own rate (caulk, mesh, poly: per sq ft)
+// Services are labor + overhead per unit. Packages add up their items per sq ft. Every item carries a default
+// margin (foam 50%, fiberglass / cellulose / rock wool 40%, everything else 45%), changeable on each quote line.
+
+import type { QProduct } from "@/lib/ops/quote-calc";
+
+export type HubProduct = QProduct & {
+  item_type: "product" | "service";
+  category: string | null;
+  buy_unit: string | null;
+  buy_cost: number | null;
+  buy_per_stock: number | null;
+  labor_rate: number | null;
+  labor_unit: string | null;
+  overhead: number | null;
+  margin_pct: number | null;
+  facing: "faced" | "unfaced" | null;
+  family: Family | null;
+  preset: string | null;
+};
+export type HubDepth = { id: string; product_id: string; depth_in: number; r_value: number | null; labor_sqft: number | null };
+export type Family = "batt" | "loose_fg" | "loose_cell" | "dense_fg" | "dense_cell" | "wet_cell";
+export type HubRate = { id: string; family: Family; r_value: number; framing: string; depth_in: number | null; coverage_sqft: number | null; labor_sqft: number | null; staple_sqft: number | null; sort: number };
+export type HubPackageItem = { id: string; product_id: string; rate_id: string | null; coverage_sqft: number | null; labor_sqft: number | null; labor_label: string | null; sort: number };
+export type HubPackage = { id: string; name: string; preset: string | null; measure: "sqft" | "lf"; margin_pct: number | null; active: boolean; sort: number; items: HubPackageItem[] };
+export type CostBook = { products: HubProduct[]; depths: HubDepth[]; rates: HubRate[]; packages: HubPackage[]; ready: boolean };
+
+/** The Cost HUB's sections (a shared list: the pages read it on the server). */
+export const HUB_TABS = [
+  { key: "foam", label: "Spray foam" },
+  { key: "batts", label: "Batts" },
+  { key: "blown", label: "Blown-in" },
+  { key: "netblow", label: "Net & blow" },
+  { key: "items", label: "Air seal, mesh & poly" },
+  { key: "services", label: "Services" },
+  { key: "packages", label: "Item packages" },
+] as const;
+export type HubTab = (typeof HUB_TABS)[number]["key"];
+
+export const FAMILY_LABEL: Record<Family, string> = {
+  batt: "Batts",
+  loose_fg: "Loose-fill fiberglass (attic)",
+  loose_cell: "Loose-fill cellulose (attic)",
+  dense_fg: "Net & blow fiberglass (dense pack)",
+  dense_cell: "Net & blow cellulose (dense pack)",
+  wet_cell: "Wet spray cellulose",
+};
+
+export const CATEGORIES = [
+  { key: "foam", label: "Spray foam" },
+  { key: "fiberglass", label: "Fiberglass" },
+  { key: "cellulose", label: "Cellulose" },
+  { key: "rock_wool", label: "Rock wool" },
+  { key: "air_seal", label: "Air seal" },
+  { key: "mesh", label: "Mesh / net" },
+  { key: "poly", label: "Poly / plastic" },
+  { key: "coating", label: "Coatings" },
+  { key: "other", label: "Other" },
+] as const;
+
+export const UNITS = ["lb", "bag", "roll", "tube", "case", "can", "box", "set", "drum", "pail", "gal", "bundle", "each"] as const;
+export const LABOR_UNITS = [
+  { key: "sqft", label: "per sq ft" },
+  { key: "bf", label: "per board ft" },
+  { key: "set", label: "per set" },
+  { key: "unit", label: "per unit" },
+  { key: "lf", label: "per linear ft" },
+  { key: "hour", label: "per hour" },
+  { key: "job", label: "per job" },
+] as const;
+
+// ------------------------------------------------------------------ AMBIT's starting numbers (Pay Setup, Dec 4 2026)
+export const FOAM_LABOR_SET = 475;
+export const WASTE_PCT = 10;
+export const MARGIN = { foam: 50, insulation: 40, other: 45 };
+export const marginDefault = (category: string | null | undefined) =>
+  category === "foam" ? MARGIN.foam : category === "fiberglass" || category === "cellulose" || category === "rock_wool" ? MARGIN.insulation : MARGIN.other;
+
+/** AMBI-SEAL 5.0 (Intertek CCRR-0393): 1" R-4.1, 3.5" R-13 (straight line between), R-3.72 an inch past 3.5". Over R-10 rounded. */
+export function ocR(d: number): number {
+  const r = d <= 3.5 ? 4.1 + ((d - 1) * (13 - 4.1)) / 2.5 : 3.72 * d;
+  return r > 10 ? Math.round(r) : Math.round(r * 10) / 10;
+}
+const CC_TABLE: [number, number][] = [[1, 6.8], [2, 13], [3.5, 23], [4, 26], [5, 33], [6, 39], [7, 46], [8, 52], [9, 59], [10, 65], [11, 72], [12, 78]];
+/** AMBI-TITE 204 HFO (ICC-ES ESR-4427 Table 1), straight line between the published thicknesses. */
+export function ccR(d: number): number {
+  let i = CC_TABLE.findIndex(([t]) => t > d) - 1;
+  if (i < 0) i = d < CC_TABLE[0][0] ? 0 : CC_TABLE.length - 2;
+  const [t0, r0] = CC_TABLE[i];
+  const [t1, r1] = CC_TABLE[i + 1];
+  const r = r0 + ((d - t0) * (r1 - r0)) / (t1 - t0);
+  return r > 10 ? Math.round(r) : Math.round(r * 10) / 10;
+}
+export const depthsFor = (kind: string) => {
+  const [a, b] = kind === "foam_oc" ? [3, 14] : [1, 12];
+  const out: number[] = [];
+  for (let d = a; d <= b + 1e-9; d += 0.25) out.push(Math.round(d * 100) / 100);
+  return out;
+};
+
+type RateSeed = { family: Family; r: number; framing?: string; depth?: number; coverage?: number; labor: number; staple?: number };
+/** Labor by R-value, with the makers' coverage (Knauf Jet Stream ULTRA; Greenfiber Sanctuary). */
+export const RATE_SEEDS: RateSeed[] = [
+  ...[11, 13, 15].map((r) => ({ family: "batt" as const, r, labor: 0.07, staple: 0.03 })),
+  ...[19, 21].map((r) => ({ family: "batt" as const, r, labor: 0.08, staple: 0.03 })),
+  ...[30, 38].map((r) => ({ family: "batt" as const, r, labor: 0.1, staple: 0.03 })),
+  // Attic loose-fill: labor per sq ft by R-value (Jeremiah's Pay Setup), coverage per bag from the charts.
+  { family: "loose_fg", r: 11, depth: 4, coverage: 210.8, labor: 0.03 },
+  { family: "loose_fg", r: 13, depth: 4.75, coverage: 175.3, labor: 0.035 },
+  { family: "loose_fg", r: 19, depth: 6.75, coverage: 119.3, labor: 0.04 },
+  { family: "loose_fg", r: 30, depth: 10.375, coverage: 73.3, labor: 0.05 },
+  { family: "loose_fg", r: 38, depth: 13, coverage: 56.2, labor: 0.05 },
+  { family: "loose_fg", r: 44, depth: 14.875, coverage: 47.8, labor: 0.08 },
+  { family: "loose_fg", r: 49, depth: 16.375, coverage: 42.5, labor: 0.085 },
+  { family: "loose_fg", r: 60, depth: 19.75, coverage: 33.6, labor: 0.1 },
+  { family: "loose_cell", r: 13, depth: 3.8, coverage: 65.8, labor: 0.03 },
+  { family: "loose_cell", r: 19, depth: 5.5, coverage: 44.2, labor: 0.035 },
+  { family: "loose_cell", r: 22, depth: 6.4, coverage: 38.0, labor: 0.04 },
+  { family: "loose_cell", r: 30, depth: 8.7, coverage: 25.9, labor: 0.05 },
+  { family: "loose_cell", r: 38, depth: 10.9, coverage: 19.0, labor: 0.05 },
+  { family: "loose_cell", r: 44, depth: 12.6, coverage: 15.7, labor: 0.08 },
+  { family: "loose_cell", r: 49, depth: 13.9, coverage: 14.1, labor: 0.085 },
+  { family: "loose_cell", r: 60, depth: 16.9, coverage: 11.6, labor: 0.1 },
+  { family: "dense_fg", r: 15, framing: "2x4", depth: 3.5, coverage: 61.0, labor: 0.06 },
+  { family: "dense_fg", r: 23, framing: "2x6", depth: 5.5, coverage: 38.8, labor: 0.06 },
+  { family: "dense_fg", r: 31, framing: "2x8", depth: 7.25, coverage: 29.4, labor: 0.06 },
+  { family: "dense_fg", r: 39, framing: "2x10", depth: 9.25, coverage: 23.1, labor: 0.06 },
+  { family: "dense_cell", r: 13, framing: "2x4", depth: 3.5, coverage: 27.0, labor: 0.06 },
+  { family: "dense_cell", r: 21, framing: "2x6", depth: 5.5, coverage: 17.2, labor: 0.06 },
+  { family: "dense_cell", r: 28, framing: "2x8", depth: 7.5, coverage: 12.6, labor: 0.06 },
+  { family: "wet_cell", r: 13, framing: "2x4", depth: 3.5, coverage: 35.0, labor: 0.1 },
+  { family: "wet_cell", r: 21, framing: "2x6", depth: 5.5, coverage: 22.3, labor: 0.1 },
+];
+
+export const MESH_ROLL_FT = 375;
+export const LABOR_DEFAULTS = { mesh: 0.04, poly: 0.04, air_seal: 0.04, removal_small: 0.12, removal_big: 0.18 };
+
+// ------------------------------------------------------------------ math
+const pos = (n: number | null | undefined) => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0);
+const r4 = (n: number) => Math.round(n * 10000) / 10000;
+
+/**
+ * Cost per stocked unit. `cost` is the truth (AMBIT invoice refreshes write it); the bought cost x how many bought
+ * units make one (1,000 lb in a set) fills it when there's no cost yet.
+ */
+export const stockCost = (p: Pick<HubProduct, "cost" | "buy_cost" | "buy_per_stock">): number | null =>
+  p.cost !== null && p.cost !== undefined ? p.cost : p.buy_cost !== null && p.buy_cost !== undefined && pos(p.buy_per_stock) ? Math.round(p.buy_cost * (p.buy_per_stock as number) * 10000) / 10000 : null;
+/** Cost per bought unit (a pound of foam, a case of caulk), from the stocked cost. */
+export const buyCost = (p: Pick<HubProduct, "cost" | "buy_cost" | "buy_per_stock">): number | null =>
+  p.cost !== null && p.cost !== undefined && pos(p.buy_per_stock) ? Math.round((p.cost / (p.buy_per_stock as number)) * 10000) / 10000 : p.buy_cost ?? p.cost ?? null;
+
+export const itemMargin = (p: { margin_pct: number | null; category: string | null; kind?: string }) =>
+  p.margin_pct ?? marginDefault(p.category ?? (p.kind && p.kind.startsWith("foam") ? "foam" : null));
+
+export const isFamily = (f: string | null | undefined): f is Family => !!f && f in FAMILY_LABEL;
+
+/** The R-value row at or above the one asked for (a job is never short); exact framing for walls. */
+export function rateRow(book: Pick<CostBook, "rates">, family: Family, r: number | null | undefined, framing?: string | null): HubRate | null {
+  const rows = book.rates.filter((x) => x.family === family).sort((a, b) => a.r_value - b.r_value);
+  if (framing) return rows.find((x) => x.framing === framing) ?? null;
+  if (!r) return null;
+  return rows.find((x) => x.r_value >= r) ?? rows[rows.length - 1] ?? null;
+}
+
+/** Spray foam labor per sq ft at a depth: the depth's own, else labor per set x depth / yield. */
+export function foamLaborSqft(book: Pick<CostBook, "depths">, p: HubProduct, depth: number): number {
+  const row = book.depths.find((d) => d.product_id === p.id && Math.abs(d.depth_in - depth) < 0.001);
+  if (row && row.labor_sqft !== null) return row.labor_sqft;
+  const y = pos(p.yield_bf);
+  return y ? ((p.labor_rate ?? FOAM_LABOR_SET) * depth) / y : 0;
+}
+
+export type PerSqft = { material: number; labor: number; overhead: number; coverage: number | null; units_per_sqft: number | null; unit: string; note: string | null };
+
+/**
+ * One product (or service) per sq ft at a depth / R-value / framing: material with waste, labor, overhead, and how
+ * many stocked units a sq ft takes. Null pieces mean "not enough to price it" (note says what's missing).
+ */
+export function perSqft(book: CostBook, p: HubProduct, o: { depth?: number | null; r?: number | null; framing?: string | null; rate?: HubRate | null; coverage?: number | null; labor?: number | null } = {}): PerSqft {
+  const waste = (p.waste_pct ?? WASTE_PCT) / 100;
+  const cost = stockCost(p);
+  let coverage: number | null = null;
+  let labor = 0;
+  let note: string | null = cost === null && p.item_type !== "service" ? `${p.name} has no cost yet` : null;
+  if (p.item_type === "service") {
+    return { material: 0, labor: pos(p.labor_rate), overhead: pos(p.overhead), coverage: null, units_per_sqft: null, unit: p.labor_unit ?? "sqft", note: null };
+  }
+  if (p.kind.startsWith("foam")) {
+    const d = pos(o.depth);
+    const y = pos(p.yield_bf);
+    if (!d) note = note ?? "Pick the depth";
+    if (!y) note = note ?? `${p.name} has no yield`;
+    coverage = d && y ? y / d : null; // sq ft per set
+    labor = o.labor ?? (d ? foamLaborSqft(book, p, d) : 0);
+  } else if (isFamily(p.family) && p.family !== "batt") {
+    const row = o.rate ?? rateRow(book, p.family, o.r, o.framing);
+    coverage = o.coverage ?? row?.coverage_sqft ?? null;
+    labor = o.labor ?? row?.labor_sqft ?? 0;
+    if (!row && !o.coverage) note = note ?? "Pick the R-value";
+  } else if (p.family === "batt" || p.kind === "batt") {
+    coverage = o.coverage ?? p.sqft_per_unit ?? null;
+    const r = p.r_value ?? o.r ?? null;
+    const row = book.rates.find((x) => x.family === "batt" && x.r_value === Number(r));
+    labor = o.labor ?? (row ? pos(row.labor_sqft) + (p.facing === "faced" ? pos(row.staple_sqft) : 0) : 0);
+    if (!coverage) note = note ?? `${p.name} needs its sq ft per bag`;
+  } else {
+    coverage = o.coverage ?? p.sqft_per_unit ?? null;
+    labor = o.labor ?? (p.labor_unit === "sqft" ? pos(p.labor_rate) : 0);
+  }
+  const material = coverage && cost !== null ? (cost / coverage) * (1 + waste) : 0;
+  return { material: r4(material), labor: r4(labor), overhead: 0, coverage, units_per_sqft: coverage ? (1 + waste) / coverage : null, unit: p.unit, note };
+}
+
+export type PackageMath = {
+  material: number; // per sq ft, before waste
+  waste: number; // per sq ft
+  labor: number; // per sq ft
+  cost: number; // per sq ft
+  lines: { item_id: string; product: HubProduct; coverage: number | null; per1000: number | null; material1000: number; labor1000: number; laborLabel: string | null }[];
+  missing: string[];
+};
+
+/** A package per sq ft: each item's material (with its own waste) and labor, added up. */
+export function packageMath(book: CostBook, pkg: HubPackage): PackageMath {
+  let mat = 0;
+  let waste = 0;
+  let labor = 0;
+  const missing: string[] = [];
+  const lines: PackageMath["lines"] = [];
+  for (const it of [...pkg.items].sort((a, b) => a.sort - b.sort)) {
+    const p = book.products.find((x) => x.id === it.product_id);
+    if (!p) continue;
+    if (p.item_type === "service") {
+      // A service in a package: its labor (and overhead) per sq ft.
+      const l = it.labor_sqft ?? pos(p.labor_rate);
+      const o = pos(p.overhead);
+      mat += o;
+      labor += l;
+      lines.push({ item_id: it.id, product: p, coverage: null, per1000: null, material1000: o * 1000, labor1000: l * 1000, laborLabel: it.labor_label ?? p.name });
+      continue;
+    }
+    const rate = it.rate_id ? book.rates.find((x) => x.id === it.rate_id) ?? null : null;
+    const coverage = it.coverage_sqft ?? rate?.coverage_sqft ?? p.sqft_per_unit ?? null;
+    const cost = stockCost(p);
+    const w = (p.waste_pct ?? WASTE_PCT) / 100;
+    const m = coverage && cost !== null ? cost / coverage : 0;
+    const l = it.labor_sqft ?? rate?.labor_sqft ?? (p.labor_unit === "sqft" ? pos(p.labor_rate) : 0);
+    if (cost === null) missing.push(`${p.name}: cost`);
+    if (!coverage) missing.push(`${p.name}: coverage`);
+    mat += m;
+    waste += m * w;
+    labor += l;
+    lines.push({ item_id: it.id, product: p, coverage, per1000: coverage ? 1000 / coverage : null, material1000: m * 1000, labor1000: l * 1000, laborLabel: it.labor_label });
+  }
+  return { material: r4(mat), waste: r4(waste), labor: r4(labor), cost: r4(mat + waste + labor), lines, missing };
+}
+
+/** What a package line takes in each product (with each item's waste), for material orders. */
+export function packageUnits(book: CostBook, pkg: HubPackage, qty: number): { product_id: string; units: number }[] {
+  const out: { product_id: string; units: number }[] = [];
+  for (const it of pkg.items) {
+    const p = book.products.find((x) => x.id === it.product_id);
+    if (!p || p.item_type === "service") continue;
+    const rate = it.rate_id ? book.rates.find((x) => x.id === it.rate_id) ?? null : null;
+    const coverage = it.coverage_sqft ?? rate?.coverage_sqft ?? p.sqft_per_unit ?? null;
+    if (!coverage || !qty) continue;
+    out.push({ product_id: p.id, units: Math.round(((qty * (1 + (p.waste_pct ?? WASTE_PCT) / 100)) / coverage) * 1000) / 1000 });
+  }
+  return out;
+}
+
+export const priceAt = (cost: number, margin: number | null | undefined) => (margin !== null && margin !== undefined && margin < 100 ? cost / (1 - margin / 100) : cost);
+
+/** A product's labor shown in the unit it's entered in (foam: per set, board ft, or a sample per sq ft). */
+export function foamLaborIn(p: HubProduct, unit: string, depth = 3.5): number {
+  const set = p.labor_rate ?? FOAM_LABOR_SET;
+  const y = pos(p.yield_bf);
+  if (unit === "set") return set;
+  if (unit === "bf") return y ? set / y : 0;
+  return y ? (set * depth) / y : 0;
+}
+
+export const money2 = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const money3 = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}`;

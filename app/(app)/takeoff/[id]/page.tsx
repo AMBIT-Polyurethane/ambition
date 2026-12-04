@@ -5,6 +5,8 @@ import { TakeoffWorkspace, type TFile, type TakeoffInfo } from "@/components/tak
 import type { TItem, TMark } from "@/lib/takeoff/calc";
 import type { ComponentRow, SheetWithAi } from "@/lib/takeoff/ai-apply";
 import { defaultPricing, laborPerSet, readPricing, type TakeoffPricing } from "@/lib/takeoff/pricing";
+import { loadCostBook } from "@/lib/ops/cost-hub-server";
+import { FOAM_LABOR_SET, stockCost } from "@/lib/ops/cost-hub";
 
 export const metadata = { title: "Takeoff" };
 export const dynamic = "force-dynamic";
@@ -43,6 +45,14 @@ export default async function TakeoffPage({ params }: { params: Promise<{ id: st
 
   // The live estimate (0135): what's saved on the takeoff, else the contractor's own products and labor rates.
   let pricing: TakeoffPricing | null = readPricing((t as { pricing?: unknown }).pricing);
+  const book = mine && ws ? await loadCostBook(supabase, ws.company.id).catch(() => null) : null;
+  if (!pricing && mine && ws && book?.ready) {
+    // From the Cost HUB (0136): each foam's cost per set and labor per set ($475 to start).
+    const first = (k: string) => book.products.find((p) => p.active && p.kind === k);
+    const base = defaultPricing();
+    const foam = (p: ReturnType<typeof first>, y0: number | null) => ({ yield_bf: p?.yield_bf ?? y0, material: p ? stockCost(p) : null, labor: p ? p.labor_rate ?? FOAM_LABOR_SET : null });
+    pricing = { v: 1, oc: foam(first("foam_oc"), base.oc.yield_bf), cc: foam(first("foam_cc"), base.cc.yield_bf), other_sqft: null, from: "workspace" };
+  }
   if (!pricing && mine && ws) {
     const { data: prods } = await supabase
       .from("ops_products")
@@ -85,6 +95,7 @@ export default async function TakeoffPage({ params }: { params: Promise<{ id: st
       workAreas={mine ? ws!.settings.work_areas : DEFAULT_WORK_AREAS}
       ops={mine}
       pricing={pricing ?? defaultPricing()}
+      book={book}
     />
   );
 }
