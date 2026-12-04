@@ -36,7 +36,7 @@ export function CostHubStart() {
   );
 }
 
-export function CostHub({ book, tab, base, canEdit, own, services = [], areas = [] }: { book: CostBook; tab: TabKey; base: string; canEdit: boolean; own: boolean; services?: ServiceTemplate[]; areas?: WorkArea[] }) {
+export function CostHub({ book, tab, base, canEdit, own, services = [], areas = [], supplier = null }: { book: CostBook; tab: TabKey; base: string; canEdit: boolean; own: boolean; services?: ServiceTemplate[]; areas?: WorkArea[]; supplier?: string | null }) {
   const [add, setAdd] = useState(false);
   const [sure, setSure] = useState(false);
   const dl = useSave();
@@ -61,8 +61,8 @@ export function CostHub({ book, tab, base, canEdit, own, services = [], areas = 
                 <button type="button" className="btn sm dark" onClick={() => setSure(false)}>Cancel</button>
               </>
             ) : null}
-            <button type="button" className="btn sm dark" disabled={px.pending} onClick={() => px.run(() => refreshAmbitPricing())}>{px.pending ? "Updating…" : "Update costs from my AMBIT prices"}</button>
-            <Link href="/ops/settings/products" className="btn sm dark">AMBIT catalog</Link>
+            <button type="button" className="btn sm dark" disabled={px.pending} onClick={() => px.run(() => refreshAmbitPricing())}>{px.pending ? "Updating…" : `Update costs from my ${supplier ?? "AMBIT"} prices`}</button>
+            {supplier ? null : <Link href="/ops/settings/products" className="btn sm dark">AMBIT catalog</Link>}
             <button type="button" className="btn sm" onClick={() => setAdd(true)}><Plus size={15} /> Add item</button>
           </span>
         ) : null}

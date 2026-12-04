@@ -4,10 +4,12 @@
 // InTech, Knauf JetSpray approved machine list, CertainTeed Machine Works); older models stay because rigs
 // keep running them. Client-safe.
 
+import { LIBRARY } from "./equipment-library";
+
 export type MachineKind = "proportioner" | "blower" | "other";
 export type Machine = { kind: MachineKind; brand: string; model: string; custom?: boolean };
 
-export const PROPORTIONERS: { brand: string; models: string[] }[] = [
+const BASE_PROPORTIONERS: { brand: string; models: string[] }[] = [
   {
     brand: "Graco",
     models: [
@@ -23,7 +25,7 @@ export const PROPORTIONERS: { brand: string; models: string[] }[] = [
   { brand: "Glas-Craft (Graco)", models: [] },
 ];
 
-export const BLOWERS: { brand: string; models: string[] }[] = [
+const BASE_BLOWERS: { brand: string; models: string[] }[] = [
   { brand: "CertainTeed Machine Works", models: ["Insulmatic 5", "Volu-Matic V", "Volu-Matic SE", "Volu-Matic III", "Volu-Matic 500", "Volu-Matic 300", "Volu-Matic 200", "Attic Matic", "Multi-Matic Wall Spray System"] },
   { brand: "Cool Machines", models: ["CM3500", "CM4500"] },
   { brand: "Krendl", models: ["5200", "KS260", "2300"] },
@@ -35,6 +37,34 @@ export const BLOWERS: { brand: string; models: string[] }[] = [
   { brand: "Dahl", models: ["Monsoon 1000"] },
   { brand: "Heat Seal", models: ["5000 Series"] },
 ];
+
+// AMBIT's equipment library (Insulation Equipment Master, Dec 2026) adds every other brand and model it knows,
+// under the names above where the brand is the same.
+const BRAND_ALIAS: Record<string, string> = {
+  gusmer: "Gusmer (Graco)", glascraft: "Glas-Craft (Graco)", "binks / carlisle": "Binks", meyer: "Meyer (Wm. W. Meyer & Sons)",
+  "dahl manufacturing": "Dahl", "heat seal equipment": "Heat Seal", "stanco machine": "Stanco",
+};
+const norm = (x: string) => x.toLowerCase().replace(/\b(model|series|force|reactor 1|reactor portable)\b/g, "").replace(/[^a-z0-9]+/g, "");
+function withLibrary(base: { brand: string; models: string[] }[], kind: "proportioner" | "blower") {
+  const out = base.map((b) => ({ brand: b.brand, models: [...b.models] }));
+  const byBrand = new Map(out.map((b) => [b.brand.toLowerCase(), b]));
+  for (const e of LIBRARY.filter((x) => x.kind === kind)) {
+    let brand = BRAND_ALIAS[e.make.toLowerCase()] ?? e.make;
+    let model = e.model ?? "";
+    if (e.make === "Graco" && e.series === "Gusmer") brand = "Gusmer (Graco)";
+    else if (e.make === "Graco" && e.series) model = `${e.series.replace(/^Reactor 1\b/, "Reactor").replace(/^Reactor Portable\b/, "Reactor").replace(/ (Hydraulic|Integrated)$/, "")} ${model}`.trim();
+    let b = byBrand.get(brand.toLowerCase());
+    if (!b) {
+      b = { brand, models: [] };
+      out.push(b);
+      byBrand.set(brand.toLowerCase(), b);
+    }
+    if (model && !b.models.some((m) => norm(m) === norm(model))) b.models.push(model);
+  }
+  return out;
+}
+export const PROPORTIONERS = withLibrary(BASE_PROPORTIONERS, "proportioner");
+export const BLOWERS = withLibrary(BASE_BLOWERS, "blower");
 
 export const RIG_TYPES = [
   { key: "foam", label: "Foam rig" },

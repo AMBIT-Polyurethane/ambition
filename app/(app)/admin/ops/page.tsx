@@ -7,6 +7,7 @@ import { dateShort } from "@/lib/format";
 import { createDemo, deleteDemo, fillDemo, openWorkspace, turnBackOn, turnOff } from "./actions";
 import { TurnOnForm } from "./turn-on-form";
 import { CustomerSearch } from "./customer-search";
+import { PartnerRequests, type PartnerRequest } from "./partner-requests";
 import { CHALLENGE, postsThisMonth, type BetaPost } from "@/lib/ops/beta-posts";
 
 export const metadata = { title: "AMBIT-OPS workspaces" };
@@ -23,6 +24,9 @@ export default async function AdminOpsPage({ searchParams }: { searchParams: Pro
     sp.c ? supabase.from("companies").select("id, name, account_no, city, state, ops_enabled, ops_demo, ops_enabled_at, ops_support_until, contact_name, email, phone").eq("id", sp.c).maybeSingle<Co & { contact_name: string | null; email: string | null; phone: string | null }>() : Promise.resolve({ data: null }),
   ]);
   const workspaces = (on ?? []) as Co[];
+  // Distributors asking for AMBIT-OPS for their contractors (0139); only the partner viewer sees them.
+  const { data: queue } = await supabase.rpc("partner_ops_queue");
+  const requests = (Array.isArray(queue) ? queue : []) as PartnerRequest[];
   // Private beta (0131): which workspaces are in it, and the signed NDAs. Quiet until database update 0131 has run.
   const [betaRes, ndaRes, betaPick] = await Promise.all([
     supabase.from("companies").select("id").eq("ops_beta", true),
@@ -53,6 +57,8 @@ export default async function AdminOpsPage({ searchParams }: { searchParams: Pro
       <p className="muted small" style={{ margin: 0 }}>
         Each contractor gets their own private workspace. AMBIT can open one only while its owner has &ldquo;Let AMBIT help&rdquo; turned on, and every visit shows in their log. Demo workspaces are AMBIT&apos;s own, for showing and testing.
       </p>
+
+      {requests.length ? <PartnerRequests rows={requests} /> : null}
 
       <section className="section">
         <div className="eyebrow">Workspaces ({workspaces.length})</div>

@@ -95,7 +95,7 @@ type SeedResult = { ok: true; added: number } | { ok: false; error: string };
  * Sets the Cost HUB up (safe to run again: it only adds what's missing, and with `labor` fills AMBIT's starting
  * labor where none was typed). `labor: false` leaves every labor box empty for the contractor to fill in.
  */
-export async function seedCostHub(supabase: SupabaseClient, companyId: string, o: { labor: boolean; yields?: { oc?: number | null; cc?: number | null } }): Promise<SeedResult> {
+export async function seedCostHub(supabase: SupabaseClient, companyId: string, o: { labor: boolean; yields?: { oc?: number | null; cc?: number | null }; supplier?: string | null }): Promise<SeedResult> {
   const L = <T,>(v: T) => (o.labor ? v : null);
   let added = 0;
   const { data: existing, error: pe } = await supabase.from("ops_products").select("*").eq("company_id", companyId);
@@ -282,7 +282,7 @@ export async function seedCostHub(supabase: SupabaseClient, companyId: string, o
     return { ok: false, error: /ops_cost|item_type|buy_unit|family|column|relation/i.test(m) ? "The Cost HUB needs database update 0136 first." : m };
   }
   // Costs from AMBIT's pricing (their own price list, else AMBIT's base price): never over a cost they typed.
-  await fillAmbitPrices(supabase, companyId).catch(() => null);
+  await fillAmbitPrices(supabase, companyId, o.supplier || "AMBIT").catch(() => null);
   // The prebuilt quote services (0137), and how AMBIT's foam reads on a proposal.
   await seedServices(supabase, companyId).catch(() => null);
   for (const [k, text] of [["foam_cc", "AMBI-TITE 204 2lb Closed Cell Foam"], ["foam_oc", "AMBI-SEAL 5.0 Open Cell Foam"]] as const) {
@@ -296,7 +296,7 @@ export async function seedCostHub(supabase: SupabaseClient, companyId: string, o
  * base price). Foam is priced by the lb (a set = the lb in it); batts by the sq ft (a bag = its sq ft); the rest
  * by the unit. Costs the contractor typed in themselves are left alone.
  */
-export async function fillAmbitPrices(supabase: SupabaseClient, companyId: string): Promise<{ ok: boolean; filled: number; error?: string }> {
+export async function fillAmbitPrices(supabase: SupabaseClient, companyId: string, from = "AMBIT"): Promise<{ ok: boolean; filled: number; error?: string }> {
   const { data: rows, error } = await supabase.from("ops_products").select("*").eq("company_id", companyId).eq("active", true);
   if (error) return { ok: false, filled: 0, error: error.message };
   const prods = ((rows ?? []) as Record<string, unknown>[]).map((r) => ({ ...toHub(r), cost_source: String(r.cost_source ?? "manual") }));
@@ -340,7 +340,7 @@ export async function fillAmbitPrices(supabase: SupabaseClient, companyId: strin
     if (cost === null) continue;
     const { error: ue } = await supabase
       .from("ops_products")
-      .update({ cost: Math.round(cost * 100) / 100, buy_cost: buy === null ? null : Math.round(buy * 10000) / 10000, cost_source: "ambit", cost_note: "Your AMBIT price" })
+      .update({ cost: Math.round(cost * 100) / 100, buy_cost: buy === null ? null : Math.round(buy * 10000) / 10000, cost_source: "ambit", cost_note: `Your ${from} price` })
       .eq("id", p.id);
     if (!ue) filled++;
   }

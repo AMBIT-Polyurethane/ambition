@@ -26,7 +26,12 @@ export type OpsCompany = {
   ops_enabled_at: string | null;
   /** Private beta (0131). */
   ops_beta?: boolean;
+  /** Buys AMBIT foam through this distributor (0139). */
+  partner_id?: string | null;
 };
+
+/** The distributor a contractor buys through (0139): their store, and the prices their costs come from. */
+export type Supplier = { id: string; name: string; short: string };
 
 export type Workspace = {
   company: OpsCompany;
@@ -37,6 +42,8 @@ export type Workspace = {
   logoUrl: string | null;
   /** An AMBIT admin helping this contractor (not one of their own people). */
   support: boolean;
+  /** Set when the contractor buys through a distributor instead of straight from AMBIT. */
+  supplier: Supplier | null;
 };
 
 export const OPS_COMPANY_COLS = "id, name, phone, email, ops_enabled, ops_demo, ops_settings, ops_logo_path, ops_support_until, ops_form_token, ops_enabled_at, ops_beta";
@@ -49,17 +56,25 @@ export async function loadWorkspace(supabase: SupabaseClient, profile: Profile):
   const staff = profile.role === "admin" || profile.role === "employee";
   const id = staff ? (profile.role === "admin" ? profile.ops_workspace : null) : profile.ops_role ? profile.company_id : null;
   if (!id) return null;
-  const { data } = await supabase.from("companies").select(OPS_COMPANY_COLS).eq("id", id).maybeSingle<OpsCompany>();
+  // With the distributor (0139); before that update the plain columns.
+  let { data, error } = await supabase
+    .from("companies")
+    .select(`${OPS_COMPANY_COLS}, partner_id, partner:partners!companies_partner_id_fkey(id, name, short)`)
+    .eq("id", id)
+    .maybeSingle<OpsCompany & { partner: Supplier | null }>();
+  if (error) ({ data } = await supabase.from("companies").select(OPS_COMPANY_COLS).eq("id", id).maybeSingle<OpsCompany & { partner: Supplier | null }>());
   if (!data || !data.ops_enabled) return null;
+  const { partner, ...company } = data;
   if (staff && !supportOpen(data)) return null;
   const settings = settingsOf(data.ops_settings);
   return {
-    company: data,
+    company,
     role: (staff ? "owner" : profile.ops_role) as OpsRole,
     settings,
     brand: settings.display_name || data.name,
     logoUrl: logoUrl(data.ops_logo_path),
     support: staff,
+    supplier: data.partner_id && partner ? partner : null,
   };
 }
 

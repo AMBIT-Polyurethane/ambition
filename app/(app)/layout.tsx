@@ -6,6 +6,7 @@ import { can, canEstimate, canFreight, canSalesAll, canSalesHub, roleLabel, sees
 import { deskAccess } from "@/lib/order-desk";
 import { assistantAccess } from "@/lib/assistant/settings";
 import { opsCan, opsMember, opsRoleLabel } from "@/lib/ops/roles";
+import { getWorkspace } from "@/lib/ops/server";
 import { AiPanel } from "@/components/ops/ai/panel";
 import { serverVoiceOn, voiceLabel } from "@/lib/ops/ai/voice-server";
 import { unreadTotal } from "@/lib/chat";
@@ -20,6 +21,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const { supabase, profile } = await requireActive();
   const emp = isEmployee(profile);
   const ops = opsMember(profile);
+  // A contractor who buys through a distributor (0139) orders from the distributor's store, not from AMBIT.
+  const supplier = ops ? (await getWorkspace())?.ws.supplier ?? null : null;
   const ai = await assistantAccess(supabase, profile);
   const ask: SideItem | false = ai.on && { href: "/assistant", label: "Ask AMBIT", icon: "assistant", badge: ai.unread };
   // Team Chat (0063): AMBIT employees only. The badge is unread direct messages and @mentions.
@@ -117,8 +120,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             opsCan.jobs(profile.ops_role) && { href: "/ops/schedule", label: "Schedule", icon: "schedule" },
             opsCan.jobs(profile.ops_role) && { href: "/ops/work-orders", label: "Work orders", icon: "workorders" },
             opsCan.dispatch(profile.ops_role) && { href: "/ops/stock", label: "Stock", icon: "stock" },
-            opsCan.order(profile.ops_role) && { href: "/order", label: "Order from AMBIT", icon: "cart" },
-            opsCan.order(profile.ops_role) && { href: "/orders", label: "My AMBIT orders", icon: "orders" },
+            opsCan.order(profile.ops_role) && (supplier ? { href: `/store/${supplier.id}`, label: `Order from ${supplier.short}`, icon: "cart" } : { href: "/order", label: "Order from AMBIT", icon: "cart" }),
+            opsCan.order(profile.ops_role) && (supplier ? { href: `/store/${supplier.id}/account`, label: `My ${supplier.short} orders`, icon: "orders" } : { href: "/orders", label: "My AMBIT orders", icon: "orders" }),
             { href: "/docs", label: "Product docs", icon: "docs" },
             { href: "/academy", label: "Academy", icon: "academy" },
             opsCan.manage(profile.ops_role) && { href: "/ops/settings", label: "Settings", icon: "settings" },

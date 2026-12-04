@@ -30,7 +30,7 @@ export default async function SetupCostPage({ searchParams }: { searchParams: Pr
       </p>
       {book.ready ? (
         <>
-          <CostHub book={book} tab={tab} base="/ops/setup/cost" canEdit own={own} services={services} areas={ws.settings.work_areas} />
+          <CostHub book={book} tab={tab} base="/ops/setup/cost" canEdit own={own} services={services} areas={ws.settings.work_areas} supplier={ws.supplier?.short ?? null} />
           <form action={finishCostSetup} className="col" style={{ gap: 6, alignItems: "flex-start" }}>
             <Submit className="btn" pendingText="Saving…">Save and continue: onboarding call</Submit>
             <span className="tiny faint">Every line can be changed later in Settings › Cost HUB.</span>

@@ -6,6 +6,9 @@ import { boardMe, loadBoard } from "@/lib/ops/board-server";
 import { BOARD_KINDS, boardKind } from "@/lib/ops/board";
 import { BoardComposer } from "@/components/ops/board/composer";
 import { addBoardComment, pinBoardPost, removeBoardItem, toggleBoardLike } from "./actions";
+import { betaPeople } from "../presence-actions";
+import { BoardFrame, BoardPeople } from "@/components/ops/board/people";
+import { Presence } from "@/components/ops/presence";
 
 export const metadata = { title: "Beta community" };
 
@@ -21,15 +24,18 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const me = await boardMe();
   const kind = BOARD_KINDS.some((k) => k.key === sp.kind) ? sp.kind! : null;
-  const { posts, needsUpdate } = await loadBoard(me, kind);
+  const [{ posts, needsUpdate }, people] = await Promise.all([loadBoard(me, kind), betaPeople()]);
 
   return (
+    <BoardFrame companies={people?.companies ?? []}>
     <main className="shell bd">
       <TopBar title="Beta community" back={me.staff && !me.companyId ? "/admin/ops" : "/ops"} />
       <p className="muted small" style={{ margin: 0 }}>
         <Users size={14} style={{ verticalAlign: -2 }} /> The AMBIT-OPS beta contractors and the AMBIT team. Share ideas, wins, KPIs and screenshots, ask questions, and tell us what&apos;s off. Owners and office people only (installers don&apos;t see it), and it&apos;s covered by the beta NDA.
       </p>
       {needsUpdate ? <div className="alert err small" role="alert"><CircleAlert size={16} /><span>The community board needs database update 0134 first.</span></div> : null}
+      {me.staff && !me.companyId ? <Presence /> : null}
+      <BoardPeople start={people} me={me.name.split(/\s+/)[0]} />
 
       <BoardComposer userId={me.profile.id} staff={me.staff} />
 
@@ -122,5 +128,6 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
         );
       })}
     </main>
+    </BoardFrame>
   );
 }

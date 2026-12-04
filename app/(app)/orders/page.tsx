@@ -3,6 +3,7 @@ import { orderBoardCounts } from "@/lib/chat";
 import { OrderChatButton } from "@/components/chat/order-button";
 import { ChevronDown, ChevronLeft, ChevronRight, Clock, ClipboardList, Globe, OctagonAlert, Plus, RotateCcw, Search, Trash2, Truck, X } from "lucide-react";
 import { redirect } from "next/navigation";
+import { getWorkspace } from "@/lib/ops/server";
 import { requireActive, isEmployee } from "@/lib/session";
 import { can, seesOrders } from "@/lib/access";
 import { STAGES, addDays, centralStart, deskAccess, stageOf, waitingSince } from "@/lib/order-desk";
@@ -39,6 +40,11 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const { supabase, profile } = await requireActive();
   const emp = isEmployee(profile);
   if (!seesOrders(profile)) redirect("/");
+  // A contractor who buys through a distributor (0139) orders from the distributor's store.
+  if (!emp) {
+    const sup = (await getWorkspace())?.ws.supplier;
+    if (sup) redirect(`/store/${sup.id}/account`);
+  }
   const access = deskAccess(profile);
   // Sales reps see the orders they placed.
   const filter = access === "mine" ? "mine" : sp.status ?? "all";

@@ -6,6 +6,8 @@ import { loadCrew, loadRigCrew, loadRigs } from "@/lib/ops/jobs-server";
 import { RIG_COLORS, RIG_DEFAULTS, RIG_DOES, rangeText, todayCentral, daySpan, type CrewPerson, type Rig } from "@/lib/ops/schedule";
 import { Submit } from "@/components/forms";
 import { TopBar } from "@/components/ui";
+import { RigEquipment } from "@/components/ops/equipment/rig-equipment";
+import { loadRigEquipment } from "@/lib/ops/equipment-server";
 import { addCrew, addTimeOff, removeTimeOff, saveCrew, saveRig, setCrewActive, setRigActive } from "../actions";
 
 export const metadata = { title: "Rigs and crews" };
@@ -17,12 +19,13 @@ export default async function RigsPage({ searchParams }: { searchParams: Promise
   // Team members with a crew login show up on the crew list by themselves.
   await supabase.rpc("ops_crew_sync");
   const today = todayCentral();
-  const [rigs, crew, rigCrew, locations, { data: offRows }] = await Promise.all([
+  const [rigs, crew, rigCrew, locations, { data: offRows }, eq] = await Promise.all([
     loadRigs(supabase, ws.company.id, true),
     loadCrew(supabase, ws.company.id, true),
     loadRigCrew(supabase, ws.company.id),
     locationsOf(supabase, ws.company.id),
     supabase.from("ops_crew_off").select("id, crew_id, from_date, to_date, note").eq("company_id", ws.company.id).gte("to_date", today).order("from_date").limit(200),
+    loadRigEquipment(supabase, ws.company.id),
   ]);
   const active = crew.filter((c) => c.active);
   const offs = (offRows ?? []) as { id: number; crew_id: string; from_date: string; to_date: string; note: string | null }[];
@@ -34,6 +37,7 @@ export default async function RigsPage({ searchParams }: { searchParams: Promise
         back="/ops/schedule"
         right={
           <span className="row" style={{ gap: 6 }}>
+            <Link href="/ops/equipment" className="btn sm dark">Equipment</Link>
             <Link href="/ops/setup/rigs" className="btn sm dark">Rig setup</Link>
             <Link href="/ops/setup/installers" className="btn sm dark">Installers and pay</Link>
           </span>
@@ -49,6 +53,8 @@ export default async function RigsPage({ searchParams }: { searchParams: Promise
         <RigForm key={r.id} rig={r} crew={active} regular={rigCrew.get(r.id) ?? []} locations={locations} />
       ))}
       <RigForm rig={null} crew={active} regular={[]} locations={locations} nextColor={RIG_COLORS[rigs.length % RIG_COLORS.length]} />
+
+      {eq ? <RigEquipment rigs={rigs.filter((r) => r.active).map((r) => ({ id: r.id, name: r.name }))} equipment={eq.equipment} custom={eq.custom} /> : null}
 
       <section className="col" style={{ gap: 10, marginTop: 8 }}>
         <div className="row between">

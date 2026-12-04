@@ -10,11 +10,11 @@ import { AiNavButton } from "@/components/ops/ai/ai-button";
 // they arrive; nothing to click until then.
 
 const STEPS = [
-  { href: "/ops", label: "Home", icon: House, exact: true },
+  { href: "/ops", label: "Home", icon: House, exact: true, also: ["/ops/goals"] },
   { href: "/ops/pipeline", label: "Leads", icon: SquareKanban, also: ["/ops/leads"] },
   { href: "/ops/customers", label: "Customers", icon: Contact },
   { href: "/ops/quotes", label: "Quotes", icon: FileSignature, also: ["/takeoff"] },
-  { href: "/ops/schedule", label: "Schedule", icon: CalendarRange, also: ["/ops/jobs", "/ops/stock"] },
+  { href: "/ops/schedule", label: "Schedule", icon: CalendarRange, also: ["/ops/jobs", "/ops/stock", "/ops/equipment"] },
   { href: "/ops/work-orders", label: "Work orders", icon: ClipboardCheck, also: ["/ops/field"] },
   { href: "/ops/invoices", label: "Invoices", icon: Receipt, soon: "Nov 26" },
   { href: "/ops/costing", label: "Job costing", icon: Gauge, money: true },
@@ -26,7 +26,7 @@ const STEPS = [
 export function OpsNav({ crm, manage, costing = false, board = false, ai = true }: { crm: boolean; manage: boolean; costing?: boolean; board?: boolean; ai?: boolean }) {
   const path = usePathname() || "/ops";
   const on = (href: string, exact?: boolean, also?: readonly string[]) =>
-    exact ? path === href : path === href || path.startsWith(href + "/") || !!also?.some((a) => path.startsWith(a));
+    exact ? path === href || !!also?.some((a) => path.startsWith(a)) : path === href || path.startsWith(href + "/") || !!also?.some((a) => path.startsWith(a));
   const steps = STEPS.filter((s) => (crm || s.href === "/ops") && (!("money" in s) || costing));
   return (
     <nav className="ops-nav" aria-label="AMBIT-OPS">

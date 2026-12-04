@@ -215,3 +215,54 @@ export async function searchOpsCustomers(q: string): Promise<CustomerHit[]> {
     .limit(15);
   return (data ?? []) as CustomerHit[];
 }
+
+// ------------------------------------------------------------------ distributor requests (0139)
+
+export type PartnerOpsResult = { ok: true; message: string; link?: string } | { ok: false; error: string };
+
+async function tellDistributor(supabase: SupabaseClient, partnerId: string, company: string, approved: boolean, reason: string | null) {
+  const { data: p } = await supabase.from("partners").select("*").eq("id", partnerId).maybeSingle();
+  if (!p) return;
+  const { data: owner } = await supabase.from("profiles").select("email").eq("partner_id", partnerId).eq("partner_role", "owner").limit(1).maybeSingle<{ email: string }>();
+  const to = [owner?.email, (p as { email: string | null }).email].filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
+  if (!to.length) return;
+  const origin = await currentOrigin();
+  const { partnerOpsDecisionEmail } = await import("@/lib/partner-email");
+  const { sendEmail } = await import("@/lib/email");
+  await sendEmail({
+    to,
+    subject: approved ? `${company} is on AMBIT-OPS` : `AMBIT-OPS for ${company}`,
+    html: partnerOpsDecisionEmail(p as Parameters<typeof partnerOpsDecisionEmail>[0], origin, company, approved, reason),
+    text: approved ? `AMBIT approved AMBIT-OPS for ${company} and sent them their invite.` : `AMBIT didn't turn on AMBIT-OPS for ${company} yet.${reason ? ` ${reason}` : ""}`,
+  }).catch(() => null);
+}
+
+/** Approve a distributor's request: the contractor's workspace, AMBIT-OPS on (beta), and their invite. */
+export async function approvePartnerOps(customerId: string): Promise<PartnerOpsResult> {
+  const { supabase, profile: me } = await requireAdmin();
+  const { data: c } = await supabase.from("partner_customers").select("id, partner_id, company, contact, email, phone, ops_status").eq("id", customerId).maybeSingle<{ id: string; partner_id: string; company: string; contact: string | null; email: string | null; phone: string | null; ops_status: string | null }>();
+  if (!c) return { ok: false, error: "That request is gone." };
+  if (!c.email) return { ok: false, error: "They need an email for their login. Ask the distributor to add it." };
+  const { data: companyId, error } = await supabase.rpc("partner_ops_decide", { p_customer: customerId, p_approve: true, p_reason: null });
+  if (error || !companyId) return { ok: false, error: error?.message ?? "That didn't work." };
+  const fail = await enable(companyId as string, false);
+  if (fail) return { ok: false, error: `Approved, but AMBIT-OPS didn't turn on: ${fail}` };
+  const inv = await betaInvite(supabase, me, companyId as string, { email: c.email, name: c.contact, phone: c.phone });
+  await tellDistributor(supabase, c.partner_id, c.company, true, null);
+  revalidatePath("/admin/ops");
+  if (!inv || !inv.ok) return { ok: false, error: `AMBIT-OPS is on for ${c.company}, but the invite didn't go${inv && !inv.ok ? `: ${inv.error}` : ""}. Send it from their workspace below.` };
+  const how = inv.emailStatus === "sent" ? `emailed to ${inv.email}` : "ready (copy the link and send it)";
+  return { ok: true, message: `${c.company} is on AMBIT-OPS. Their beta invite is ${how}.`, link: inv.link };
+}
+
+export async function declinePartnerOps(customerId: string, reason: string): Promise<PartnerOpsResult> {
+  const { supabase } = await requireAdmin();
+  const { data: c } = await supabase.from("partner_customers").select("partner_id, company").eq("id", customerId).maybeSingle<{ partner_id: string; company: string }>();
+  if (!c) return { ok: false, error: "That request is gone." };
+  const why = reason.trim().slice(0, 500) || null;
+  const { error } = await supabase.rpc("partner_ops_decide", { p_customer: customerId, p_approve: false, p_reason: why });
+  if (error) return { ok: false, error: error.message };
+  await tellDistributor(supabase, c.partner_id, c.company, false, why);
+  revalidatePath("/admin/ops");
+  return { ok: true, message: `Declined. ${c.company}'s distributor was told.` };
+}

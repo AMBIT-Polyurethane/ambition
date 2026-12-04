@@ -6,6 +6,7 @@ import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { RIG_COLORS } from "@/lib/ops/schedule";
 import { RIG_BODIES, RIG_TYPES, cleanMachines, type Machine } from "@/lib/ops/machines";
+import { syncRigMachines } from "@/lib/ops/equipment-server";
 import { cleanPay, type CrewPay } from "@/lib/ops/pay";
 import { currentOrigin } from "@/lib/origin";
 import { newToken } from "@/lib/invites";
@@ -75,6 +76,7 @@ export async function saveRigSetup(input: RigInput): Promise<Res> {
   if (input.id && UUID.test(input.id)) {
     const { error } = await supabase.from("ops_rigs").update(row).eq("id", input.id);
     if (error) return { ok: false, error: needs134(error.message) };
+    await syncRigMachines(supabase, ws.company.id, input.id, row.name, machines);
     revalidatePath("/ops/setup/rigs");
     return { ok: true, id: input.id };
   }
@@ -85,6 +87,7 @@ export async function saveRigSetup(input: RigInput): Promise<Res> {
     .select("id")
     .single<{ id: string }>();
   if (error || !data) return { ok: false, error: needs134(error?.message ?? "That rig didn't save.") };
+  await syncRigMachines(supabase, ws.company.id, data.id, row.name, machines);
   revalidatePath("/ops/setup/rigs");
   return { ok: true, id: data.id };
 }

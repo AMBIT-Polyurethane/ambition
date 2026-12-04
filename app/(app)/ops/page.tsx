@@ -28,6 +28,9 @@ import { betaContact, type BetaContact } from "@/lib/ops/beta";
 import { CalendarCheck, Mail, MessageSquareText, Phone } from "lucide-react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { pushOpsAlerts, type OpsAlert } from "@/lib/ops/alerts";
+import { GOAL_METRICS, elapsed, fmtGoal, monthEnd, monthName, pace, type Actuals, type GoalMetric } from "@/lib/ops/goals";
+import { dueOf, type MaintTask } from "@/lib/ops/equipment";
+import { Wrench } from "lucide-react";
 import { OpsAlerts } from "@/components/ops/ops-alerts";
 import type { Profile } from "@/lib/types";
 
@@ -47,6 +50,36 @@ async function materialAlerts(supabase: SupabaseClient, co: string, role: string
     .order("created_at", { ascending: false })
     .limit(40);
   return error ? [] : ((data ?? []) as OpsAlert[]);
+}
+
+// This month's goals for the home screen (null: no goals screen for this role, or 0138 isn't in yet).
+async function homeGoals(supabase: SupabaseClient, co: string, role: string | null, month: string) {
+  if (!opsCan.crm(role)) return null;
+  const { data, error } = await supabase.from("ops_goals").select("metric, target").eq("company_id", co).eq("period", "month").eq("starts_on", `${month}-01`);
+  if (error) return null;
+  const rows = ((data ?? []) as { metric: GoalMetric; target: number }[]).filter((r) => GOAL_METRICS.some((m) => m.key === r.metric));
+  if (!rows.length) return { rows, actuals: null };
+  const { data: act } = await supabase.rpc("ops_goal_actuals", { p_from: `${month}-01`, p_to: monthEnd(month) });
+  return { rows, actuals: (act ?? null) as Actuals | null };
+}
+
+// Equipment maintenance that's overdue (dispatch roles).
+async function equipOverdue(supabase: SupabaseClient, co: string, role: string | null) {
+  if (!opsCan.dispatch(role)) return [];
+  const { data, error } = await supabase
+    .from("ops_maint_tasks")
+    .select("id, equipment_id, name, every_days, every_hours, every_miles, last_on, last_hours, last_miles, notes, active, eq:ops_equipment(name, hours, miles, status)")
+    .eq("company_id", co)
+    .eq("active", true)
+    .limit(500);
+  if (error) return [];
+  type R = MaintTask & { eq: { name: string; hours: number | null; miles: number | null; status: string } | null };
+  const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  return ((data ?? []) as unknown as R[])
+    .filter((t) => t.eq && t.eq.status !== "retired")
+    .map((t) => ({ t, d: dueOf({ ...t, every_hours: n(t.every_hours), every_miles: n(t.every_miles), last_hours: n(t.last_hours), last_miles: n(t.last_miles) }, { hours: n(t.eq?.hours), miles: n(t.eq?.miles) }) }))
+    .filter((x) => x.d.state === "overdue")
+    .map((x) => ({ id: x.t.id, text: `${x.t.eq?.name}: ${x.t.name}` }));
 }
 
 export default async function OpsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -106,7 +139,7 @@ async function WorkspaceHome({ supabase, profile, ws, alerts }: { supabase: Supa
   const co = ws.company.id;
   // Everything the home screen needs, in one round (no waiting on one lookup to start the next).
   const isBeta = !!ws.company.ops_beta;
-  const [{ data: kpiRaw }, { data: leadRows }, { data: tasks }, steps, { count: rigN }, { count: crewN }, matAlerts] = await Promise.all([
+  const [{ data: kpiRaw }, { data: leadRows }, { data: tasks }, steps, { count: rigN }, { count: crewN }, matAlerts, goals, overdue] = await Promise.all([
     supabase.rpc("ops_kpis"),
     supabase.from("ops_leads").select("id, number, title, stage, created_at, customer:ops_customers(name)").eq("company_id", co).not("stage", "in", "(won,lost)").order("created_at", { ascending: false }).limit(6),
     supabase
@@ -122,6 +155,8 @@ async function WorkspaceHome({ supabase, profile, ws, alerts }: { supabase: Supa
     isBeta ? supabase.from("ops_rigs").select("id", { count: "exact", head: true }).eq("company_id", co).eq("active", true) : Promise.resolve({ count: 0 }),
     isBeta ? supabase.from("ops_crew").select("id", { count: "exact", head: true }).eq("company_id", co).eq("active", true) : Promise.resolve({ count: 0 }),
     materialAlerts(supabase, co, role),
+    homeGoals(supabase, co, role, today.slice(0, 7)),
+    equipOverdue(supabase, co, role),
   ]);
   const k = (kpiRaw ?? null) as Kpis | null;
   type L = { id: string; number: number; title: string | null; stage: string; created_at: string; customer: { name: string } | null };
@@ -256,6 +291,20 @@ async function WorkspaceHome({ supabase, profile, ws, alerts }: { supabase: Supa
           </div>
         </section>
       ) : null}
+
+      {overdue.length ? (
+        <Link href="/ops/equipment" className="alert warn oh-equip">
+          <Wrench size={18} style={{ flex: "none", marginTop: 1 }} />
+          <span className="grow">
+            <b>{overdue.length} maintenance item{overdue.length === 1 ? " is" : "s are"} overdue: </b>
+            {overdue.slice(0, 3).map((o) => o.text).join(" · ")}
+            {overdue.length > 3 ? ` and ${overdue.length - 3} more` : ""}
+          </span>
+          <ChevronRight size={16} style={{ flex: "none" }} />
+        </Link>
+      ) : null}
+
+      {goals ? <HomeGoals goals={goals} month={today.slice(0, 7)} today={today} canSet={opsCan.manage(role)} /> : null}
 
       {k ? (
         <>
@@ -439,7 +488,7 @@ async function WorkspaceHome({ supabase, profile, ws, alerts }: { supabase: Supa
                 <span className="small muted">Count your chemical in Stock and it&apos;s checked against the schedule here.</span>
               )}
               <div className="row" style={{ gap: 8, flexWrap: "wrap", marginTop: "auto" }}>
-                <Link href="/order" className="btn sm ambit"><Package size={15} /> Order from AMBIT</Link>
+                <Link href={ws.supplier ? `/store/${ws.supplier.id}` : "/order"} className="btn sm ambit"><Package size={15} /> Order from {ws.supplier?.short ?? "AMBIT"}</Link>
                 <Link href="/ops/stock" className="btn sm dark">Stock</Link>
               </div>
             </section>
@@ -758,6 +807,47 @@ function BetaStart({ ws, contact, asked, who, setup }: { ws: Workspace; contact:
             ) : null}
           </div>
         </div>
+      </div>
+    </section>
+  );
+}
+
+// This month's goals: a bar for each, and whether this pace gets there.
+function HomeGoals({ goals, month, today, canSet }: { goals: { rows: { metric: GoalMetric; target: number }[]; actuals: Actuals | null }; month: string; today: string; canSet: boolean }) {
+  const name = monthName(month).split(" ")[0];
+  if (!goals.rows.length) {
+    if (!canSet) return null;
+    return (
+      <Link href="/ops/goals" className="card oh-goals-empty">
+        <Target size={18} />
+        <span className="grow"><b>Set {name}&apos;s goals.</b> <span className="muted">Sales and production, and see every day if you&apos;re on pace.</span></span>
+        <ChevronRight size={16} className="faint" />
+      </Link>
+    );
+  }
+  const done = elapsed(`${month}-01`, monthEnd(month), today);
+  const rows = GOAL_METRICS.filter((m) => goals.rows.some((r) => r.metric === m.key)).slice(0, 4);
+  return (
+    <section className="card oh-goals" aria-label={`${name} goals`}>
+      <div className="row between" style={{ gap: 8 }}>
+        <b><Target size={16} style={{ verticalAlign: -3 }} /> {name} goals</b>
+        <Link href="/ops/goals" className="tiny">All goals <ArrowRight size={12} style={{ verticalAlign: -2 }} /></Link>
+      </div>
+      <div className="oh-goals-row">
+        {rows.map((m) => {
+          const target = Number(goals.rows.find((r) => r.metric === m.key)?.target ?? 0);
+          const actual = Number(goals.actuals?.[m.key] ?? 0);
+          const p = pace(actual, target, done);
+          const st = p.pct >= 1 ? "hit" : p.onPace ? "on" : "behind";
+          return (
+            <Link key={m.key} href="/ops/goals" className={`oh-goal ${st}`}>
+              <span className="tiny muted">{m.label}</span>
+              <span><b>{fmtGoal(m.key, actual)}</b> <span className="tiny faint">of {fmtGoal(m.key, target)}</span></span>
+              <div className="gbar" aria-hidden="true"><div className="fill" style={{ width: `${Math.min(100, Math.round(p.pct * 100))}%` }} /></div>
+              <span className="tiny oh-goal-pace">{st === "hit" ? "Goal hit" : st === "on" ? "On pace" : "Behind pace"}</span>
+            </Link>
+          );
+        })}
       </div>
     </section>
   );

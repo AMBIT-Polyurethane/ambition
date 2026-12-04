@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardList, Palette, PlugZap, Tags, Users } from "lucide-react";
+import { ClipboardList, Palette, PlugZap, Tags, Users, Workflow } from "lucide-react";
 
 export function DeskTabs({ slug, newOrders }: { slug: string; newOrders: number }) {
   const path = usePathname();
@@ -11,6 +11,7 @@ export function DeskTabs({ slug, newOrders }: { slug: string; newOrders: number 
     { href: base, label: "Price sheet", icon: Tags },
     { href: `${base}/orders`, label: "Orders", icon: ClipboardList, n: newOrders },
     { href: `${base}/customers`, label: "Customers", icon: Users },
+    { href: `${base}/ops`, label: "AMBIT-OPS", icon: Workflow },
     { href: `${base}/store`, label: "Store & shipping", icon: Palette },
     { href: `${base}/connect`, label: "QuickBooks & email", icon: PlugZap },
   ];

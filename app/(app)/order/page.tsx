@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { getWorkspace } from "@/lib/ops/server";
 import { holidaySettings } from "@/lib/holidays-server";
 import { closuresAround } from "@/lib/holidays";
 import { requireActive, isEmployee } from "@/lib/session";
@@ -20,6 +21,11 @@ export default async function OrderPage({ searchParams }: { searchParams: Promis
   const { supabase, profile } = await requireActive();
   const emp = isEmployee(profile);
   if (emp && !can(profile, "ordering")) redirect("/");
+  // A contractor who buys through a distributor (0139) orders from the distributor's store.
+  if (!emp) {
+    const sup = (await getWorkspace())?.ws.supplier;
+    if (sup) redirect(`/store/${sup.id}`);
+  }
 
   const [{ data: products }, { data: categories }, { data: branches }, companiesRes, myCompanyRes, reorderRes, { data: brandRows }, lotsRes, staffRes] = await Promise.all([
     supabase.from("products").select("*").eq("active", true).order("sort").order("name"),

@@ -129,3 +129,28 @@ export function partnerPasswordEmail(p: PartnerRow, origin: string, link: string
 <p style="margin:12px 0 0;font-size:12px;color:#71717a;">${es ? "El enlace funciona por 1 hora; si se vence, use Olvidé mi contraseña en la página para entrar." : "The link works for 1 hour. If it runs out, tap Forgot password on your store's sign-in page."} ${es ? "Si el botón no funciona, copie esto en su navegador:" : "If the button doesn't work, copy this into your browser:"}<br><span style="word-break:break-all;">${esc(link)}</span></p>`;
   return partnerWrap(p, origin, kind === "handover" ? "Your store login" : es ? "Contraseña" : "Password", `<div style="font-size:22px;font-weight:800;margin-bottom:12px;">${head}</div>${body}${button}`);
 }
+
+/** To AMBIT: a distributor asked for AMBIT-OPS for one of their contractors (0139). */
+export function partnerOpsRequestEmail(p: PartnerRow, origin: string, r: { company: string; contact: string | null; email: string; phone: string | null; note: string | null }) {
+  const color = hex(p.color, "#2d694b");
+  const link = `${origin}/admin/ops#requests`;
+  const rows = [["Contractor", r.company], ["Contact", r.contact], ["Email", r.email], ["Cell", r.phone], ["Note", r.note]]
+    .filter(([, v]) => v)
+    .map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:#71717a;font-size:13px;">${esc(String(k))}</td><td style="padding:4px 0;font-size:14px;">${esc(String(v))}</td></tr>`)
+    .join("");
+  const inner = `<div style="font-size:20px;font-weight:800;margin-bottom:10px;">${esc(p.name)} asked for AMBIT-OPS for a contractor</div>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 14px;">${rows}</table>
+<p style="margin:0 0 14px;font-size:14px;line-height:1.5;">Their prices from ${esc(p.short || p.name)} are on the request. Approve it and AMBIT-OPS sends them their beta invite.</p>
+<p style="margin:16px 0 0;"><a href="${esc(link)}" style="display:inline-block;background:${color};color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 18px;border-radius:8px;">REVIEW THE REQUEST</a></p>`;
+  return partnerWrap(p, origin, "AMBIT-OPS request", inner);
+}
+
+/** To the store owner: AMBIT approved or declined their contractor's AMBIT-OPS (0139). */
+export function partnerOpsDecisionEmail(p: PartnerRow, origin: string, company: string, approved: boolean, reason: string | null) {
+  const inner = approved
+    ? `<div style="font-size:20px;font-weight:800;margin-bottom:10px;">${esc(company)} is on AMBIT-OPS</div>
+<p style="margin:0 0 14px;font-size:14px;line-height:1.5;">AMBIT approved your request and sent them their invite. Their material costs in AMBIT-OPS come from the prices you set for them, and they can order from your store with the same login.</p>`
+    : `<div style="font-size:20px;font-weight:800;margin-bottom:10px;">AMBIT-OPS for ${esc(company)}: not right now</div>
+<p style="margin:0 0 14px;font-size:14px;line-height:1.5;">AMBIT didn't turn AMBIT-OPS on for them yet.${reason ? ` ${esc(reason)}` : ""} Questions? Call or email Jeremiah Bryant at AMBIT.</p>`;
+  return partnerWrap(p, origin, "AMBIT-OPS", inner);
+}

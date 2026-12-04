@@ -35,7 +35,7 @@ async function markSetup(patch: Record<string, unknown>) {
 export async function setupCostHub(labor: boolean): Promise<Res> {
   const { supabase, ws } = await requireOps(opsCan.manage);
   const s = (ws.company.ops_settings ?? {}) as { bid_yields?: { oc?: number; cc?: number } };
-  const r = await seedCostHub(supabase, ws.company.id, { labor, yields: { oc: s.bid_yields?.oc ?? null, cc: s.bid_yields?.cc ?? null } });
+  const r = await seedCostHub(supabase, ws.company.id, { labor, yields: { oc: s.bid_yields?.oc ?? null, cc: s.bid_yields?.cc ?? null }, supplier: ws.supplier?.name });
   if (!r.ok) return { ok: false, error: needs136(r.error) };
   await markSetup({ cost_hub_labor: labor ? "default" : "own" });
   done();
@@ -55,10 +55,11 @@ export async function restoreDefaultLabor(): Promise<Res> {
 /** Every AMBIT product's cost from the contractor's AMBIT prices (never over a cost they typed). */
 export async function refreshAmbitPricing(): Promise<Res> {
   const { supabase, ws } = await requireOps(opsCan.manage);
-  const r = await fillAmbitPrices(supabase, ws.company.id);
+  const from = ws.supplier?.name ?? "AMBIT";
+  const r = await fillAmbitPrices(supabase, ws.company.id, from);
   if (!r.ok) return { ok: false, error: /ops_ambit_prices|function/i.test(r.error ?? "") ? "This needs database update 0137 first." : r.error ?? "That didn't work." };
   done();
-  return { ok: true, note: r.filled ? `${r.filled} cost${r.filled === 1 ? "" : "s"} filled in from your AMBIT prices.` : "No AMBIT prices to fill in (costs you typed yourself are left alone)." };
+  return { ok: true, note: r.filled ? `${r.filled} cost${r.filled === 1 ? "" : "s"} filled in from your ${from} prices.` : `No ${from} prices to fill in (costs you typed yourself are left alone).` };
 }
 
 /** Onboarding step 4 is done: on to the onboarding call. */
@@ -398,7 +399,7 @@ export async function resetPackage(id: string): Promise<Res> {
   const { data } = await supabase.from("ops_cost_packages").select("preset").eq("id", id).maybeSingle<{ preset: string | null }>();
   if (!data?.preset) return { ok: false, error: "Only AMBIT's pre-built packages can be reset." };
   await supabase.from("ops_cost_packages").delete().eq("id", id);
-  const r = await seedCostHub(supabase, ws.company.id, { labor: false });
+  const r = await seedCostHub(supabase, ws.company.id, { labor: false, supplier: ws.supplier?.name });
   if (!r.ok) return { ok: false, error: needs136(r.error) };
   done();
   return { ok: true };

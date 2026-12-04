@@ -20,6 +20,8 @@ export type DeskCustomer = {
   active: boolean;
   has_login: boolean;
   invited_at: string | null;
+  /** AMBIT-OPS through this store (0139). */
+  ops_status?: "requested" | "approved" | "declined" | null;
 };
 export type DeskPriceItem = { id: string; sku: string; name: string; image_url: string | null; price: number | null; per_customer: boolean };
 
@@ -135,7 +137,7 @@ function CustomerDetail({ slug, c, items, prices, readOnly, onSaved, onPrice }: 
   );
 }
 
-function PriceRow({ slug, customerId, item, value, perLb, readOnly, onSaved }: { slug: string; customerId: string; item: DeskPriceItem; value: number | undefined; perLb?: boolean; readOnly: boolean; onSaved: (v: number | null) => void }) {
+export function PriceRow({ slug, customerId, item, value, perLb, readOnly, onSaved }: { slug: string; customerId: string; item: DeskPriceItem; value: number | undefined; perLb?: boolean; readOnly: boolean; onSaved: (v: number | null) => void }) {
   const [val, setVal] = useState(show(value));
   const last = useRef(show(value));
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -179,6 +181,9 @@ function InviteBox({ slug, c, readOnly, onSent }: { slug: string; c: DeskCustome
   const [pending, start] = useTransition();
   const [res, setRes] = useState<{ ok: boolean; text: string; link?: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  if (c.ops_status === "approved") {
+    return <div className="ptn-invite on"><KeyRound size={18} aria-hidden="true" /><span><b>{c.company} is on AMBIT-OPS.</b> Their AMBIT-OPS login is their store login too: they see their prices and order from your store inside AMBIT-OPS.</span></div>;
+  }
   if (c.has_login) {
     return <div className="ptn-invite on"><KeyRound size={18} aria-hidden="true" /><span><b>{c.company} has a login.</b> They sign in with {c.email ?? "their email"} to see their prices and orders.</span></div>;
   }

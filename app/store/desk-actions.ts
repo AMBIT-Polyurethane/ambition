@@ -7,7 +7,7 @@ import { sendEmail, canEmailCustomers } from "@/lib/email";
 import { currentOrigin } from "@/lib/origin";
 import { hashToken } from "@/lib/invites";
 import { getPartner, orderNo, partnerMe } from "@/lib/partner-store";
-import { partnerInviteEmail, partnerShippedEmail } from "@/lib/partner-email";
+import { partnerInviteEmail, partnerOpsRequestEmail, partnerShippedEmail } from "@/lib/partner-email";
 import { ORDERS_EMAIL } from "@/lib/env";
 
 // The store owner's desk: price sheet, orders, customers, store look. Only the owner can change anything
@@ -370,4 +370,43 @@ export async function saveStore(slug: string, s: StoreInput): Promise<DeskResult
   if (error) return { ok: false, error: msg(error) };
   revalidatePath(`/store/${slug}`, "layout");
   return { ok: true, message: "Saved. Your store shows the changes now." };
+}
+
+// ------------------------------------------------------------------ AMBIT-OPS for a contractor (0139)
+
+export type OpsRequestInput = { contact: string; email: string; phone: string; note: string };
+
+/** Ask AMBIT to turn AMBIT-OPS on for one of the store's customers. AMBIT (Jeremiah) approves it. */
+export async function requestOps(slug: string, customerId: string, r: OpsRequestInput): Promise<DeskResult> {
+  const o = await owner(slug);
+  if (!o) return NOT_OWNER;
+  const { data, error } = await o.supabase.rpc("partner_ops_request", {
+    p_customer: customerId, p_contact: clean(r.contact, 120), p_email: clean(r.email, 160), p_phone: clean(r.phone, 40), p_note: clean(r.note, 1000), p_cancel: false,
+  });
+  if (error) return { ok: false, error: /partner_ops_request|function/i.test(error.message) ? "AMBIT-OPS requests need database update 0139 first." : msg(error) };
+  const res = (data ?? {}) as { company?: string; viewers?: string[] };
+  const partner = await getPartner(slug);
+  if (partner && res.viewers?.length) {
+    const origin = await currentOrigin();
+    await sendEmail({
+      to: res.viewers,
+      fromName: partner.name,
+      replyTo: partner.email ?? undefined,
+      subject: `AMBIT-OPS request from ${partner.name}: ${res.company ?? "a contractor"}`,
+      html: partnerOpsRequestEmail(partner, origin, { company: res.company ?? "", contact: clean(r.contact, 120) || null, email: clean(r.email, 160), phone: clean(r.phone, 40) || null, note: clean(r.note, 1000) || null }),
+      text: `${partner.name} asked AMBIT to turn on AMBIT-OPS for ${res.company ?? "a contractor"} (${clean(r.email, 160)}). Review it: ${origin}/admin/ops#requests`,
+    }).catch(() => null);
+  }
+  revalidatePath(`/store/${slug}/desk/ops`);
+  return { ok: true, message: "Sent to AMBIT. We email you when it's approved." };
+}
+
+/** Take back a request AMBIT hasn't answered yet. */
+export async function cancelOpsRequest(slug: string, customerId: string): Promise<DeskResult> {
+  const o = await owner(slug);
+  if (!o) return NOT_OWNER;
+  const { error } = await o.supabase.rpc("partner_ops_request", { p_customer: customerId, p_contact: null, p_email: null, p_phone: null, p_note: null, p_cancel: true });
+  if (error) return { ok: false, error: msg(error) };
+  revalidatePath(`/store/${slug}/desk/ops`);
+  return { ok: true, message: "Request taken back." };
 }

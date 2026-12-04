@@ -8,10 +8,13 @@ export default async function DeskCustomersPage({ params, searchParams }: { para
   const [{ slug }, sp] = await Promise.all([params, searchParams]);
   const me = await partnerMe(slug);
   const supabase = await createClient();
-  const [cust, items] = await Promise.all([
-    supabase.from("partner_customers").select("id, company, contact, email, phone, street, city, state, zip, terms, off_pct, notes, active, user_id, invited_at").eq("partner_id", slug).order("company").limit(2000),
+  const COLS = "id, company, contact, email, phone, street, city, state, zip, terms, off_pct, notes, active, user_id, invited_at";
+  const [custOps, items] = await Promise.all([
+    supabase.from("partner_customers").select(`${COLS}, ops_status`).eq("partner_id", slug).order("company").limit(2000),
     supabase.from("partner_items").select("id, sku, name, image_url, price, per_customer").eq("partner_id", slug).eq("active", true).order("sort").order("name").limit(5000),
   ]);
+  // Before database update 0139 there's no AMBIT-OPS status yet.
+  const cust = custOps.error ? await supabase.from("partner_customers").select(COLS).eq("partner_id", slug).order("company").limit(2000) : custOps;
   const customers: DeskCustomer[] = ((cust.data ?? []) as (Omit<DeskCustomer, "has_login" | "off_pct"> & { user_id: string | null; off_pct: string })[]).map(({ user_id, ...c }) => ({
     ...c,
     off_pct: Number(c.off_pct),

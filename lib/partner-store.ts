@@ -105,14 +105,20 @@ export const partnerMe = cache(async (slug: string): Promise<PartnerMe> => {
   if (!sub) return { kind: "guest" };
   const { data: p } = await supabase
     .from("profiles")
-    .select("id, email, full_name, status, partner_id, partner_role, partner_customer_id")
+    .select("id, email, full_name, status, role, company_id, partner_id, partner_role, partner_customer_id")
     .eq("id", sub)
-    .maybeSingle<{ id: string; email: string; full_name: string | null; status: string; partner_id: string | null; partner_role: string | null; partner_customer_id: string | null }>();
+    .maybeSingle<{ id: string; email: string; full_name: string | null; status: string; role: string; company_id: string | null; partner_id: string | null; partner_role: string | null; partner_customer_id: string | null }>();
   if (!p) return { kind: "guest" };
   const base = { id: p.id, email: p.email, name: p.full_name };
   if (p.status === "active" && p.partner_id === slug && p.partner_role === "owner") return { kind: "owner", ...base };
   if (p.status === "active" && p.partner_id === slug && p.partner_role === "customer" && p.partner_customer_id) {
     const { data: c } = await supabase.from("partner_customers").select("*").eq("id", p.partner_customer_id).maybeSingle();
+    if (c) return { kind: "customer", ...base, customer: { ...(c as PartnerCustomer), off_pct: Number((c as PartnerCustomer).off_pct) } };
+  }
+  // A contractor on AMBIT-OPS through this store (0139): the same login is their store login.
+  if (p.status === "active" && !p.partner_id && p.role === "customer" && (p.company_id || p.partner_customer_id)) {
+    const or = [p.company_id ? `ops_company_id.eq.${p.company_id}` : null, p.partner_customer_id ? `id.eq.${p.partner_customer_id}` : null].filter(Boolean).join(",");
+    const { data: c } = await supabase.from("partner_customers").select("*").eq("partner_id", slug).eq("active", true).or(or).limit(1).maybeSingle();
     if (c) return { kind: "customer", ...base, customer: { ...(c as PartnerCustomer), off_pct: Number((c as PartnerCustomer).off_pct) } };
   }
   if (!p.partner_id) {
