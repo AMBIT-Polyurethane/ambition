@@ -99,7 +99,6 @@ function PayTable({ pay, onChange }: { pay: CrewPay; onChange: (p: CrewPay) => v
       <button type="button" className="btn sm dark" style={{ alignSelf: "flex-start" }} onClick={() => add([{ id: rid(), item: "closed_cell", unit: "sqft", depth: null, r: null, rate: 0 }])}>
         <Plus size={14} /> Add a row
       </button>
-      <span className="tiny faint">Foam is usually paid per sq ft at each depth (1&quot; closed cell, 2&quot;, and so on). Blow-in walls are often a sq ft rate for 3.5&quot; (2x4) and another for 5.5&quot; (R-21), with netting as its own piece rate. Batts are usually per sq ft by R-value. Removal is a service with no inventory.</span>
     </div>
   );
 }
@@ -125,7 +124,7 @@ export function InstallerSetup({ installers, beta, next }: { installers: SavedIn
         setErr(r.error);
         return;
       }
-      setOk(`${f.id ? "Saved" : "Added"} ${f.name}.${r.note ? ` ${r.note}` : ""} Add another installer, or go on to your bidding yields.`);
+      setOk(`${f.name} saved.${r.note ? ` ${r.note}` : ""}`);
       setF(BLANK);
       setOpen(false);
       router.refresh();
@@ -162,30 +161,28 @@ export function InstallerSetup({ installers, beta, next }: { installers: SavedIn
             <label className="field"><span className="label">Email</span><input className="input" type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} maxLength={120} /></label>
             <label className="field"><span className="label">Cell</span><input className="input" inputMode="tel" value={f.phone} onChange={(e) => set({ phone: e.target.value })} maxLength={30} /></label>
           </div>
-          {!f.id ? (
+          {!f.id && f.email.includes("@") ? (
             <div className="setup-invite">
-              <label className="check"><input type="checkbox" checked={f.invite} onChange={(e) => set({ invite: e.target.checked })} /> Send them their own login (time clock and daily work orders)</label>
+              <label className="check"><input type="checkbox" checked={f.invite} onChange={(e) => set({ invite: e.target.checked })} /> Send them their own login</label>
               {f.invite ? (
                 <span className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   <select className="select sm" value={f.login_role} onChange={(e) => set({ login_role: e.target.value as InstallerInput["login_role"] })} aria-label="Login role" style={{ maxWidth: 220 }}>
                     <option value="crew">Crew member</option>
                     <option value="crew_lead">Crew lead</option>
                   </select>
-                  <span className="tiny faint">{beta ? "They watch the welcome video and sign the NDA before their login is made." : "The invite goes to their email."}</span>
                 </span>
               ) : null}
             </div>
           ) : null}
 
           <div className="field">
-            <span className="label">Estimated output a day (what they do)</span>
+            <span className="label">What they do in a day</span>
             <div className="grid2">
               <label className="field"><span className="tiny faint">Open cell foam (sets)</span><input className="input sm" inputMode="decimal" value={f.oc_sets_day} onChange={(e) => set({ oc_sets_day: e.target.value })} placeholder="2" /></label>
               <label className="field"><span className="tiny faint">Closed cell foam (sets)</span><input className="input sm" inputMode="decimal" value={f.cc_sets_day} onChange={(e) => set({ cc_sets_day: e.target.value })} placeholder="2.5" /></label>
               <label className="field"><span className="tiny faint">Blow-in (bags)</span><input className="input sm" inputMode="decimal" value={f.bags_day} onChange={(e) => set({ bags_day: e.target.value })} placeholder="120" /></label>
               <label className="field"><span className="tiny faint">Batts (sq ft)</span><input className="input sm" inputMode="decimal" value={f.batt_sqft_day} onChange={(e) => set({ batt_sqft_day: e.target.value })} placeholder="3,500" /></label>
             </div>
-            <span className="tiny faint">Leave blank what they don&apos;t do. Scheduling uses these until their real numbers from work orders take over.</span>
           </div>
 
           <div className="field">
@@ -200,7 +197,6 @@ export function InstallerSetup({ installers, beta, next }: { installers: SavedIn
             <label className="field">
               <span className="label">Hourly rate</span>
               <span className="pay-rate" style={{ maxWidth: 200 }}><i>$</i><input className="input" inputMode="decimal" value={f.pay.hourly_rate ?? ""} onChange={(e) => setPay({ hourly_rate: e.target.value === "" ? null : Number(e.target.value.replace(/[$,]/g, "")) || null })} placeholder="22.00" /></span>
-              <span className="tiny faint">Most contractors pay hourly. Piece-rate pay only shows on work orders for piece-rate installers.</span>
             </label>
           ) : (
             <>
@@ -213,7 +209,7 @@ export function InstallerSetup({ installers, beta, next }: { installers: SavedIn
 
           {err ? <div className="alert err small" role="alert"><CircleAlert size={16} style={{ flex: "none" }} /><span>{err}</span></div> : null}
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-            <button type="button" className="btn" onClick={save} disabled={busy}>{busy ? "Saving…" : f.id ? "Save installer" : "Save this installer"}</button>
+            <button type="button" className="btn" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save installer"}</button>
             {installers.length ? <button type="button" className="btn dark" onClick={() => { setOpen(false); setF(BLANK); setErr(null); }}>Cancel</button> : null}
           </div>
         </section>
@@ -224,7 +220,7 @@ export function InstallerSetup({ installers, beta, next }: { installers: SavedIn
       )}
 
       <div className="row between setup-foot">
-        <span className="tiny faint">{installers.length ? `${installers.length} installer${installers.length === 1 ? "" : "s"} set up. Add as many as you have.` : "Add everyone who goes out on jobs."}</span>
+        <span />
         <Link href={next} className={`btn${installers.length ? "" : " dark"}`}>Next: bidding yields <ArrowRight size={16} /></Link>
       </div>
     </div>

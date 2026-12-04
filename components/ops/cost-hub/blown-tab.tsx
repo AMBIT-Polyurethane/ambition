@@ -15,7 +15,7 @@ const productFor = (book: CostBook, f: Family): HubProduct | null => {
 };
 
 /** Blown-in (attic, by R-value) or net & blow (dense pack and wet spray, by framing). */
-export function BlownTab({ book, canEdit, families, intro }: { book: CostBook; canEdit: boolean; families: Family[]; intro: string }) {
+export function BlownTab({ book, canEdit, families }: { book: CostBook; canEdit: boolean; families: Family[] }) {
   // Every blowing product (attic tab); the ones the rows are priced with (net & blow tab).
   const attic = families.includes("loose_fg") || families.includes("loose_cell");
   const products = attic
@@ -23,7 +23,6 @@ export function BlownTab({ book, canEdit, families, intro }: { book: CostBook; c
     : [...new Set(families.map((f) => productFor(book, f)).filter(Boolean) as HubProduct[])];
   return (
     <div className="col" style={{ gap: 14 }}>
-      <span className="small muted">{intro}</span>
       {products.length ? <ProductCosts products={products} canEdit={canEdit} /> : null}
       {families.map((f) => (
         <RateTable key={f} family={f} book={book} product={productFor(book, f)} canEdit={canEdit} />
@@ -84,10 +83,10 @@ function RateTable({ family, book, product, canEdit }: { family: Family; book: C
     <section className="card col" style={{ gap: 10 }}>
       <div className="col" style={{ gap: 2 }}>
         <b>{FAMILY_LABEL[family]}</b>
-        <span className="tiny faint">{product ? `Priced with ${product.name}${cost !== null ? ` at ${m2(cost)} a ${product.unit}` : " (no cost yet)"} · price at ${margin}%` : "Add a blowing product for these rows (Add item, labor from: attic loose-fill)."}</span>
+        {product ? <span className="tiny faint">{product.name}</span> : null}
       </div>
       <div className="tbl-wrap">
-        <table className="table ch-table">
+        <table className="table ch-table tbl-cards">
           <thead>
             <tr>
               {walls ? <th>Framing</th> : null}

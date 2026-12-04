@@ -15,10 +15,10 @@ export function SetupSteps({ now, done }: { now: (typeof STEPS)[number]["key"]; 
       {STEPS.map((s, i) => (
         <Link key={s.key} href={s.href} className={`setup-step${s.key === now ? " now" : ""}${done[s.key] ? " done" : ""}`} aria-current={s.key === now ? "step" : undefined}>
           <span className="n">{done[s.key] && s.key !== now ? <CircleCheck size={16} /> : i + 1}</span>
-          <span>{s.label}</span>
+          <span className="t">{s.label}</span>
         </Link>
       ))}
-      <span className="setup-step tail"><span className="n">5</span><span>Onboarding call</span></span>
+      <span className="setup-step tail"><span className="n">5</span><span className="t">Onboarding call</span></span>
     </nav>
   );
 }

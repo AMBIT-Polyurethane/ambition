@@ -85,10 +85,6 @@ export default async function CostingPage({ searchParams }: { searchParams: Prom
       <TopBar title="Job costing" back="/ops" />
       {err ? <div className="alert err" role="alert"><span>{/ops_job_costs|costed_at|unit_cost/.test(err) ? "Job costing needs database update 0132 first." : err}</span></div> : null}
 
-      <p className="muted small" style={{ margin: 0 }}>
-        What each job really cost against what it sold for and what it was bid at. Material is priced at its cost on the day it was used, labor at your rates in Settings
-        {ws.settings.burden_pct ? ` plus ${ws.settings.burden_pct}% burden` : ""}.
-      </p>
 
       <section className="ihub-kpis jc-kpis" aria-label={`Totals, ${pLabel}`}>
         <div className="ihub-kpi">

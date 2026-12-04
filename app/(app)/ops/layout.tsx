@@ -11,6 +11,7 @@ import { NdaSign } from "@/components/ops/nda-sign";
 import { NDA_TITLE, NDA_VERSION, ndaSections } from "@/lib/ops/nda";
 import { opsSignNda } from "@/app/beta/actions";
 import { Presence } from "@/components/ops/presence";
+import { TableCards } from "@/components/ops/table-cards";
 
 // Every AMBIT-OPS screen: the contractor's colors, the workflow strip across the top, and a banner when an
 // AMBIT admin is helping in a contractor's workspace (so it's never mistaken for AMBIT's own data).
@@ -63,6 +64,7 @@ export default async function OpsLayout({ children }: { children: React.ReactNod
       {!opsCan.fieldOnly(ws.role) ? <OpsNav crm={opsCan.crm(ws.role)} manage={opsCan.manage(ws.role)} costing={opsCan.costing(ws.role)} board={(beta && opsCan.manage(ws.role)) || ws.support} /> : null}
       {children}
       {beta || ws.support ? <Presence /> : null}
+      <TableCards />
       {opsCan.manage(ws.role) && !beta ? <GuideCoach userId={profile.id} /> : null}
     </div>
   );

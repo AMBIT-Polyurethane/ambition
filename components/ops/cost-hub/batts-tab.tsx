@@ -23,10 +23,9 @@ export function BattsTab({ book, canEdit }: { book: CostBook; canEdit: boolean }
 
   return (
     <div className="col" style={{ gap: 14 }}>
-      <span className="small muted">Enter labor once per R-value. Every SKU of that R-value picks it up. Face staple is an added rate that only goes on kraft-faced batts. Batts are bought by the bag; labor is per sq ft.</span>
       <section className="card col" style={{ gap: 10 }}>
         <div className="tbl-wrap">
-          <table className="table ch-table">
+          <table className="table ch-table tbl-cards">
             <thead>
               <tr>
                 <th>R-value</th>
@@ -75,7 +74,6 @@ export function BattsTab({ book, canEdit }: { book: CostBook; canEdit: boolean }
           </div>
         ) : null}
         <Note msg={save.msg} />
-        <span className="tiny faint">AMBIT&apos;s starting tiers: R-11 to R-15 $0.07 · R-19 and R-21 $0.08 · R-30 and up $0.10 per sq ft friction fit. Face staple adds $0.03 on kraft-faced batts. A batt bought somewhere else? Add it with Add item and pick its R-value: it gets that R-value&apos;s labor too.</span>
       </section>
       {pick !== null ? <SkuTable key={pick} r={pick} items={skus(pick)} book={book} canEdit={canEdit} /> : null}
       {orphan.length ? (
@@ -101,7 +99,7 @@ function SkuTable({ r, items, book, canEdit }: { r: number; items: HubProduct[];
         <span className="tiny faint">Labor filled in from the R-{r} row · bought by the bag</span>
       </div>
       <div className="tbl-wrap">
-        <table className="table ch-table">
+        <table className="table ch-table tbl-cards">
           <thead>
             <tr>
               <th>SKU</th>

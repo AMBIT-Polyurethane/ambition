@@ -20,9 +20,6 @@ export default async function SetupRigsPage() {
       <TopBar title="Set up your rigs" back="/ops" />
       <SetupSteps now="rigs" done={s.done} />
       {s.needsUpdate ? <div className="alert err small" role="alert"><CircleAlert size={16} style={{ flex: "none" }} /><span>Rig setup needs database update 0134 first.</span></div> : null}
-      <p className="small muted" style={{ margin: 0 }}>
-        Add each truck you send out: what it is, the machines on it and how much it does in a day. The schedule uses this to recommend which rig and crew to send to each job.
-      </p>
       <RigSetup rigs={s.rigs} next="/ops/setup/installers" />
       {eq && s.rigs.length ? <RigEquipment rigs={s.rigs.map((r) => ({ id: r.id, name: r.name }))} equipment={eq.equipment} custom={eq.custom} /> : null}
     </main>

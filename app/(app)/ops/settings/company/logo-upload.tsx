@@ -83,6 +83,7 @@ export function LogoUpload({ companyId, url, theme }: { companyId: string; url: 
         </div>
       </div>
 
+      {preview || sw.length ? (
       <div className="brand-colors">
         <span className="row" style={{ gap: 8, alignItems: "center" }}>
           <Palette size={16} />
@@ -97,13 +98,11 @@ export function LogoUpload({ companyId, url, theme }: { companyId: string; url: 
               </span>
             ))}
           </div>
-        ) : (
-          <span className="tiny faint">AMBIT&apos;s colors until you add a logo. Upload one and its colors are picked out for you.</span>
-        )}
+        ) : null}
         <div className="row wrap" style={{ gap: 8 }}>
           {preview ? (
             <button type="button" className="btn sm dark" disabled={pending} onClick={() => start(async () => { setError(null); await applyColors(preview); router.refresh(); })}>
-              <Sparkles size={14} /> Pick colors from my logo
+              <Sparkles size={14} /> Match my logo colors
             </button>
           ) : null}
           {sw.length ? (
@@ -118,6 +117,7 @@ export function LogoUpload({ companyId, url, theme }: { companyId: string; url: 
         {note ? <span className="tiny" style={{ color: "var(--ok-text)" }}>{note}</span> : null}
         {error ? <span className="tiny danger-text">{error}</span> : null}
       </div>
+      ) : null}
     </div>
   );
 }

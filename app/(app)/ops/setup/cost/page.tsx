@@ -1,4 +1,4 @@
-import { CircleAlert } from "lucide-react";
+import { ArrowRight, CircleAlert } from "lucide-react";
 import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { loadSetup } from "@/lib/ops/setup-server";
@@ -25,15 +25,11 @@ export default async function SetupCostPage({ searchParams }: { searchParams: Pr
       <TopBar title="Your labor and material costs" back="/ops/setup/yields" />
       <SetupSteps now="cost" done={s.done} />
       {sp.err ? <div className="alert err small" role="alert"><CircleAlert size={16} style={{ flex: "none" }} /><span>{sp.err}</span></div> : null}
-      <p className="small muted" style={{ margin: 0 }}>
-        Every takeoff and quote prices itself from here: what you pay for each product, how you stock it, what your crew costs to install it, waste and your margin. We filled in AMBIT&apos;s starting numbers. Use them as they are or change any line now or later.
-      </p>
       {book.ready ? (
         <>
           <CostHub book={book} tab={tab} base="/ops/setup/cost" canEdit own={own} services={services} areas={ws.settings.work_areas} supplier={ws.supplier?.short ?? null} />
-          <form action={finishCostSetup} className="col" style={{ gap: 6, alignItems: "flex-start" }}>
-            <Submit className="btn" pendingText="Saving…">Save and continue: onboarding call</Submit>
-            <span className="tiny faint">Every line can be changed later in Settings › Cost HUB.</span>
+          <form action={finishCostSetup} className="col setup-finish" style={{ gap: 6, alignItems: "flex-start" }}>
+            <Submit className="btn" pendingText="Saving…">Save and continue <ArrowRight size={17} /></Submit>
           </form>
         </>
       ) : (

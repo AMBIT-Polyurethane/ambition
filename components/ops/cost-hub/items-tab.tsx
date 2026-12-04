@@ -23,7 +23,7 @@ export function ItemsTab({ book, canEdit, services }: { book: CostBook; canEdit:
       </span>
       <section className="card col" style={{ gap: 10 }}>
         <div className="tbl-wrap">
-          <table className="table ch-table">
+          <table className="table ch-table tbl-cards">
             <thead>
               {services ? (
                 <tr><th>Service</th><th>Per</th><th className="r">Labor</th><th className="r">Overhead</th><th className="r">Cost</th><th className="r">Margin</th><th className="r">Price</th><th aria-label="Edit" /></tr>

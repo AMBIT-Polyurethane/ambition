@@ -110,7 +110,7 @@ export function RigSetup({ rigs, next }: { rigs: SavedRig[]; next: string }) {
         setErr(r.error);
         return;
       }
-      setOk(`${f.id ? "Saved" : "Added"} Truck ${f.truck_number}. Add another rig, or go on to your installers.`);
+      setOk(`Truck ${f.truck_number} saved.`);
       setF(BLANK);
       setCc(false);
       setOpen(false);
@@ -141,8 +141,7 @@ export function RigSetup({ rigs, next }: { rigs: SavedRig[]; next: string }) {
           <b style={{ fontSize: 17 }}>{f.id ? `Edit Truck ${f.truck_number}` : rigs.length ? "Add another rig" : "Add your first rig"}</b>
           <label className="field">
             <span className="label">Truck number</span>
-            <input className="input" value={f.truck_number} onChange={(e) => set({ truck_number: e.target.value })} placeholder="4821" maxLength={20} autoFocus />
-            <span className="tiny faint">We recommend the last 4 of the VIN. You can also number them 1, 2, 3 and so on.</span>
+            <input className="input" value={f.truck_number} onChange={(e) => set({ truck_number: e.target.value })} placeholder="1, 2, 3 or the last 4 of the VIN" maxLength={20} autoFocus />
           </label>
           <div className="field">
             <span className="label">What kind of rig</span>
@@ -181,7 +180,6 @@ export function RigSetup({ rigs, next }: { rigs: SavedRig[]; next: string }) {
               <input className="input" inputMode="decimal" value={f.sets_day} onChange={(e) => set({ sets_day: e.target.value })} placeholder="2.25" style={{ maxWidth: 200 }} />
               <label className="check small"><input type="checkbox" checked={cc} onChange={(e) => setCc(e.target.checked)} /> Closed cell is different</label>
               {cc ? <input className="input" inputMode="decimal" value={f.cc_sets_day} onChange={(e) => set({ cc_sets_day: e.target.value })} placeholder="Closed cell sets a day" style={{ maxWidth: 200 }} /> : null}
-              <span className="tiny faint">The schedule uses this until your crews&apos; real numbers from work orders take over.</span>
             </div>
           ) : f.rig_type === "fiber" ? (
             <div className="grid2">
@@ -193,7 +191,7 @@ export function RigSetup({ rigs, next }: { rigs: SavedRig[]; next: string }) {
           )}
           {err ? <div className="alert err small" role="alert"><CircleAlert size={16} style={{ flex: "none" }} /><span>{err}</span></div> : null}
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-            <button type="button" className="btn" onClick={save} disabled={busy}>{busy ? "Saving…" : f.id ? "Save rig" : "Save this rig"}</button>
+            <button type="button" className="btn" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save rig"}</button>
             {rigs.length ? <button type="button" className="btn dark" onClick={() => { setOpen(false); setF(BLANK); setErr(null); }}>Cancel</button> : null}
           </div>
         </section>
@@ -204,7 +202,7 @@ export function RigSetup({ rigs, next }: { rigs: SavedRig[]; next: string }) {
       )}
 
       <div className="row between setup-foot">
-        <span className="tiny faint">{rigs.length ? `${rigs.length} rig${rigs.length === 1 ? "" : "s"} set up. Large fleet? Keep adding: there's no limit.` : "Add each truck you send out on jobs."}</span>
+        <span />
         <Link href={next} className={`btn${rigs.length ? "" : " dark"}`}>Next: installers <ArrowRight size={16} /></Link>
       </div>
     </div>

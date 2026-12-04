@@ -31,7 +31,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
     <main className="shell bd">
       <TopBar title="Beta community" back={me.staff && !me.companyId ? "/admin/ops" : "/ops"} />
       <p className="muted small" style={{ margin: 0 }}>
-        <Users size={14} style={{ verticalAlign: -2 }} /> The AMBIT-OPS beta contractors and the AMBIT team. Share ideas, wins, KPIs and screenshots, ask questions, and tell us what&apos;s off. Owners and office people only (installers don&apos;t see it), and it&apos;s covered by the beta NDA.
+        <Users size={14} style={{ verticalAlign: -2 }} /> Beta contractors and the AMBIT team. Private, and covered by the beta NDA.
       </p>
       {needsUpdate ? <div className="alert err small" role="alert"><CircleAlert size={16} /><span>The community board needs database update 0134 first.</span></div> : null}
       {me.staff && !me.companyId ? <Presence /> : null}

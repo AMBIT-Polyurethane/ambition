@@ -17,19 +17,21 @@ import { Note, useSave } from "./shared";
 
 
 
-/** The first time: AMBIT's catalog and starting numbers, with or without AMBIT's default labor. */
+/** The first time: AMBIT's catalog with AMBIT's starting labor, or with the labor left for them to fill in. */
 export function CostHubStart() {
   const { pending, msg, run } = useSave();
   return (
-    <section className="card col ch-start" style={{ gap: 12 }}>
-      <b className="ch-title">Start with AMBIT&apos;s default labor</b>
-      <span className="small muted">
-        Foam at $475 a set (shown per sq ft, board ft or set), batts $0.07 to $0.10 per sq ft plus $0.03 to face staple, blown-in by the R-value, net and blow $0.06 plus mesh $0.04, air seal $0.04, removals $0.12 and $0.18. Waste 10%. Margin 50% foam, 40% fiberglass, cellulose and rock wool, 45% everything else.
-      </span>
-      <span className="small muted">Either way we load your spray foam depths, every Knauf batt, Jet Stream ULTRA, cellulose, caulk, can foam, mesh, poly, removals and 30 net &amp; blow packages, with your AMBIT invoice costs where you have them.</span>
-      <div className="row wrap" style={{ gap: 8 }}>
-        <button type="button" className="btn" disabled={pending} onClick={() => run(() => setupCostHub(true))}>{pending ? "Loading…" : "Use default labor entries"}</button>
-        <button type="button" className="btn dark" disabled={pending} onClick={() => run(() => setupCostHub(false))}>I&apos;ll enter my own</button>
+    <section className="ch-start">
+      <b className="ch-start-h">How do you want to start?</b>
+      <div className="ch-choices">
+        <button type="button" className="ch-choice main" disabled={pending} onClick={() => run(() => setupCostHub(true))}>
+          <b>{pending ? "Loading…" : "Use AMBIT's starting prices"}</b>
+          <span>Change anything after.</span>
+        </button>
+        <button type="button" className="ch-choice" disabled={pending} onClick={() => run(() => setupCostHub(false))}>
+          <b>Enter my own labor</b>
+          <span>Products loaded, labor blank.</span>
+        </button>
       </div>
       <Note msg={msg} />
     </section>
@@ -41,6 +43,8 @@ export function CostHub({ book, tab, base, canEdit, own, services = [], areas = 
   const [sure, setSure] = useState(false);
   const dl = useSave();
   const px = useSave();
+  // First-time setup: just the costs (the extra tools are in Settings › Cost HUB).
+  const setup = base.startsWith("/ops/setup");
   return (
     <div className="col" style={{ gap: 14 }}>
       <div className="row wrap between" style={{ gap: 8, alignItems: "center" }}>
@@ -52,7 +56,7 @@ export function CostHub({ book, tab, base, canEdit, own, services = [], areas = 
           ))}
         </nav>
         {canEdit ? (
-          <span className="row" style={{ gap: 8 }}>
+          <span className="row ch-acts" style={{ gap: 8 }}>
             {own && !sure ? <button type="button" className="btn sm dark" onClick={() => setSure(true)}>Use default labor entries</button> : null}
             {own && sure ? (
               <>
@@ -61,8 +65,8 @@ export function CostHub({ book, tab, base, canEdit, own, services = [], areas = 
                 <button type="button" className="btn sm dark" onClick={() => setSure(false)}>Cancel</button>
               </>
             ) : null}
-            <button type="button" className="btn sm dark" disabled={px.pending} onClick={() => px.run(() => refreshAmbitPricing())}>{px.pending ? "Updating…" : `Update costs from my ${supplier ?? "AMBIT"} prices`}</button>
-            {supplier ? null : <Link href="/ops/settings/products" className="btn sm dark">AMBIT catalog</Link>}
+            {setup ? null : <button type="button" className="btn sm dark" disabled={px.pending} onClick={() => px.run(() => refreshAmbitPricing())}>{px.pending ? "Updating…" : `Update costs from my ${supplier ?? "AMBIT"} prices`}</button>}
+            {supplier || setup ? null : <Link href="/ops/settings/products" className="btn sm dark">AMBIT catalog</Link>}
             <button type="button" className="btn sm" onClick={() => setAdd(true)}><Plus size={15} /> Add item</button>
           </span>
         ) : null}
@@ -71,8 +75,8 @@ export function CostHub({ book, tab, base, canEdit, own, services = [], areas = 
       <Note msg={px.msg} />
       {tab === "foam" ? <FoamTab book={book} canEdit={canEdit} /> : null}
       {tab === "batts" ? <BattsTab book={book} canEdit={canEdit} /> : null}
-      {tab === "blown" ? <BlownTab book={book} canEdit={canEdit} families={["loose_fg", "loose_cell"]} intro="Attic loose-fill: labor per sq ft by R-value, and the bags it takes from the maker's chart (Knauf Jet Stream ULTRA; Greenfiber for cellulose). Change any coverage to match the product you blow." /> : null}
-      {tab === "netblow" ? <BlownTab book={book} canEdit={canEdit} families={["dense_fg", "dense_cell", "wet_cell"]} intro="Dense pack walls and mid floors by framing, and wet spray cellulose. Net & blow labor is $0.06 a sq ft to start; mesh ($0.04) and air seal are their own items, and the Item packages put them together." /> : null}
+      {tab === "blown" ? <BlownTab book={book} canEdit={canEdit} families={["loose_fg", "loose_cell"]} /> : null}
+      {tab === "netblow" ? <BlownTab book={book} canEdit={canEdit} families={["dense_fg", "dense_cell", "wet_cell"]} /> : null}
       {tab === "items" ? <ItemsTab book={book} canEdit={canEdit} /> : null}
       {tab === "services" ? <ServicesTab book={book} canEdit={canEdit} services={services} areas={areas} /> : null}
       {tab === "packages" ? <PackagesTab book={book} canEdit={canEdit} /> : null}

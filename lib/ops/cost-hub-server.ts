@@ -120,13 +120,21 @@ export async function seedCostHub(supabase: SupabaseClient, companyId: string, o
 
   try {
     // ---------------------------------------------------------------- spray foam
+    // Each set is linked to AMBIT's resin drum (and the ISO), so AMBIT's prices can fill its cost.
+    const { data: foamCat } = await supabase.from("products").select("id, sku, unit").eq("active", true).in("category_id", ["ambit-foam", "spray-foam"]);
+    const foamRows = (foamCat ?? []) as { id: string; sku: string; unit: string }[];
+    const isoSku = foamRows.find((c) => /^ISO$/i.test(c.sku))?.sku ?? "ISO";
+    const resinOf = (oc: boolean) => foamRows.find((c) => (oc ? /^AMB-SEAL/i : /^AMB-TITE/i).test(c.sku) && !/-W$/i.test(c.sku) && /^drums?$/i.test(c.unit));
     for (const kind of ["foam_oc", "foam_cc"] as const) {
       if (!prods.some((p) => p.kind === kind)) {
         const oc = kind === "foam_oc";
+        const resin = resinOf(oc);
         await insert({
           kind,
           name: oc ? "AMBI-SEAL 5.0 set (open cell)" : "AMBI-TITE 204 HFO set (closed cell)",
-          sku: oc ? "AMB-SEAL-5.0" : "AMB-TITE-204",
+          sku: resin?.sku ?? (oc ? "AMB-SEAL-5.0" : "AMB-TITE-204"),
+          product_id: resin?.id ?? null,
+          ambit_skus: resin ? [isoSku, resin.sku] : [],
           unit: "set",
           yield_bf: (oc ? o.yields?.oc : o.yields?.cc) ?? (oc ? 16500 : 3700),
           lb_per_set: oc ? 950 : 975,
@@ -137,6 +145,8 @@ export async function seedCostHub(supabase: SupabaseClient, companyId: string, o
       }
     }
     for (const p of prods.filter((x) => x.kind.startsWith("foam_"))) {
+      const resin = !p.ambit_skus.length && (p.kind === "foam_oc" || p.kind === "foam_cc") ? resinOf(p.kind === "foam_oc") : undefined;
+      if (resin) await patch(p.id, { ambit_skus: [isoSku, resin.sku], product_id: p.product_id ?? resin.id });
       await patch(p.id, {
         item_type: "product",
         category: "foam",

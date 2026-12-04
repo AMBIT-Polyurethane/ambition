@@ -20,9 +20,6 @@ export default async function SetupInstallersPage() {
     <main className="shell">
       <TopBar title="Set up your installers" back="/ops/setup/rigs" />
       <SetupSteps now="installers" done={s.done} />
-      <p className="small muted" style={{ margin: 0 }}>
-        Add everyone who goes out on jobs: what they do in a day and how they&apos;re paid. Each one can get their own login to clock in and out and fill in their work orders every day.
-      </p>
       <InstallerSetup installers={s.installers} beta={!!bco?.ops_beta} next="/ops/setup/yields" />
     </main>
   );

@@ -7,7 +7,6 @@ import { addDepth, removeDepth, saveDepthLabor, saveFoam } from "@/app/(app)/ops
 import { Note, NumIn, inch, int, m2, m3, num, s, useSave } from "./shared";
 
 const KIND = { foam_oc: "OPEN CELL", foam_cc: "CLOSED CELL", foam_roof: "ROOFING" } as Record<string, string>;
-const SOURCE = { foam_oc: "R-values from Intertek CCRR-0393", foam_cc: "R-values from ICC-ES ESR-4427" } as Record<string, string>;
 
 /** Spray foam: each master product with its cost, yield and labor, and every depth priced per sq ft. */
 export function FoamTab({ book, canEdit }: { book: CostBook; canEdit: boolean }) {
@@ -73,10 +72,10 @@ function FoamCard({ p, book, open, onToggle, canEdit }: { p: HubProduct; book: C
     <section className="card col ch-card" style={{ gap: 14 }}>
       <button type="button" className="ch-card-head" onClick={onToggle} aria-expanded={open}>
         <span className="col" style={{ gap: 2, minWidth: 0, textAlign: "left" }}>
-          <span className="ch-kicker">MASTER PRODUCT · {KIND[p.kind] ?? "SPRAY FOAM"}</span>
+          <span className="ch-kicker">{KIND[p.kind] ?? "SPRAY FOAM"}</span>
           <b className="ch-title">{p.name}</b>
           <span className="tiny faint">
-            {[p.yield_bf ? `Yield ${int(p.yield_bf)} board ft` : "No yield yet", `${depths.length} depths${depths.length ? `, ${inch(depths[0].depth_in)} to ${inch(depths[depths.length - 1].depth_in)}` : ""}`, SOURCE[p.kind]].filter(Boolean).join(" · ")}
+            {p.yield_bf ? `${int(p.yield_bf)} board ft per set` : "No yield yet"}
           </span>
         </span>
         {open ? <ChevronDown size={20} /> : <ChevronRight size={20} />}
@@ -143,15 +142,6 @@ function FoamCard({ p, book, open, onToggle, canEdit }: { p: HubProduct; book: C
               </label>
             ) : null}
           </div>
-          <span className="small muted">
-            {f.labor_unit === "sqft" ? (
-              <>Type your labor per sq ft on each depth below. Depths you leave blank use <b>{m2(live.rate)} a set</b>: {live.y ? m3(sample) : "–"} a sq ft at 3.50&quot;.</>
-            ) : (
-              <>
-                <b>{m2(live.rate)} a set</b>: {live.y ? `$${(live.rate / live.y).toFixed(4)}` : "–"} a board ft at your yield, and per sq ft = {m2(live.rate)} ÷ ({live.y ? int(live.y) : "yield"} ÷ depth). Change any depth to override it.
-              </>
-            )}
-          </span>
           {canEdit ? (
             <div className="row wrap" style={{ gap: 8 }}>
               <button type="button" className="btn sm" disabled={pending} onClick={() => run(() => saveFoam({ id: p.id, ...f }), `${p.name} saved.`)}>
@@ -162,7 +152,7 @@ function FoamCard({ p, book, open, onToggle, canEdit }: { p: HubProduct; book: C
           <Note msg={msg} />
 
           <div className="tbl-wrap">
-            <table className="table ch-table">
+            <table className="table ch-table tbl-cards">
               <thead>
                 <tr>
                   <th>Depth</th>
@@ -224,7 +214,6 @@ function FoamCard({ p, book, open, onToggle, canEdit }: { p: HubProduct; book: C
               </>
             ) : null}
           </div>
-          {rows.some((r) => r.typed !== null) ? <span className="tiny faint">✎ Your own labor for that depth: it stays when the rate per set changes. Clear the box to go back to the rate.</span> : null}
         </>
       ) : null}
     </section>

@@ -1,4 +1,4 @@
-import { CircleAlert } from "lucide-react";
+import { ArrowRight, CircleAlert } from "lucide-react";
 import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { loadSetup } from "@/lib/ops/setup-server";
@@ -20,24 +20,18 @@ export default async function SetupYieldsPage({ searchParams }: { searchParams: 
       <TopBar title="Your bidding yields" back="/ops/setup/installers" />
       <SetupSteps now="yields" done={s.done} />
       {sp.err ? <div className="alert err small" role="alert"><CircleAlert size={16} style={{ flex: "none" }} /><span>{sp.err}</span></div> : null}
-      <p className="small muted" style={{ margin: 0 }}>
-        The yield you bid at: how many board feet a set covers. Quotes figure the sets a job takes from it, and job costing compares every job&apos;s real yield to it.
-      </p>
       <form action={saveYields} className="card col" style={{ gap: 14 }}>
         <div className="grid2">
           <label className="field">
-            <span className="label">Open cell (board feet per set)</span>
+            <span className="label">Open cell: board feet per set</span>
             <input className="input" name="oc" inputMode="numeric" defaultValue={s.yields.oc} required />
-            <span className="tiny faint">AMBIT&apos;s starting point: 16,500</span>
           </label>
           <label className="field">
-            <span className="label">Closed cell (board feet per set)</span>
+            <span className="label">Closed cell: board feet per set</span>
             <input className="input" name="cc" inputMode="numeric" defaultValue={s.yields.cc} required />
-            <span className="tiny faint">AMBIT&apos;s starting point: 3,700</span>
           </label>
         </div>
-        <span className="tiny faint">Saving sets these on your open and closed cell products. You can change a single product&apos;s yield later in the Cost HUB.</span>
-        <Submit className="btn" pendingText="Saving…">Save yields and continue: Cost HUB</Submit>
+        <Submit className="btn" pendingText="Saving…">Save and continue <ArrowRight size={17} /></Submit>
       </form>
     </main>
   );

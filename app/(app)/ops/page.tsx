@@ -16,7 +16,7 @@ import { dateShort, firstName, greeting } from "@/lib/format";
 import { lineText, rangeText, timeText } from "@/lib/ops/schedule";
 import { setupSteps } from "@/lib/ops/setup";
 import { PostChallenge, PostIdeaPopup } from "@/components/ops/beta-posts";
-import { CHALLENGE, type BetaPost } from "@/lib/ops/beta-posts";
+import { CHALLENGE, postsThisMonth, type BetaPost } from "@/lib/ops/beta-posts";
 import type { Kpis } from "@/lib/ops/kpis";
 import { dailyBrief, setupLine } from "@/lib/ops/brief";
 import { signSay } from "@/lib/ops/ai/voice-server";
@@ -25,7 +25,7 @@ import { enterWorkspace } from "./workspace-actions";
 import { requestOnboarding } from "./beta-actions";
 import { LogoUpload } from "./settings/company/logo-upload";
 import { betaContact, type BetaContact } from "@/lib/ops/beta";
-import { CalendarCheck, Mail, MessageSquareText, Phone } from "lucide-react";
+import { CalendarCheck, Mail, MessageSquareText, Phone, PlayCircle } from "lucide-react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { pushOpsAlerts, type OpsAlert } from "@/lib/ops/alerts";
 import { GOAL_METRICS, elapsed, fmtGoal, monthEnd, monthName, pace, type Actuals, type GoalMetric } from "@/lib/ops/goals";
@@ -231,7 +231,7 @@ async function WorkspaceHome({ supabase, profile, ws, alerts }: { supabase: Supa
       <OpsAlerts alerts={matAlerts} />
       {betaOn && contact ? <BetaStart ws={ws} contact={contact} asked={asked} who={profile.full_name || profile.email} setup={{ rigs: rigN ?? 0, crew: crewN ?? 0, yields: yieldsDone, cost: costDone }} /> : null}
       {postsOn ? <PostChallenge posts={((ws.company.ops_settings ?? {}) as { beta_posts?: BetaPost[] }).beta_posts ?? []} canLog={opsCan.manage(role)} /> : null}
-      {postsOn && !ws.support ? <PostIdeaPopup /> : null}
+      {postsOn && !ws.support ? <PostIdeaPopup logged={postsThisMonth(((ws.company.ops_settings ?? {}) as { beta_posts?: BetaPost[] }).beta_posts ?? []).length} /> : null}
 
       <section className="oh-hero">
         <div className="oh-hero-main">
@@ -753,61 +753,87 @@ function CrewWeek({ trips }: { trips: CrewTrip[] }) {
 // ------------------------------------------------------------------ private beta: first steps
 function BetaStart({ ws, contact, asked, who, setup }: { ws: Workspace; contact: BetaContact; asked: string | null; who: string; setup: { rigs: number; crew: number; yields: boolean; cost: boolean } }) {
   const steps = [
-    { done: setup.rigs > 0, title: "Set up your rigs", text: setup.rigs ? `${setup.rigs} rig${setup.rigs === 1 ? "" : "s"} set up. Add more any time.` : "Each truck: rig type, its proportioners or blowing machines, and what it does in a day.", href: "/ops/setup/rigs", go: setup.rigs ? "Add or change rigs" : "Set up rigs" },
-    { done: setup.crew > 0, title: "Add your installers", text: setup.crew ? `${setup.crew} installer${setup.crew === 1 ? "" : "s"} added.` : "Name, contact, what they do in a day and how they're paid. Each gets a login for the time clock and work orders.", href: "/ops/setup/installers", go: setup.crew ? "Add or change installers" : "Add installers" },
-    { done: setup.yields, title: "Set your bidding yields", text: "The board feet per set you bid open and closed cell at.", href: "/ops/setup/yields", go: setup.yields ? "Change yields" : "Set yields" },
-    { done: setup.cost, title: "Set up your Cost HUB", text: "Your labor and material costs: what you pay for each product, what your crew costs to install it, waste and your margin. Start from AMBIT's numbers.", href: "/ops/setup/cost", go: setup.cost ? "Open the Cost HUB" : "Set up the Cost HUB" },
+    { done: setup.rigs > 0, title: "Set up your rigs", text: setup.rigs ? `${setup.rigs} rig${setup.rigs === 1 ? "" : "s"} set up.` : "Each truck, its machines and what it does in a day.", href: "/ops/setup/rigs", go: setup.rigs ? "Add or change rigs" : "Set up rigs" },
+    { done: setup.crew > 0, title: "Add your installers", text: setup.crew ? `${setup.crew} installer${setup.crew === 1 ? "" : "s"} added.` : "Who goes out on jobs, what they do in a day and how they're paid.", href: "/ops/setup/installers", go: setup.crew ? "Add or change installers" : "Add installers" },
+    { done: setup.yields, title: "Set your bidding yields", text: "Board feet per set for open and closed cell.", href: "/ops/setup/yields", go: setup.yields ? "Change yields" : "Set yields" },
+    { done: setup.cost, title: "Set up your Cost HUB", text: "Your labor and material costs. Every quote prices from here.", href: "/ops/setup/cost", go: setup.cost ? "Open the Cost HUB" : "Set up the Cost HUB" },
   ];
   const ready = !!ws.logoUrl && steps.every((x) => x.done);
   const firstOpen = !ws.logoUrl ? -1 : steps.findIndex((x) => !x.done);
   const theme = ((ws.company.ops_settings ?? {}) as { theme?: { primary?: string; secondary?: string; palette?: string[] } }).theme ?? null;
   const digits = (contact.phone ?? "").replace(/\D/g, "");
   const msg = `Hi ${contact.first}, it's ${who} with ${ws.brand}. We're set up on AMBIT-OPS and ready to schedule our onboarding. What times work for you?`;
+  const all = [!!ws.logoUrl, ...steps.map((x) => x.done), !!asked];
+  const doneN = all.filter(Boolean).length;
+  const nowIdx = !ws.logoUrl ? 0 : firstOpen >= 0 ? firstOpen + 1 : ready && !asked ? 5 : -1;
+  const state = (i: number, done: boolean) => (i === nowIdx ? "now" : done ? "done" : "later");
+  const label = (i: number, done: boolean) => (i === nowIdx ? "Next up" : done ? "Done" : `Step ${i + 1}`);
   return (
-    <section className="card beta-start col">
-      <div className="row" style={{ gap: 10, alignItems: "center" }}>
+    <section className="card beta-start">
+      <header className="bs-head">
         <span className="beta-tag">BETA</span>
-        <b className="grow">Welcome to AMBIT-OPS, {ws.brand}</b>
-      </div>
-      <div className={`beta-step${ws.logoUrl ? " done" : " now"}`}>
-        <span className="beta-num">{ws.logoUrl ? <CircleCheck size={18} /> : "1"}</span>
-        <div className="grow col" style={{ gap: 8, minWidth: 0 }}>
-          <b>Upload your logo</b>
-          <span className="small muted">It goes on your quotes, proposals and customer texts, and AMBIT-OPS picks up your colors from it.</span>
-          <LogoUpload companyId={ws.company.id} url={ws.logoUrl} theme={theme} />
-        </div>
-      </div>
-      {steps.map((x, i) => (
-        <div key={x.href} className={`beta-step${x.done ? " done" : i === firstOpen ? " now" : ""}`}>
-          <span className="beta-num">{x.done ? <CircleCheck size={18} /> : i + 2}</span>
-          <div className="grow col" style={{ gap: 8, minWidth: 0 }}>
-            <b>{x.title}</b>
-            <span className="small muted">{x.text}</span>
-            <div className="row wrap" style={{ gap: 8 }}>
-              <Link href={x.href} className={`btn sm${i === firstOpen ? "" : " dark"}`}>{x.go}</Link>
+        <h2 className="bs-title-main">Welcome to AMBIT-OPS, {ws.brand}</h2>
+        <span className="small muted">{doneN === 6 ? "All set. See you on the onboarding call." : `${doneN} of 6 done`}</span>
+        <div className="bs-progress" aria-hidden="true"><i style={{ width: `${Math.round((doneN / 6) * 100)}%` }} /></div>
+        <Link href="/ops/tour" className="bs-watch"><PlayCircle size={16} /> Watch the walkthrough</Link>
+      </header>
+      <ol className="bs-steps">
+        <li>
+          <details className={`bs-step ${state(0, !!ws.logoUrl)}`} open={nowIdx === 0}>
+            <summary>
+              <span className="bs-dot">{ws.logoUrl ? <CircleCheck size={16} /> : "1"}</span>
+              <span className="bs-name">Upload your logo</span>
+              <span className="bs-state">{label(0, !!ws.logoUrl)}</span>
+              <ChevronRight size={16} className="bs-chev" aria-hidden="true" />
+            </summary>
+            <div className="bs-body">
+              <span className="small muted">It goes on your quotes and proposals.</span>
+              <LogoUpload companyId={ws.company.id} url={ws.logoUrl} theme={theme} />
             </div>
-          </div>
-        </div>
-      ))}
-      <div className={`beta-step${asked ? " done" : ready ? " now" : ""}`}>
-        <span className="beta-num">{asked ? <CircleCheck size={18} /> : "6"}</span>
-        <div className="grow col" style={{ gap: 8, minWidth: 0 }}>
-          <b>Schedule your onboarding with {contact.first}</b>
-          <span className="small muted">
-            A one-on-one walkthrough to set up your crews, rigs, pricing and first jobs. {asked ? `${contact.first} has your request and will reach out.` : `Reach out to ${contact.first} to pick a time.`}
-          </span>
-          <div className="row wrap" style={{ gap: 8 }}>
-            {digits ? <a className="btn sm" href={`sms:${digits}?&body=${encodeURIComponent(msg)}`}><MessageSquareText size={15} /> Text {contact.first}</a> : null}
-            {digits ? <a className="btn sm dark" href={`tel:${digits}`}><Phone size={15} /> Call</a> : null}
-            {contact.email ? <a className="btn sm dark" href={`mailto:${contact.email}?subject=${encodeURIComponent(`AMBIT-OPS onboarding: ${ws.brand}`)}&body=${encodeURIComponent(msg)}`}><Mail size={15} /> Email</a> : null}
-            {!asked ? (
-              <form action={requestOnboarding}>
-                <Submit className="btn sm dark" pendingText="Sending…"><CalendarCheck size={15} /> Ask {contact.first} to reach out</Submit>
-              </form>
-            ) : null}
-          </div>
-        </div>
-      </div>
+          </details>
+        </li>
+        {steps.map((x, i) => (
+          <li key={x.href}>
+            <details className={`bs-step ${state(i + 1, x.done)}`} open={nowIdx === i + 1}>
+              <summary>
+                <span className="bs-dot">{x.done ? <CircleCheck size={16} /> : i + 2}</span>
+                <span className="bs-name">{x.title}</span>
+                <span className="bs-state">{label(i + 1, x.done)}</span>
+                <ChevronRight size={16} className="bs-chev" aria-hidden="true" />
+              </summary>
+              <div className="bs-body">
+                <span className="small muted">{x.text}</span>
+                <Link href={x.href} className={`btn sm bs-go${nowIdx === i + 1 ? "" : " dark"}`}>{x.go} <ArrowRight size={15} /></Link>
+              </div>
+            </details>
+          </li>
+        ))}
+        <li>
+          <details className={`bs-step ${state(5, !!asked)}`} open={nowIdx === 5}>
+            <summary>
+              <span className="bs-dot">{asked ? <CircleCheck size={16} /> : "6"}</span>
+              <span className="bs-name">Schedule your onboarding with {contact.first}</span>
+              <span className="bs-state">{label(5, !!asked)}</span>
+              <ChevronRight size={16} className="bs-chev" aria-hidden="true" />
+            </summary>
+            <div className="bs-body">
+              <span className="small muted">
+                {asked ? `${contact.first} has your request and will reach out.` : `A one-on-one walkthrough with ${contact.first}.`}
+              </span>
+              <div className="bs-acts">
+                {digits ? <a className="btn sm" href={`sms:${digits}?&body=${encodeURIComponent(msg)}`}><MessageSquareText size={15} /> Text {contact.first}</a> : null}
+                {digits ? <a className="btn sm dark" href={`tel:${digits}`}><Phone size={15} /> Call</a> : null}
+                {contact.email ? <a className="btn sm dark" href={`mailto:${contact.email}?subject=${encodeURIComponent(`AMBIT-OPS onboarding: ${ws.brand}`)}&body=${encodeURIComponent(msg)}`}><Mail size={15} /> Email</a> : null}
+                {!asked ? (
+                  <form action={requestOnboarding}>
+                    <Submit className="btn sm dark" pendingText="Sending…"><CalendarCheck size={15} /> Ask {contact.first} to reach out</Submit>
+                  </form>
+                ) : null}
+              </div>
+            </div>
+          </details>
+        </li>
+      </ol>
     </section>
   );
 }

@@ -6,7 +6,7 @@ import { NdaSign } from "@/components/ops/nda-sign";
 import { betaCreate, betaSign, betaSignIn, type BetaState } from "@/app/beta/actions";
 
 type Section = { h: string; p: string[] };
-type Step = "video" | "welcome" | "nda" | "login";
+type Step = "video" | "welcome" | "nda" | "tour" | "login";
 
 const ATOM = (
   <span className="beta-atom" aria-hidden="true">
@@ -63,9 +63,10 @@ export function BetaFlow({
   }, []);
 
   useEffect(() => {
-    if (step !== "video") return;
+    if (step !== "video" && step !== "tour") return;
+    setCanSkip(false);
     start();
-    const t = setTimeout(() => setCanSkip(true), 4000);
+    const t = setTimeout(() => setCanSkip(true), step === "tour" ? 20000 : 4000);
     return () => clearTimeout(t);
   }, [step, start]);
 
@@ -75,10 +76,23 @@ export function BetaFlow({
     window.scrollTo({ top: 0 });
   };
 
-  if (step === "video") {
+  if (step === "video" || step === "tour") {
+    // "tour": the walkthrough right after the NDA is signed (owners), then their login.
+    const tour = step === "tour";
+    const next: Step = tour ? "login" : "welcome";
     return (
       <div className="beta-video">
-        <video ref={vid} src="/ops/beta-intro.mp4" poster="/ops/beta-intro.jpg" playsInline preload="auto" onEnded={() => go("welcome")} />
+        <video
+          key={step}
+          ref={vid}
+          src={tour ? "/ops/beta-walkthrough.mp4" : "/ops/beta-intro.mp4"}
+          poster={tour ? "/ops/beta-walkthrough.jpg" : "/ops/beta-intro.jpg"}
+          playsInline
+          preload="auto"
+          controls={tour}
+          onEnded={() => go(next)}
+          onError={() => tour && go(next)}
+        />
         {needTap ? (
           <button type="button" className="beta-tap" onClick={start}>
             {ATOM}
@@ -87,8 +101,8 @@ export function BetaFlow({
           </button>
         ) : null}
         {canSkip && !needTap ? (
-          <button type="button" className="beta-skip" onClick={() => go("welcome")}>
-            Skip <SkipForward size={15} />
+          <button type="button" className="beta-skip" onClick={() => go(next)}>
+            {tour ? "Make my login" : "Skip"} <SkipForward size={15} />
           </button>
         ) : null}
       </div>
@@ -125,7 +139,7 @@ export function BetaFlow({
       ) : null}
 
       {step === "nda" ? (
-        <NdaSign title={nda.title} version={nda.version} company={company} sections={nda.sections} defaultName={name} action={betaSign} token={token} onSigned={() => go("login")} />
+        <NdaSign title={nda.title} version={nda.version} company={company} sections={nda.sections} defaultName={name} action={betaSign} token={token} onSigned={() => go(team ? "login" : "tour")} />
       ) : null}
 
       {step === "login" ? <Login token={token} email={email} name={name} phone={phone} hasAccount={hasAccount} rule={rule} justSigned={!signed} /> : null}

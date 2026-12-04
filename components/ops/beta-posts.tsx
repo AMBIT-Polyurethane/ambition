@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Gift, Link2, Megaphone, X } from "lucide-react";
+import { Check, Copy, Gift, Link2, X } from "lucide-react";
 import { CHALLENGE, dayNumber, ideaFor, lineFor, postsThisMonth, type BetaPost } from "@/lib/ops/beta-posts";
 import { logBetaPost } from "@/app/(app)/ops/beta-actions";
 
@@ -20,14 +20,14 @@ function CopyLine({ text }: { text: string }) {
           setTimeout(() => setDone(false), 1800);
         }}
       >
-        {done ? <Check size={15} /> : <Copy size={15} />} {done ? "Copied" : "Copy the words"}
+        {done ? <Check size={15} /> : <Copy size={15} />} {done ? "Copied" : "Copy caption"}
       </button>
     </div>
   );
 }
 
-/** Once a day: an idea for a post on SFWW, and words to copy (beta contractors' owner and office). */
-export function PostIdeaPopup() {
+/** Once a day: the December challenge in three steps, with today's idea and a caption to copy. */
+export function PostIdeaPopup({ logged = 0 }: { logged?: number }) {
   const [open, setOpen] = useState(false);
   const n = dayNumber();
   const key = `ops-post-idea-${n}`;
@@ -48,20 +48,25 @@ export function PostIdeaPopup() {
   };
   if (!open) return null;
   const idea = ideaFor(n);
+  const have = Math.min(logged, CHALLENGE.posts);
   return (
-    <div className="ops-modal" role="dialog" aria-modal="true" aria-label="Today's post idea" onClick={close}>
-      <div className="ops-modal-card col bp-pop" style={{ gap: 12 }} onClick={(e) => e.stopPropagation()}>
-        <div className="row between">
-          <span className="row" style={{ gap: 8, alignItems: "center" }}><Megaphone size={18} className="bp-ic" /><b>Today&apos;s post idea for SFWW</b></span>
+    <div className="ops-modal" role="dialog" aria-modal="true" aria-label="December challenge" onClick={close}>
+      <div className="ops-modal-card col bp-pop" onClick={(e) => e.stopPropagation()}>
+        <div className="row between" style={{ alignItems: "flex-start" }}>
+          <span className="col tight">
+            <span className="bp-kick"><Gift size={15} /> December challenge</span>
+            <b className="bp-h">3 posts = 3¢ a lb off January</b>
+          </span>
           <button type="button" className="iconbtn" onClick={close} aria-label="Close"><X size={18} /></button>
         </div>
-        <div className="col tight">
-          <b style={{ fontSize: 18 }}>{idea.title}</b>
-          <span className="small muted">{idea.how}</span>
-        </div>
-        <CopyLine text={lineFor(n)} />
-        <span className="tiny faint">Keep it fun and keep it vague: no prices, no customer names or addresses, nothing about how a screen works inside.</span>
-        <div className="bp-reward"><Gift size={16} /> <span>Post about AMBIT-OPS {CHALLENGE.posts} times in December and get <b>{CHALLENGE.reward}</b>. Log each post on your Home screen.</span></div>
+        <p className="bp-lead">Post about AMBIT-OPS in the SFWW group {CHALLENGE.posts} times this month and we take <b>$0.03 a lb</b> off your first order in January.</p>
+        <div className="bp-dots" aria-label={`${have} of ${CHALLENGE.posts} posts logged`}>{Array.from({ length: CHALLENGE.posts }, (_, i) => <i key={i} className={i < have ? "on" : ""} />)}</div>
+        <ol className="bp-how">
+          <li><b>Post today&apos;s idea:</b> {idea.title}.</li>
+          <li><b>Copy this caption</b> or write your own.<CopyLine text={lineFor(n)} /></li>
+          <li><b>Log it:</b> copy your post&apos;s link and paste it in the December challenge on your Home screen.</li>
+        </ol>
+        <span className="bp-rule">Keep it vague: no prices, no customer names, nothing that shows how a screen works.</span>
         <button type="button" className="btn" onClick={close}>Got it</button>
       </div>
     </div>
@@ -79,21 +84,24 @@ export function PostChallenge({ posts, canLog }: { posts: BetaPost[]; canLog: bo
   const done = mine.length >= CHALLENGE.posts;
   const today = dayNumber();
   return (
-    <section className={`card col bp-card${done ? " done" : ""}`} style={{ gap: 10 }}>
+    <section className={`card col bp-card${done ? " done" : ""}`} style={{ gap: 12 }}>
       <div className="row between wrap" style={{ gap: 8 }}>
         <span className="row" style={{ gap: 8, alignItems: "center" }}><Gift size={18} className="bp-ic" /><b>December challenge</b></span>
         <span className="bp-count">{n} of {CHALLENGE.posts} posts</span>
       </div>
       <span className="small">
-        {done ? <>You did it: <b>{CHALLENGE.reward}</b> is yours. Thanks for spreading the word!</> : <>Make at least {CHALLENGE.posts} posts about AMBIT-OPS on SFWW in December and get <b>{CHALLENGE.reward}</b>.</>}
+        {done ? <>You did it: <b>{CHALLENGE.reward}</b> is yours. Thanks for spreading the word!</> : <>{CHALLENGE.posts} posts about AMBIT-OPS in the SFWW group = <b>$0.03 a lb off</b> your first January order.</>}
       </span>
       <div className="bp-dots" aria-hidden="true">{Array.from({ length: CHALLENGE.posts }, (_, i) => <i key={i} className={i < n ? "on" : ""} />)}</div>
-      <div className="small muted">Today&apos;s idea: <b>{ideaFor(today).title}.</b> {ideaFor(today).how}</div>
-      <CopyLine text={lineFor(today)} />
-      {canLog ? (
+      {!done ? (
+        <>
+          <div className="small"><span className="muted">Today&apos;s idea:</span> <b>{ideaFor(today).title}</b></div>
+          <CopyLine text={lineFor(today)} />
+        </>
+      ) : null}
+      {canLog && !done ? (
         <form
-          className="row wrap"
-          style={{ gap: 8 }}
+          className="bp-log"
           onSubmit={(e) => {
             e.preventDefault();
             start(async () => {
@@ -106,7 +114,7 @@ export function PostChallenge({ posts, canLog }: { posts: BetaPost[]; canLog: bo
             });
           }}
         >
-          <input className="input sm grow" style={{ minWidth: 220 }} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Paste the link to your post" aria-label="Link to your post" inputMode="url" />
+          <input className="input sm grow" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Paste the link to your post" aria-label="Link to your post" inputMode="url" />
           <button type="submit" className="btn sm" disabled={pending || !url.trim()}><Link2 size={15} /> {pending ? "Saving…" : "Log my post"}</button>
         </form>
       ) : null}

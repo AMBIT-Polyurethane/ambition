@@ -102,7 +102,7 @@ function Editor({ book, pkg, canEdit, onDone }: { book: CostBook; pkg: HubPackag
         <label className="field"><span className="label">Margin</span><NumIn value={f.margin_pct} onChange={(v) => setF({ ...f, margin_pct: v })} label="Margin" post="%" width={60} disabled={!canEdit} /></label>
       </div>
       <div className="tbl-wrap">
-        <table className="table ch-table">
+        <table className="table ch-table tbl-cards">
           <thead>
             <tr>
               <th>In the package</th>

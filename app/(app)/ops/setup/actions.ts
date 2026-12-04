@@ -123,7 +123,6 @@ export async function saveInstaller(input: InstallerInput): Promise<Res> {
   if (!name) return { ok: false, error: "Type the installer's name." };
   const email = t(input.email, 120).toLowerCase();
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, error: "That email doesn't look right." };
-  if (input.invite && !email) return { ok: false, error: "Their login invite goes to their email: type it, or uncheck the invite." };
   const oc = n(input.oc_sets_day, 0.1, 50);
   const cc = n(input.cc_sets_day, 0.1, 50);
   const row = {
