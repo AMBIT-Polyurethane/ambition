@@ -102,7 +102,7 @@ function ProposalPdf({ p, logo, link }: { p: Proposal; logo: string | null; link
                     <View key={l.id} style={s.line} wrap={false}>
                       <View style={{ flex: 1 }}>
                         <Text>{l.name}</Text>
-                        {l.detail ? <Text style={s.detail}>{l.detail}</Text> : null}
+                        {l.description ? <Text style={s.detail}>{l.description}</Text> : l.detail ? <Text style={s.detail}>{l.detail}</Text> : null}
                       </View>
                       {showPrices || l.kind === "credit" ? <Text style={s.price}>{money(l.price)}</Text> : null}
                     </View>
@@ -123,7 +123,7 @@ function ProposalPdf({ p, logo, link }: { p: Proposal; logo: string | null; link
               <View key={l.id} style={s.line}>
                 <View style={{ flex: 1 }}>
                   <Text>{signed ? "" : "[  ]  "}{l.name}</Text>
-                  {l.detail ? <Text style={s.detail}>{l.detail}</Text> : null}
+                  {l.description ? <Text style={s.detail}>{l.description}</Text> : l.detail ? <Text style={s.detail}>{l.detail}</Text> : null}
                 </View>
                 <Text style={s.price}>{money(t.addons?.[l.id]?.price ?? l.price)}</Text>
               </View>

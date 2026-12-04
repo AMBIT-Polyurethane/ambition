@@ -51,6 +51,7 @@ import { ASSEMBLIES, assemblyFor, assemblyOf, colorOf, type AssemblyKey } from "
 import { readSetup, setupLines, setupMaterial, slabTaken, type TakeoffSetup } from "@/lib/takeoff/setup";
 import { SKIP_LABEL, isTucked, triage, type SkipReason } from "@/lib/takeoff/triage";
 import { TILE_OVER_PT, mergeTiles, partOf, tileLayout, type TilePart } from "@/lib/takeoff/ai-tiles";
+import { overGarage } from "@/lib/takeoff/garage";
 import { JobSetupDialog } from "@/components/takeoff/job-setup";
 import { PricingDialog } from "@/components/takeoff/pricing-dialog";
 import { OverlayPanel, type OvlStep } from "@/components/takeoff/overlay-panel";
@@ -1522,8 +1523,10 @@ export function TakeoffWorkspace(props: {
     if (!mode) return null;
     const roof = work.sheets.find((x) => x.ai?.read.sheet_kind === "roof");
     if (!roof?.ai) return null;
-    const has = roof.ai.read.assemblies.some((a) => (mode === "separate" ? a.assembly === "attic_demising_walls" && /garage/i.test(a.instance) : a.assembly === "garage_roof_line"));
-    if (has) return null;
+    // Always looked at (the garage's outline also cleans the roof line); what the parts already traced isn't added twice.
+    const hasDemising = roof.ai.read.assemblies.some((a) => a.assembly === "attic_demising_walls" && /garage/i.test(a.instance));
+    const hasGarageRoof = roof.ai.read.assemblies.some((a) => a.assembly === "garage_roof_line");
+    const hasGables = roof.ai.read.assemblies.some((a) => a.assembly === "attic_gable_walls");
     const floors = work.sheets.filter((x) => x.ai?.read.sheet_kind === "floor_plan");
     const withGarage = floors.filter((x) => x.ai!.read.assemblies.some((a) => a.assembly === "garage_partition_walls" || a.assembly === "garage_ceiling"));
     const floor = withGarage.find((x) => !/second|2nd|upper|third|3rd|bonus/i.test(x.ai!.read.level)) ?? withGarage[0] ?? floors.find((x) => /first|1st|main|ground/i.test(x.ai!.read.level)) ?? floors[0];
@@ -1533,7 +1536,32 @@ export function TakeoffWorkspace(props: {
     if (!res.ok) return { work, note: `Garage check didn't run: ${res.error}` };
     if (!res.found) return { work, note: `Garage check: the garage wasn't found on ${roof.name || "the roof plan"}${res.notes[0] ? ` (${res.notes[0]})` : ""}. Trace the garage ${mode === "separate" ? "demising wall" : "roof line"} by hand.` };
     const k = roof.ai.px_per_pt / rp.px_per_pt;
-    const added: ReadShape[] = res.shapes.map((x) => ({
+    // Roof planes the parts traced over the garage: out (garage attic left out) or garage roof line (included).
+    const outline = res.outline.map(([px, py]) => [px * k, py * k] as [number, number]);
+    const notes: string[] = [];
+    let kept = roof.ai.read.assemblies;
+    let converted = 0;
+    if (outline.length >= 3) {
+      kept = [];
+      for (const s of roof.ai.read.assemblies) {
+        if (s.assembly !== "roof_line" || s.points.length < 3) {
+          kept.push(s);
+          continue;
+        }
+        const share = overGarage(s.points, outline);
+        if (share >= 0.6) {
+          if (mode === "included") {
+            kept.push({ ...s, assembly: "garage_roof_line", note: `Garage check: over the garage. ${s.note}`.slice(0, 240) });
+            converted++;
+          } else notes.push(`Garage check: took "${s.instance || "a roof plane"}" out of the roof line: it's the garage roof (the garage attic is left out).`);
+          continue;
+        }
+        if (share >= 0.15) notes.push(`Garage check: roof line "${s.instance || "a roof plane"}" runs about ${Math.round(share * 100)}% over the garage roof. Trim it to the house${mode === "included" ? " and trace that part as garage roof line" : ""}.`);
+        kept.push(s);
+      }
+    }
+    const skip = (a: string) => (a === "attic_demising_walls" && hasDemising) || (a === "garage_roof_line" && (converted > 0 || hasGarageRoof)) || (a === "attic_gable_walls" && hasGables);
+    const added: ReadShape[] = res.shapes.filter((x) => !skip(x.assembly)).map((x) => ({
       assembly: x.assembly,
       instance: x.instance || "garage",
       shape: x.assembly === "garage_roof_line" ? "polygon" : "line",
@@ -1543,12 +1571,16 @@ export function TakeoffWorkspace(props: {
       source: "plan",
       note: `Garage check: ${x.note}`.slice(0, 240),
     }));
-    const ai: SheetAi = { ...roof.ai, cost_cents: Math.round((roof.ai.cost_cents + res.cost_cents) * 1000) / 1000, read: { ...roof.ai.read, assemblies: [...roof.ai.read.assemblies, ...added], notes: [...roof.ai.read.notes, `Garage check: ${res.where}`] } };
+    const ai: SheetAi = { ...roof.ai, cost_cents: Math.round((roof.ai.cost_cents + res.cost_cents) * 1000) / 1000, read: { ...roof.ai.read, assemblies: [...kept, ...added], notes: [...roof.ai.read.notes, `Garage check: ${res.where}`, ...notes] } };
     const saved = await saveSheetAi(t.id, roof.id, ai);
     if (!saved.ok) return { work, note: `Garage check didn't save: ${saved.error}` };
     const next = (await applyAi(roof, saved.ai, work)).work;
     setSheets((l) => l.map((x) => (x.id === roof.id ? { ...x, ai: saved.ai } : x)));
-    return { work: next, note: `Garage check: added ${added.length} ${mode === "separate" ? "garage demising wall" : "garage roof line / gable"} shape${added.length === 1 ? "" : "s"} on ${roof.name || "the roof plan"}.` };
+    const moved = roof.ai.read.assemblies.length - kept.length;
+    return {
+      work: next,
+      note: `Garage check on ${roof.name || "the roof plan"}: added ${added.length} ${mode === "separate" ? "garage demising wall" : "garage roof line / gable"} shape${added.length === 1 ? "" : "s"}${moved ? `, took ${moved} garage roof plane${moved === 1 ? "" : "s"} out of the roof line` : ""}${converted ? `, made ${converted} roof plane${converted === 1 ? "" : "s"} over the garage garage roof line` : ""}.`,
+    };
   };
 
   const recheck = async () => {

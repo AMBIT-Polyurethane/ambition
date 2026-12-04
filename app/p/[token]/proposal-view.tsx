@@ -105,8 +105,9 @@ export function ProposalView({ p, token, logo, docs }: { p: Proposal; token: str
                   {g.lines.map((l) => (
                     <div key={l.id} className="prop-line">
                       <span className="col tight grow">
-                        <span>{l.name}</span>
-                        {l.detail ? <span className="tiny faint">{l.detail}</span> : null}
+                        <span>{l.name}{l.sku ? <span className="tiny faint"> · {l.sku}</span> : null}</span>
+                        {l.description ? <span className="small muted prop-desc">{l.description}</span> : null}
+                        {l.detail && !l.description ? <span className="tiny faint">{l.detail}</span> : null}
                       </span>
                       {showPrices || l.kind === "credit" ? <span className="prop-price">{money(l.price)}</span> : null}
                     </div>
@@ -131,7 +132,7 @@ export function ProposalView({ p, token, logo, docs }: { p: Proposal; token: str
                   <input type="checkbox" checked={on} disabled={!canSign || done} onChange={() => setAddons((a) => (on ? a.filter((x) => x !== l.id) : [...a, l.id]))} />
                   <span className="col tight grow">
                     <span>{l.name}</span>
-                    {l.detail ? <span className="tiny faint">{l.detail}</span> : null}
+                    {l.description ? <span className="small muted prop-desc">{l.description}</span> : l.detail ? <span className="tiny faint">{l.detail}</span> : null}
                   </span>
                   <b>{money(totals.addons?.[l.id]?.price ?? l.price)}</b>
                 </label>

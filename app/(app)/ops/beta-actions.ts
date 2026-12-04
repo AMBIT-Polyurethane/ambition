@@ -32,3 +32,19 @@ export async function requestOnboarding() {
   }
   redirect(`/ops?msg=${encodeURIComponent(`${contact.first} has your request and will reach out to set up your onboarding.`)}`);
 }
+
+/** The December challenge: a beta contractor logs a post they made about AMBIT-OPS (a link to it). */
+export async function logBetaPost(url: string): Promise<{ ok: boolean; error?: string; count?: number }> {
+  const { supabase, profile } = await requireActive();
+  const ws = await loadWorkspace(supabase, profile);
+  if (!ws) return { ok: false, error: "Not in a workspace." };
+  if (!["owner", "office"].includes(ws.role)) return { ok: false, error: "The owner or office logs posts." };
+  const u = String(url ?? "").trim().slice(0, 500);
+  if (!/^https?:\/\/\S+$/i.test(u)) return { ok: false, error: "Paste the link to your post (it starts with https://)." };
+  const cur = (((ws.company.ops_settings ?? {}) as { beta_posts?: { url: string; at: string; by: string | null }[] }).beta_posts ?? []).slice(-40);
+  if (cur.some((p) => p.url === u)) return { ok: false, error: "That post is already logged." };
+  const posts = [...cur, { url: u, at: new Date().toISOString(), by: profile.full_name || profile.email }];
+  const { error } = await supabase.rpc("ops_save_settings", { p_patch: { beta_posts: posts } });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, count: posts.filter((p) => p.at.slice(0, 7) === new Date().toISOString().slice(0, 7)).length };
+}

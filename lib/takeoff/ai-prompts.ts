@@ -249,6 +249,7 @@ export function garageSystem(mode: "separate" | "included"): string {
     mode === "separate"
       ? "The garage attic is NOT part of the sealed attic. Trace on picture 2 the attic demising wall: a line (assembly attic_demising_walls, instance \"garage\") along the wall between the house and the garage, where the sealed house attic meets the vented garage attic. It runs over the wall that separates them on the floor plan. Where living space sits over that wall (a second floor or bonus room), skip that part: there's no attic there. Give pitch = the roof's pitch (rise per 12) at that wall, and say in note where you put it. Don't trace roof planes."
       : "The garage attic IS part of the sealed attic. Trace on picture 2: (1) garage_roof_line: one polygon per roof plane over the garage (dormer roofs too), stopping at the garage's exterior wall line (no overhangs), each with its pitch (rise per 12); (2) attic_gable_walls: a line along the base of each gable end of the garage roof and along each dormer's face and cheek walls, with the pitch of that roof. Don't trace a demising wall between the house and the garage: there isn't one.",
+    "Also outline the whole roof over the garage on picture 2 (garage_roof), to the garage's exterior walls: it's used to take the garage's part out of the house roof line.",
     "Give every coordinate in pixels of picture 2 (origin top-left, x to the right, y down). If you can't find the garage on picture 2 with confidence, set garage_found false, trace nothing and say why.",
   ].join("\n");
 }
@@ -259,6 +260,7 @@ export const GARAGE_SCHEMA = {
   properties: {
     garage_found: { type: "boolean" },
     where: { type: "string", description: "Where the garage is on picture 1 and on picture 2, in a few words" },
+    garage_roof: { ...gxy, description: "The outline of the roof over the garage on picture 2, to the garage's exterior walls (no overhangs). [] if not found." },
     shapes: {
       type: "array",
       items: {
@@ -275,5 +277,5 @@ export const GARAGE_SCHEMA = {
     },
     notes: { type: "array", items: { type: "string" } },
   },
-  required: ["garage_found", "where", "shapes", "notes"],
+  required: ["garage_found", "where", "garage_roof", "shapes", "notes"],
 } as const;

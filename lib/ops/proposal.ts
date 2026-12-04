@@ -18,6 +18,11 @@ export type PLine = {
   r_value: number | null;
   price: number;
   product_id: string | null;
+  /** 0137: the line's description (what the customer reads under it), and a custom entry's SKU and rate. */
+  description?: string | null;
+  sku?: string | null;
+  rate?: number | null;
+  unit?: string | null;
 };
 
 export type Proposal = {
@@ -41,6 +46,7 @@ export type Proposal = {
     signed_addons: string[] | null;
     signed_total: number | null;
     declined_at: string | null;
+    bid_style?: "lump" | "lines" | null;
   };
   company: { name: string; logo_path: string | null; phone: string | null; email: string | null; website: string | null; address: string | null; license_no: string | null; color: string | null; show_line_prices: boolean; work_areas: WorkArea[] | null };
   customer: { name: string; email: string | null; phone: string | null } | null;

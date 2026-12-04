@@ -3,12 +3,14 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
-import { HUB_TABS as TABS, type CostBook, type HubTab as TabKey } from "@/lib/ops/cost-hub";
-import { restoreDefaultLabor, setupCostHub } from "@/app/(app)/ops/cost-hub/actions";
+import { HUB_TABS as TABS, type CostBook, type HubTab as TabKey, type ServiceTemplate } from "@/lib/ops/cost-hub";
+import type { WorkArea } from "@/lib/ops/defaults";
+import { refreshAmbitPricing, restoreDefaultLabor, setupCostHub } from "@/app/(app)/ops/cost-hub/actions";
 import { FoamTab } from "./foam-tab";
 import { BattsTab } from "./batts-tab";
 import { BlownTab } from "./blown-tab";
 import { ItemsTab } from "./items-tab";
+import { ServicesTab } from "./services-tab";
 import { PackagesTab } from "./packages-tab";
 import { ItemDialog } from "./item-dialog";
 import { Note, useSave } from "./shared";
@@ -34,10 +36,11 @@ export function CostHubStart() {
   );
 }
 
-export function CostHub({ book, tab, base, canEdit, own }: { book: CostBook; tab: TabKey; base: string; canEdit: boolean; own: boolean }) {
+export function CostHub({ book, tab, base, canEdit, own, services = [], areas = [] }: { book: CostBook; tab: TabKey; base: string; canEdit: boolean; own: boolean; services?: ServiceTemplate[]; areas?: WorkArea[] }) {
   const [add, setAdd] = useState(false);
   const [sure, setSure] = useState(false);
   const dl = useSave();
+  const px = useSave();
   return (
     <div className="col" style={{ gap: 14 }}>
       <div className="row wrap between" style={{ gap: 8, alignItems: "center" }}>
@@ -58,18 +61,20 @@ export function CostHub({ book, tab, base, canEdit, own }: { book: CostBook; tab
                 <button type="button" className="btn sm dark" onClick={() => setSure(false)}>Cancel</button>
               </>
             ) : null}
-            <Link href="/ops/settings/products" className="btn sm dark">AMBIT catalog and invoice costs</Link>
+            <button type="button" className="btn sm dark" disabled={px.pending} onClick={() => px.run(() => refreshAmbitPricing())}>{px.pending ? "Updating…" : "Update costs from my AMBIT prices"}</button>
+            <Link href="/ops/settings/products" className="btn sm dark">AMBIT catalog</Link>
             <button type="button" className="btn sm" onClick={() => setAdd(true)}><Plus size={15} /> Add item</button>
           </span>
         ) : null}
       </div>
       <Note msg={dl.msg} />
+      <Note msg={px.msg} />
       {tab === "foam" ? <FoamTab book={book} canEdit={canEdit} /> : null}
       {tab === "batts" ? <BattsTab book={book} canEdit={canEdit} /> : null}
       {tab === "blown" ? <BlownTab book={book} canEdit={canEdit} families={["loose_fg", "loose_cell"]} intro="Attic loose-fill: labor per sq ft by R-value, and the bags it takes from the maker's chart (Knauf Jet Stream ULTRA; Greenfiber for cellulose). Change any coverage to match the product you blow." /> : null}
       {tab === "netblow" ? <BlownTab book={book} canEdit={canEdit} families={["dense_fg", "dense_cell", "wet_cell"]} intro="Dense pack walls and mid floors by framing, and wet spray cellulose. Net & blow labor is $0.06 a sq ft to start; mesh ($0.04) and air seal are their own items, and the Item packages put them together." /> : null}
       {tab === "items" ? <ItemsTab book={book} canEdit={canEdit} /> : null}
-      {tab === "services" ? <ItemsTab book={book} canEdit={canEdit} services /> : null}
+      {tab === "services" ? <ServicesTab book={book} canEdit={canEdit} services={services} areas={areas} /> : null}
       {tab === "packages" ? <PackagesTab book={book} canEdit={canEdit} /> : null}
       {add ? <ItemDialog item={null} type={tab === "services" ? "service" : "product"} onClose={() => setAdd(false)} /> : null}
     </div>

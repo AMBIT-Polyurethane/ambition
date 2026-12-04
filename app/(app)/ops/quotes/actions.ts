@@ -9,6 +9,7 @@ import { loadCostBook } from "@/lib/ops/cost-hub-server";
 import { priceLines, quoteTotals, type QLine, type QOption } from "@/lib/ops/quote-calc";
 import { currentOrigin } from "@/lib/origin";
 import { sendEmail, wrapEmail } from "@/lib/email";
+import { serviceClient, serviceReady } from "@/lib/supabase/service";
 import { escapeHtml as h, firstName } from "@/lib/format";
 
 // AMBIT-OPS quotes. Every save is priced again here with the contractor's own products and settings
@@ -139,6 +140,12 @@ async function persist(id: string, body: { fields?: Partial<QuoteFields>; option
       product_id: l.product_id && byId.has(l.product_id) ? l.product_id : null,
       package_id: l.package_id && pkgIds.has(l.package_id) ? l.package_id : null,
       margin_pct: l.margin_pct === null || l.margin_pct === undefined || !Number.isFinite(Number(l.margin_pct)) ? null : Math.max(0, Math.min(95, Number(l.margin_pct))),
+      description: l.description ? String(l.description).slice(0, 2000) : null,
+      sku: l.sku ? String(l.sku).slice(0, 40) : null,
+      rate: num4(l.rate),
+      unit_cost: num4(l.unit_cost),
+      attach_docs: l.attach_docs === true,
+      service_id: l.service_id && UUID.test(l.service_id) ? l.service_id : null,
     })),
     byId,
     ws.settings,
@@ -155,14 +162,18 @@ async function persist(id: string, body: { fields?: Partial<QuoteFields>; option
   });
   if (error) return { ok: false, error: error.message };
   // Cost HUB (0136): each line's package and its own margin.
-  const extra = lines.filter((l) => l.package_id || (l.margin_pct !== null && l.margin_pct !== undefined));
+  const extra = lines.filter((l) => l.package_id || (l.margin_pct !== null && l.margin_pct !== undefined) || l.description || l.sku || (l.rate !== null && l.rate !== undefined) || (l.unit_cost !== null && l.unit_cost !== undefined) || l.attach_docs || l.service_id);
   if (extra.length) {
-    const { error: xe } = await supabase.rpc("ops_quote_lines_extra", { p_quote: id, p_lines: extra.map((l) => ({ id: l.id, package_id: l.package_id ?? null, margin_pct: l.margin_pct ?? null })) });
-    if (xe) return { ok: false, error: /ops_quote_lines_extra|function/i.test(xe.message) ? "Packages and line margins need database update 0136 first." : xe.message };
+    const { error: xe } = await supabase.rpc("ops_quote_lines_extra", {
+      p_quote: id,
+      p_lines: extra.map((l) => ({ id: l.id, package_id: l.package_id ?? null, margin_pct: l.margin_pct ?? null, description: l.description ?? null, sku: l.sku ?? null, rate: l.rate ?? null, unit_cost: l.unit_cost ?? null, attach_docs: !!l.attach_docs, service_id: l.service_id ?? null })),
+    });
+    if (xe) return { ok: false, error: /ops_quote_lines_extra|function/i.test(xe.message) ? "Packages, line margins and descriptions need database updates 0136 and 0137 first." : xe.message };
   }
   return { ok: true, lines, totals, needsApproval, at: new Date().toISOString() };
 }
 
+const num4 = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Math.max(0, Math.min(10_000_000, Math.round(Number(v) * 10000) / 10000)));
 const clampPct = (v: number | null | undefined, max = 99) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Math.max(0, Math.min(max, Number(v))));
 
 export async function saveQuote(id: string, body: { fields: Partial<QuoteFields>; options: QOption[]; lines: QLine[] }): Promise<SaveResult> {
@@ -191,13 +202,18 @@ export async function approveQuote(f: FormData) {
 }
 
 /** Sends the proposal: by email if there's an address (and email works), always with a link to copy or text. */
-export async function sendQuote(id: string, opts: { email: boolean; to?: string | null; message?: string | null }): Promise<{ ok: boolean; error?: string; link?: string; emailed?: string | null; emailNote?: string | null }> {
+export async function sendQuote(id: string, opts: { email: boolean; to?: string | null; message?: string | null; style?: "lump" | "lines" | null }): Promise<{ ok: boolean; error?: string; link?: string; emailed?: string | null; emailNote?: string | null }> {
   const { supabase, profile, ws } = await requireOps(opsCan.quote);
   if (!UUID.test(id)) return { ok: false, error: "Quote not found." };
   const loaded = await loadQuote(supabase, id);
   if (!loaded) return { ok: false, error: "Quote not found." };
   const q = loaded.quote;
   if (!loaded.lines.some((l) => l.option_id)) return { ok: false, error: "Add the work first: the quote has no lines." };
+  // Lump sum (option totals) or line-item (a price on every line): the proposal shows it that way (0137).
+  if (opts.style === "lump" || opts.style === "lines") {
+    const { error: be } = await supabase.rpc("ops_quote_bid_style", { p_quote: id, p_style: opts.style });
+    if (be && !/ops_quote_bid_style|function/i.test(be.message)) return { ok: false, error: be.message };
+  }
   const { data: tok, error } = await supabase.rpc("ops_quote_mark_sent", { p_quote: id, p_days: ws.settings.quote_days });
   if (error) return { ok: false, error: error.message };
   const link = `${await currentOrigin()}/p/${tok}`;
@@ -220,7 +236,9 @@ export async function sendQuote(id: string, opts: { email: boolean; to?: string 
 <p style="font-size:13px;line-height:1.5;color:#52525b;margin:0;">Questions? Just reply to this email${ws.settings.phone ? ` or call ${h(ws.settings.phone)}` : ""}.</p>
 <p style="font-size:11px;color:#a1a1aa;margin:16px 0 0;word-break:break-all;">Button not working? Copy this into your browser: ${h(link)}</p>`,
   );
-  const res = await sendEmail({ to: [to], replyTo, fromName: brand, subject: `Your proposal from ${brand}${q.number ? ` (#${q.number})` : ""}`, html, text: `Hi ${hi}, ${msg || `here's your proposal from ${brand}.`}\n${link}` });
+  // Product documents marked on the quote's lines (TDS, ESR / code report): attached, and linked on the proposal.
+  const attachments = loaded.lines.some((l) => l.attach_docs) ? await productDocs(supabase, tok as string) : [];
+  const res = await sendEmail({ to: [to], replyTo, fromName: brand, subject: `Your proposal from ${brand}${q.number ? ` (#${q.number})` : ""}`, html, text: `Hi ${hi}, ${msg || `here's your proposal from ${brand}.`}\n${link}`, attachments: attachments.length ? attachments : undefined });
   if (res.status === "sent") {
     await supabase.from("ops_notes").insert({ company_id: ws.company.id, lead_id: q.lead_id, customer_id: q.customer_id, kind: "email", body: `Emailed quote #${q.number} to ${to}`, created_by: profile.id, created_by_name: profile.full_name || profile.email });
     return { ok: true, link, emailed: to };
@@ -311,3 +329,30 @@ export async function deletePackage(id: string): Promise<{ ok: boolean }> {
 }
 
 export type { QuoteRow };
+
+/** The product documents on a sent proposal, as email attachments (up to about 12 MB in all). */
+async function productDocs(supabase: Awaited<ReturnType<typeof requireOps>>["supabase"], token: string): Promise<{ filename: string; content: Buffer }[]> {
+  const { data } = await supabase.rpc("ops_proposal_docs", { p_token: token });
+  const docs = ((data ?? []) as { title: string; doc_type: string; url: string | null; storage_path?: string | null }[]).filter((d) => d.doc_type !== "Warranty").slice(0, 6);
+  const out: { filename: string; content: Buffer }[] = [];
+  let total = 0;
+  for (const d of docs) {
+    try {
+      let buf: Buffer | null = null;
+      if (d.storage_path) {
+        const svc = serviceReady() ? serviceClient() : null;
+        const dl = svc ? await svc.storage.from("docs").download(d.storage_path) : null;
+        if (dl?.data) buf = Buffer.from(await dl.data.arrayBuffer());
+      } else if (d.url && /^https:\/\//i.test(d.url)) {
+        const r = await fetch(d.url, { signal: AbortSignal.timeout(12000) });
+        if (r.ok && /pdf/i.test(r.headers.get("content-type") ?? "pdf")) buf = Buffer.from(await r.arrayBuffer());
+      }
+      if (!buf || total + buf.length > 12_000_000) continue;
+      total += buf.length;
+      out.push({ filename: `${d.title.replace(/[^\w .()-]+/g, "").slice(0, 80) || "Product document"}.pdf`, content: buf });
+    } catch {
+      // linked on the proposal either way
+    }
+  }
+  return out;
+}

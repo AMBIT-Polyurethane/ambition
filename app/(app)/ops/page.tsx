@@ -15,6 +15,8 @@ import { Submit } from "@/components/forms";
 import { dateShort, firstName, greeting } from "@/lib/format";
 import { lineText, rangeText, timeText } from "@/lib/ops/schedule";
 import { setupSteps } from "@/lib/ops/setup";
+import { PostChallenge, PostIdeaPopup } from "@/components/ops/beta-posts";
+import { CHALLENGE, type BetaPost } from "@/lib/ops/beta-posts";
 import type { Kpis } from "@/lib/ops/kpis";
 import { dailyBrief, setupLine } from "@/lib/ops/brief";
 import { signSay } from "@/lib/ops/ai/voice-server";
@@ -102,7 +104,9 @@ async function WorkspaceHome({ supabase, profile, ws, alerts }: { supabase: Supa
 
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
   const co = ws.company.id;
-  const [{ data: kpiRaw }, { data: leadRows }, { data: tasks }, steps] = await Promise.all([
+  // Everything the home screen needs, in one round (no waiting on one lookup to start the next).
+  const isBeta = !!ws.company.ops_beta;
+  const [{ data: kpiRaw }, { data: leadRows }, { data: tasks }, steps, { count: rigN }, { count: crewN }, matAlerts] = await Promise.all([
     supabase.rpc("ops_kpis"),
     supabase.from("ops_leads").select("id, number, title, stage, created_at, customer:ops_customers(name)").eq("company_id", co).not("stage", "in", "(won,lost)").order("created_at", { ascending: false }).limit(6),
     supabase
@@ -115,6 +119,9 @@ async function WorkspaceHome({ supabase, profile, ws, alerts }: { supabase: Supa
       .order("due_on", { ascending: true, nullsFirst: false })
       .limit(7),
     setupSteps(supabase, ws),
+    isBeta ? supabase.from("ops_rigs").select("id", { count: "exact", head: true }).eq("company_id", co).eq("active", true) : Promise.resolve({ count: 0 }),
+    isBeta ? supabase.from("ops_crew").select("id", { count: "exact", head: true }).eq("company_id", co).eq("active", true) : Promise.resolve({ count: 0 }),
+    materialAlerts(supabase, co, role),
   ]);
   const k = (kpiRaw ?? null) as Kpis | null;
   type L = { id: string; number: number; title: string | null; stage: string; created_at: string; customer: { name: string } | null };
@@ -173,27 +180,23 @@ async function WorkspaceHome({ supabase, profile, ws, alerts }: { supabase: Supa
   const summaryText = summary.length > 1 ? `${summary[0]} ${summary.slice(1).join(", and ")}.` : summary[0];
 
   // Private beta (0131): upload the logo, then schedule onboarding with AMBIT.
-  const { data: bco, error: bErr } = await supabase.from("companies").select("ops_beta").eq("id", co).maybeSingle<{ ops_beta: boolean }>();
   const asked = ((ws.company.ops_settings ?? {}) as { beta_onboarding_asked?: string }).beta_onboarding_asked ?? null;
-  // Then (0134) the rigs, installers and bidding yields, before the onboarding call.
+  // Then (0134, 0136) the rigs, installers, bidding yields and Cost HUB, before the onboarding call.
   const yieldsDone = !!((ws.company.ops_settings ?? {}) as { setup_yields_at?: string }).setup_yields_at;
   const costDone = !!((ws.company.ops_settings ?? {}) as { cost_hub_at?: string }).cost_hub_at;
-  const [{ count: rigN }, { count: crewN }] = !bErr && bco?.ops_beta
-    ? await Promise.all([
-        supabase.from("ops_rigs").select("id", { count: "exact", head: true }).eq("company_id", co).eq("active", true),
-        supabase.from("ops_crew").select("id", { count: "exact", head: true }).eq("company_id", co).eq("active", true),
-      ])
-    : [{ count: 0 }, { count: 0 }];
   const setupDone = (rigN ?? 0) > 0 && (crewN ?? 0) > 0 && yieldsDone && costDone;
-  const betaOn = !bErr && !!bco?.ops_beta && !ws.support && opsCan.manage(role) && (!ws.logoUrl || !asked || !setupDone);
+  const betaOn = isBeta && !ws.support && opsCan.manage(role) && (!ws.logoUrl || !asked || !setupDone);
   const contact = betaOn ? await betaContact() : null;
-  const matAlerts = await materialAlerts(supabase, co, role);
+  // The December challenge and a post idea a day (beta contractors; demo workspaces show it too).
+  const postsOn = (isBeta || ws.company.ops_demo) && opsCan.manage(role) && today <= `${CHALLENGE.month}-31`;
 
   return (
     <main className="shell wide ops-home">
       {alerts}
       <OpsAlerts alerts={matAlerts} />
       {betaOn && contact ? <BetaStart ws={ws} contact={contact} asked={asked} who={profile.full_name || profile.email} setup={{ rigs: rigN ?? 0, crew: crewN ?? 0, yields: yieldsDone, cost: costDone }} /> : null}
+      {postsOn ? <PostChallenge posts={((ws.company.ops_settings ?? {}) as { beta_posts?: BetaPost[] }).beta_posts ?? []} canLog={opsCan.manage(role)} /> : null}
+      {postsOn && !ws.support ? <PostIdeaPopup /> : null}
 
       <section className="oh-hero">
         <div className="oh-hero-main">

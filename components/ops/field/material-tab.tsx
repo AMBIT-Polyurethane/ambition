@@ -181,7 +181,7 @@ function MatForm({ trip, day, mat, products, measureUnit, onDone }: { trip: Fiel
           <label className="field">
             <span className="fld-l">A-side (ISO) lot</span>
             <select className="input" value={aPick} onChange={(e) => setAPick(e.target.value)}>
-              {isoLots.map((l) => <option key={lotKey(l)} value={lotKey(l)}>{l.maker || "ISO"} · {l.lot_no || "no lot #"} · {where(l, trip.rig?.name)}</option>)}
+              {isoLots.map((l) => <option key={lotKey(l)} value={lotKey(l)}>{l.maker || "ISO"} · {l.lot_no || "No lot #"} · {where(l, trip.rig?.name)}</option>)}
               <option value="__type">Type the lot…</option>
               <option value="">Don&apos;t know</option>
             </select>
@@ -196,7 +196,7 @@ function MatForm({ trip, day, mat, products, measureUnit, onDone }: { trip: Fiel
           <label className="field">
             <span className="fld-l">B-side (resin) lot</span>
             <select className="input" value={bPick} onChange={(e) => setBPick(e.target.value)}>
-              {resinLots.map((l) => <option key={lotKey(l)} value={lotKey(l)}>{l.lot_no || "no lot #"}{/-W$/.test(l.item_key) ? " (Winter)" : ""} · {where(l, trip.rig?.name)}</option>)}
+              {resinLots.map((l) => <option key={lotKey(l)} value={lotKey(l)}>{l.lot_no || "No lot #"}{/-W$/.test(l.item_key) ? " (Winter)" : ""} · {where(l, trip.rig?.name)}</option>)}
               <option value="__type">Type the lot…</option>
               <option value="">Don&apos;t know</option>
             </select>
@@ -216,7 +216,7 @@ function MatForm({ trip, day, mat, products, measureUnit, onDone }: { trip: Fiel
             <span className="fld-l">Lot <i>optional</i></span>
             <select className="input" value={lotPick} onChange={(e) => setLotPick(e.target.value)}>
               <option value="">No lot</option>
-              {itemLots.map((l) => <option key={`${l.item_key}||${l.lot_no}`} value={`${l.item_key}||${l.lot_no}`}>{l.lot_no || "no lot #"} · {where(l, trip.rig?.name)}</option>)}
+              {itemLots.map((l) => <option key={`${l.item_key}||${l.lot_no}`} value={`${l.item_key}||${l.lot_no}`}>{l.lot_no || "No lot #"} · {where(l, trip.rig?.name)}</option>)}
               <option value="__type">Type the lot…</option>
             </select>
           </label>

@@ -57,6 +57,9 @@ export const DEFAULT_WORK_AREAS: WorkArea[] = [
   { code: "CL", name: "Ceiling" },
   { code: "RL", name: "Roofline" },
   { code: "RJ", name: "Rim joist" },
+  { code: "DW", name: "Demising walls" },
+  { code: "FL", name: "Floors" },
+  { code: "GC", name: "Garage ceiling" },
 ];
 export const DEFAULT_SERVICES = ["Spray foam insulation", "Blown-in insulation", "Batt insulation", "Insulation removal", "Air sealing", "Roof coating"];
 

@@ -1,11 +1,13 @@
 import Link from "next/link";
-import { Blocks, CircleAlert, CircleCheck, FileSignature, FlaskConical, LifeBuoy, Search, Send } from "lucide-react";
+import { Blocks, CircleAlert, CircleCheck, FileSignature, FlaskConical, LifeBuoy, Send } from "lucide-react";
 import { requireAdmin } from "@/lib/session";
 import { TopBar } from "@/components/ui";
 import { ConfirmSubmit, Submit } from "@/components/forms";
 import { dateShort } from "@/lib/format";
 import { createDemo, deleteDemo, fillDemo, openWorkspace, turnBackOn, turnOff } from "./actions";
 import { TurnOnForm } from "./turn-on-form";
+import { CustomerSearch } from "./customer-search";
+import { CHALLENGE, postsThisMonth, type BetaPost } from "@/lib/ops/beta-posts";
 
 export const metadata = { title: "AMBIT-OPS workspaces" };
 export const dynamic = "force-dynamic";
@@ -16,19 +18,16 @@ export default async function AdminOpsPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const { supabase, profile } = await requireAdmin();
   const q = (sp.q ?? "").trim().slice(0, 80);
-  const [{ data: on }, { data: hits }, picked] = await Promise.all([
-    supabase.from("companies").select("id, name, account_no, city, state, ops_enabled, ops_demo, ops_enabled_at, ops_support_until").not("ops_enabled_at", "is", null).order("name"),
-    q
-      ? supabase.from("companies").select("id, name, account_no, city, state, ops_enabled, ops_demo, ops_enabled_at, ops_support_until").ilike("name", `%${q.replace(/[\\%_,()]/g, " ")}%`).eq("ops_enabled", false).order("name").limit(12)
-      : Promise.resolve({ data: [] }),
-    sp.c ? supabase.from("companies").select("id, name, account_no, city, state, ops_enabled, ops_demo, ops_enabled_at, ops_support_until").eq("id", sp.c).maybeSingle<Co>() : Promise.resolve({ data: null }),
+  const [{ data: on }, picked] = await Promise.all([
+    supabase.from("companies").select("id, name, account_no, city, state, ops_enabled, ops_demo, ops_enabled_at, ops_support_until, ops_settings").not("ops_enabled_at", "is", null).order("name"),
+    sp.c ? supabase.from("companies").select("id, name, account_no, city, state, ops_enabled, ops_demo, ops_enabled_at, ops_support_until, contact_name, email, phone").eq("id", sp.c).maybeSingle<Co & { contact_name: string | null; email: string | null; phone: string | null }>() : Promise.resolve({ data: null }),
   ]);
   const workspaces = (on ?? []) as Co[];
   // Private beta (0131): which workspaces are in it, and the signed NDAs. Quiet until database update 0131 has run.
   const [betaRes, ndaRes, betaPick] = await Promise.all([
     supabase.from("companies").select("id").eq("ops_beta", true),
     supabase.from("ops_nda_signatures").select("id, full_name, title, email, company_name, signed_at").order("signed_at", { ascending: false }).limit(60),
-    sp.b ? supabase.from("companies").select("id, name").eq("id", sp.b).maybeSingle<{ id: string; name: string }>() : Promise.resolve({ data: null }),
+    sp.b ? supabase.from("companies").select("id, name, contact_name, email, phone").eq("id", sp.b).maybeSingle<{ id: string; name: string; contact_name: string | null; email: string | null; phone: string | null }>() : Promise.resolve({ data: null }),
   ]);
   const betaIds = new Set(((betaRes.error ? [] : betaRes.data) ?? []).map((r) => r.id as string));
   type Nda = { id: string; full_name: string; title: string | null; email: string; company_name: string | null; signed_at: string };
@@ -72,6 +71,10 @@ export default async function AdminOpsPage({ searchParams }: { searchParams: Pro
                       <b className="ellipsis">{c.name}</b>
                       {c.ops_demo ? <span className="pill grey">Demo</span> : null}
                       {betaIds.has(c.id) ? <span className="pill">Beta</span> : null}
+                      {betaIds.has(c.id) ? (() => {
+                        const n = postsThisMonth(((c as Co & { ops_settings?: { beta_posts?: BetaPost[] } }).ops_settings?.beta_posts ?? [])).length;
+                        return <span className={`pill ${n >= CHALLENGE.posts ? "ok" : "grey"}`} title="SFWW posts logged in December">{n}/{CHALLENGE.posts} Dec posts{n >= CHALLENGE.posts ? ": $0.03/lb off in January" : ""}</span>;
+                      })() : null}
                       {!c.ops_enabled ? <span className="pill warn">Off</span> : null}
                       {!c.ops_demo && supportOpen(c) ? <span className="pill ok">AMBIT can help until {dateShort(c.ops_support_until)}</span> : null}
                     </div>
@@ -131,7 +134,7 @@ export default async function AdminOpsPage({ searchParams }: { searchParams: Pro
             </div>
             <Link href="/admin/ops" className="linkbtn tiny">Close</Link>
           </div>
-          <TurnOnForm companyId={betaPick.data.id} logins={(betaLogins ?? []) as { id: string; full_name: string | null; email: string; phone: string | null }[]} mode="beta" />
+          <TurnOnForm companyId={betaPick.data.id} logins={(betaLogins ?? []) as { id: string; full_name: string | null; email: string; phone: string | null }[]} mode="beta" contact={{ name: betaPick.data.contact_name, email: betaPick.data.email, phone: betaPick.data.phone }} />
         </section>
       ) : null}
 
@@ -168,31 +171,11 @@ export default async function AdminOpsPage({ searchParams }: { searchParams: Pro
               <span><b>{picked.data.name}</b> <span className="tiny faint">{[picked.data.account_no, [picked.data.city, picked.data.state].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</span></span>
               <Link href="/admin/ops" className="linkbtn tiny">Pick another</Link>
             </div>
-            <TurnOnForm companyId={picked.data.id} logins={(logins ?? []) as { id: string; full_name: string | null; email: string; phone: string | null }[]} />
+            <TurnOnForm companyId={picked.data.id} logins={(logins ?? []) as { id: string; full_name: string | null; email: string; phone: string | null }[]} contact={{ name: picked.data.contact_name, email: picked.data.email, phone: picked.data.phone }} />
           </>
         ) : (
           <>
-            <form className="search" action="/admin/ops">
-              <Search size={18} />
-              <input className="input" type="search" name="q" defaultValue={q} placeholder="Search customers by name" aria-label="Search customers" />
-            </form>
-            {q ? (
-              (hits ?? []).length ? (
-                <div className="list">
-                  {((hits ?? []) as Co[]).map((c) => (
-                    <Link key={c.id} href={`/admin/ops?c=${c.id}`} className="item">
-                      <div className="ic"><Blocks size={18} /></div>
-                      <div className="grow">
-                        <div className="t ellipsis">{c.name}</div>
-                        <div className="s ellipsis">{[c.account_no, [c.city, c.state].filter(Boolean).join(", ")].filter(Boolean).join(" · ") || "Customer"}</div>
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              ) : (
-                <span className="small muted">No customer without AMBIT-OPS matches &ldquo;{q}&rdquo;.</span>
-              )
-            ) : null}
+            <CustomerSearch initial={q} />
           </>
         )}
       </section>

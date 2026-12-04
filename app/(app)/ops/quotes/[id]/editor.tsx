@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
+  ChevronRight,
   CircleCheck,
   Copy,
   ExternalLink,
@@ -42,7 +43,7 @@ import {
   type QuoteParams,
 } from "@/lib/ops/quote-calc";
 import { atticRs, chartFor, wallFramings } from "@/lib/ops/coverage";
-import { FAMILY_LABEL, itemMargin, packageMath, perSqft, priceAt, type CostBook, type HubProduct } from "@/lib/ops/cost-hub";
+import { FAMILY_LABEL, FOAM_COMMON, fillDescription, itemMargin, packageMath, perSqft, priceAt, proposalName, type CostBook, type HubProduct, type ServiceTemplate } from "@/lib/ops/cost-hub";
 import type { LaborRate, WorkArea } from "@/lib/ops/defaults";
 import { addressLine } from "@/lib/ops/crm";
 import { dateShort, dateTime } from "@/lib/format";
@@ -149,6 +150,8 @@ export function QuoteEditor(props: {
   canDispatch: boolean;
   /** The Cost HUB (0136): packages, services, labor by depth / R-value and each item's margin. */
   book: CostBook | null;
+  /** Quote services (0137): "Closed Cell Foam Insulation" and the like, with their descriptions. */
+  services: ServiceTemplate[];
 }) {
   const q = props.quote;
   const book = props.book && props.book.ready ? props.book : null;
@@ -177,7 +180,7 @@ export function QuoteEditor(props: {
   const [save, setSave] = useState<{ state: "idle" | "saving" | "saved" | "error"; at?: string; error?: string }>({ state: "idle" });
   const [needsOk, setNeedsOk] = useState(q.needs_approval && !q.approved_at);
   const [picker, setPicker] = useState<{ addon: boolean } | null>(null);
-  const [sendOpen, setSendOpen] = useState(false);
+  const [sendOpen, setSendOpen] = useState<false | "lump" | "lines">(false);
   const [soldOpen, setSoldOpen] = useState(false);
   const [pkgOpen, setPkgOpen] = useState(false);
   const [toOpen, setToOpen] = useState(false);
@@ -240,7 +243,26 @@ export function QuoteEditor(props: {
   };
   const setLine = (id: string, patch: Partial<QLine>) => {
     touch();
-    setLines((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+    setLines((ls) => ls.map((l) => (l.id === id ? withDescription(l, patch) : l)));
+  };
+  /** A service line's description follows its depth, area, product and R-value, until it's typed over. */
+  const svcText = (l: QLine, which?: number) => {
+    const svc = l.service_id ? props.services.find((x) => x.id === l.service_id) : null;
+    if (!svc) return [];
+    const hp = hubOf(l.product_id);
+    const pkg = l.package_id && book ? book.packages.find((k) => k.id === l.package_id) : null;
+    const an = st.work_areas.find((a) => a.code === l.area_code)?.name ?? l.area_code ?? "";
+    const v = { depth: l.depth_in, product: hp ? proposalName(hp) : null, area: an, code: l.area_code, r: l.r_value, facing: hp?.facing ?? null, pkg: pkg?.name ?? null };
+    return (which === undefined ? svc.descriptions : svc.descriptions.slice(which, which + 1)).map((d) => fillDescription(d.text, v));
+  };
+  const withDescription = (l: QLine, patch: Partial<QLine>): QLine => {
+    const next = { ...l, ...patch };
+    if (!l.service_id || "description" in patch) return next;
+    if (!["depth_in", "area_code", "product_id", "r_value", "package_id"].some((k) => k in patch)) return next;
+    const before = svcText(l);
+    const i = before.findIndex((t) => t === (l.description ?? ""));
+    if (i < 0 && l.description) return next; // typed over: leave it
+    return { ...next, description: svcText(next, Math.max(0, i))[0] ?? next.description };
   };
   const addLines = (add: QLine[]) => {
     touch();
@@ -280,8 +302,43 @@ export function QuoteEditor(props: {
   };
 
   // ---------------------------------------------------------------- adding work
+  /** A service picked with its work area, depth or R-value and description. */
+  const addService = (x: ServicePick, addon: boolean) => {
+    const hp = hubOf(x.product_id);
+    const pkg = x.package_id && book ? book.packages.find((k) => k.id === x.package_id) : null;
+    const kind = pkg ? "package" : hp ? hp.kind : x.svc.uses === "other" ? "custom" : "other";
+    const l = newLine({
+      id: crypto.randomUUID(),
+      option_id: addon ? null : optId,
+      kind,
+      product_id: hp?.id ?? null,
+      package_id: pkg?.id ?? null,
+      name: x.svc.name,
+      description: x.description,
+      service_id: x.svc.id,
+      area_code: x.area.code,
+      measure: kind === "custom" ? "each" : pkg?.measure === "lf" ? "lf" : hp?.item_type === "service" ? (hp.labor_unit === "lf" ? "lf" : measureFor("service", hp.labor_unit)) : "sqft",
+      depth_in: hp && isFoamKind(hp.kind) ? x.depth : null,
+      r_value: hp && isFoamKind(hp.kind) ? book?.depths.find((d) => d.product_id === hp.id && Math.abs(d.depth_in - (x.depth ?? 0)) < 0.001)?.r_value ?? null : x.r,
+      qty: kind === "custom" ? 1 : null,
+      attach_docs: !!hp && /ambi-?(tite|seal|roof|jack)/i.test(hp.name),
+    });
+    if (!st.work_areas.some((a) => a.code === x.area.code)) setLastArea(null);
+    else setLastArea(x.area.code);
+    addLines([l]);
+    setOpen(l.id);
+    setPicker(null);
+  };
+
   const addFor = (kind: string, p: QProduct | null, addon: boolean, pkgId?: string) => {
     const area = lastArea ?? st.work_areas[0]?.code ?? null;
+    if (kind === "custom") {
+      const l = newLine({ id: crypto.randomUUID(), option_id: addon ? null : optId, kind: "custom", name: "", measure: "each", qty: 1, unit: "each", area_code: area });
+      addLines([l]);
+      setOpen(l.id);
+      setPicker(null);
+      return;
+    }
     if (kind === "package" && book) {
       const pkg = book.packages.find((x) => x.id === pkgId);
       if (!pkg) return;
@@ -478,17 +535,53 @@ export function QuoteEditor(props: {
               <BlownFields l={l} chart={chartFor(p?.coverage_key ?? null)} set={(patch) => setLine(l.id, patch)} hub={book && hp?.family ? { book, family: hp.family } : null} />
             ) : null}
 
-            {l.measure === "each" ? <NumBox label={kind === "credit" ? "Amount" : "How many"} value={kind === "credit" ? l.price || null : l.qty} onChange={(v) => setLine(l.id, kind === "credit" ? { price: Math.abs(v ?? 0), price_locked: true } : { qty: v })} suffix={kind === "credit" ? "$" : p?.unit ?? "each"} width={160} /> : null}
+            {kind === "custom" ? (
+              <div className="q-row">
+                <label className="field" style={{ flex: "0 1 160px" }}>
+                  <span className="label">SKU (if any)</span>
+                  <input className="input sm" value={l.sku ?? ""} maxLength={40} onChange={(e) => setLine(l.id, { sku: e.target.value || null })} />
+                </label>
+                <NumBox label="Quantity" value={l.qty} onChange={(v) => setLine(l.id, { qty: v })} width={120} />
+                <label className="field" style={{ flex: "0 1 110px" }}>
+                  <span className="label">Unit</span>
+                  <input className="input sm" value={l.unit ?? "each"} maxLength={20} onChange={(e) => setLine(l.id, { unit: e.target.value || "each" })} />
+                </label>
+                <NumBox label="Rate" value={l.rate ?? null} onChange={(v) => setLine(l.id, { rate: v })} suffix="$" width={130} />
+                <NumBox label="Your cost per unit (optional)" value={l.unit_cost ?? null} onChange={(v) => setLine(l.id, { unit_cost: v })} suffix="$" width={170} />
+                <div className="field" style={{ flex: "0 0 auto" }}>
+                  <span className="label">Total</span>
+                  <b className="q-total">{money(m.price)}</b>
+                </div>
+              </div>
+            ) : null}
+            {l.measure === "each" && kind !== "custom" ? <NumBox label={kind === "credit" ? "Amount" : "How many"} value={kind === "credit" ? l.price || null : l.qty} onChange={(v) => setLine(l.id, kind === "credit" ? { price: Math.abs(v ?? 0), price_locked: true } : { qty: v })} suffix={kind === "credit" ? "$" : p?.unit ?? "each"} width={160} /> : null}
             {l.measure === "hours" ? <NumBox label="Hours" value={l.hours} onChange={(v) => setLine(l.id, { hours: v })} suffix="hr" width={130} /> : null}
 
+            {kind !== "credit" ? (
+              <label className="field">
+                <span className="label row between" style={{ gap: 8 }}>
+                  <span>Description on the proposal</span>
+                  {l.service_id && svcText(l).length && !svcText(l).includes(l.description ?? "") ? (
+                    <button type="button" className="linkbtn tiny" onClick={() => setLine(l.id, { description: svcText(l, 0)[0] ?? null })}>Back to the service&apos;s wording</button>
+                  ) : null}
+                </span>
+                <textarea className="textarea" rows={2} maxLength={2000} value={l.description ?? ""} onChange={(e) => setLine(l.id, { description: e.target.value || null })} placeholder="What the customer reads under this line (only on this quote)" />
+              </label>
+            ) : null}
+            {l.product_id && kind !== "credit" ? (
+              <label className="check small">
+                <input type="checkbox" checked={!!l.attach_docs} onChange={(e) => setLine(l.id, { attach_docs: e.target.checked })} /> Attach product documents to the quote (technical data sheet and ESR / code report)
+              </label>
+            ) : null}
+
             <div className="q-row">
-              {kind !== "credit" && l.measure !== "hours" && kind !== "removal" && kind !== "package" && kind !== "service" ? (
+              {kind !== "credit" && kind !== "custom" && l.measure !== "hours" && kind !== "removal" && kind !== "package" && kind !== "service" ? (
                 <NumBox label="Waste %" value={l.waste_pct} onChange={(v) => setLine(l.id, { waste_pct: v })} placeholder={`${p?.waste_pct ?? 0} (product)`} width={140} />
               ) : null}
-              {kind !== "credit" && book && !l.price_locked ? (
+              {kind !== "credit" && kind !== "custom" && book && !l.price_locked ? (
                 <NumBox label="Margin %" value={l.margin_pct ?? null} onChange={(v) => setLine(l.id, { margin_pct: v === null ? null : Math.max(0, Math.min(95, v)) })} placeholder={l.margin_pct === null || l.margin_pct === undefined ? `${m.margin_used ?? "–"} (default)` : undefined} width={150} />
               ) : null}
-              {kind !== "credit" ? (
+              {kind !== "credit" && kind !== "custom" ? (
                 <>
                   <label className="check small" style={{ alignSelf: "flex-end", paddingBottom: 10 }}>
                     <input type="checkbox" checked={l.price_locked} onChange={(e) => setLine(l.id, { price_locked: e.target.checked, price: m.price })} /> Set my own price
@@ -752,9 +845,16 @@ export function QuoteEditor(props: {
               </>
             ) : null}
             {!signed && props.can.edit ? (
-              <button type="button" className="btn" disabled={!priced.some((l) => l.option_id) || (needsOk && !props.can.approve)} onClick={() => setSendOpen(true)}>
-                <Send size={16} /> {link ? "Send again" : "Send to the customer"}
-              </button>
+              <div className="q-send">
+                <button type="button" className="btn q-send-btn" disabled={!priced.some((l) => l.option_id) || (needsOk && !props.can.approve)} onClick={() => setSendOpen("lump")}>
+                  <Send size={18} />
+                  <span className="col tight"><b>{link && q.bid_style === "lump" ? "Send lump sum bid again" : "Send lump sum bid"}</b><span className="tiny">One price per option, no line prices</span></span>
+                </button>
+                <button type="button" className="btn dark q-send-btn" disabled={!priced.some((l) => l.option_id) || (needsOk && !props.can.approve)} onClick={() => setSendOpen("lines")}>
+                  <Send size={18} />
+                  <span className="col tight"><b>{link && q.bid_style === "lines" ? "Send line-item bid again" : "Send line-item bid"}</b><span className="tiny">A price on every line</span></span>
+                </button>
+              </div>
             ) : null}
             {!signed && status !== "declined" && props.can.edit ? (
               <button type="button" className="btn sm dark" disabled={!priced.some((l) => l.option_id) || (needsOk && !props.can.approve)} onClick={() => setSoldOpen(true)}>
@@ -812,7 +912,7 @@ export function QuoteEditor(props: {
       </div>
 
       {/* ------------------------------------------------ dialogs */}
-      {picker ? <Picker products={props.products} book={book} addon={picker.addon} areas={st.work_areas} area={lastArea} setArea={setLastArea} onPick={addFor} onClose={() => setPicker(null)} /> : null}
+      {picker ? <Picker products={props.products} book={book} services={props.services} addon={picker.addon} areas={st.work_areas} area={lastArea} setArea={setLastArea} onPick={addFor} onService={addService} onClose={() => setPicker(null)} /> : null}
       {pkgOpen ? (
         <PackageDialog
           packages={packages}
@@ -868,12 +968,13 @@ export function QuoteEditor(props: {
       ) : null}
       {sendOpen ? (
         <SendDialog
+          style={sendOpen}
           customer={props.customer}
           emailReady={props.emailReady}
           dirty={dirty.current || save.state === "saving"}
           flush={doSave}
           onSend={async (email, to, message) => {
-            const r = await sendQuote(q.id, { email, to, message });
+            const r = await sendQuote(q.id, { email, to, message, style: sendOpen });
             if (r.ok) {
               if (r.link) setLink(r.link);
               if (status === "draft") setStatus("sent");
@@ -970,15 +1071,19 @@ function HubBlownFields({ l, set, book, family }: { l: QLine; set: (p: Partial<Q
   );
 }
 
-function Picker({ products, book, addon, areas, area, setArea, onPick, onClose }: { products: QProduct[]; book: CostBook | null; addon: boolean; areas: WorkArea[]; area: string | null; setArea: (a: string | null) => void; onPick: (kind: string, p: QProduct | null, addon: boolean, pkgId?: string) => void; onClose: () => void }) {
+type ServicePick = { svc: ServiceTemplate; area: { code: string; name: string }; product_id: string | null; depth: number | null; r: number | null; package_id: string | null; description: string };
+
+function Picker({ products, book, services, addon, areas, area, setArea, onPick, onService, onClose }: { products: QProduct[]; book: CostBook | null; services: ServiceTemplate[]; addon: boolean; areas: WorkArea[]; area: string | null; setArea: (a: string | null) => void; onPick: (kind: string, p: QProduct | null, addon: boolean, pkgId?: string) => void; onService: (pick: ServicePick, addon: boolean) => void; onClose: () => void }) {
   const [q, setQ] = useState("");
   const [show, setShow] = useState<"all" | "services" | "products" | "packages">("all");
+  const [svc, setSvc] = useState<ServiceTemplate | null>(null);
   const t = q.trim().toLowerCase();
   const words = t.split(/\s+/).filter(Boolean);
   const hit = (text: string) => words.every((w) => text.toLowerCase().includes(w));
   const isService = (p: QProduct) => p.kind === "service";
   const on = products.filter((p) => p.active && (!t || hit(`${p.name} ${p.sku ?? ""}`)) && (show === "all" || (show === "services" ? isService(p) : show === "products" && !isService(p))));
   const pkgs = book && (show === "all" || show === "packages") ? book.packages.filter((x) => x.active && (!t || hit(x.name))) : [];
+  const svcs = show === "all" || show === "services" ? services.filter((x) => x.active && (!t || hit(x.name))) : [];
   const perSq = (p: QProduct) => {
     const hp = book?.products.find((x) => x.id === p.id) as HubProduct | undefined;
     if (!book || !hp || hp.kind.startsWith("foam") || hp.family) return null;
@@ -986,76 +1091,247 @@ function Picker({ products, book, addon, areas, area, setArea, onPick, onClose }
     const ps = perSqft(book, hp);
     return ps.material + ps.labor ? `${money(ps.material + ps.labor)}/sq ft cost · ${money(priceAt(ps.material + ps.labor, itemMargin(hp)))} at ${itemMargin(hp)}%` : null;
   };
+  const productRow = (p: QProduct) => (
+    <button key={p.id} type="button" className="q-pick" onClick={() => onPick(p.kind, p, addon)}>
+      <span className="grow col tight" style={{ minWidth: 0, textAlign: "left" }}>
+        <b className="ellipsis">{p.name}</b>
+        <span className="tiny faint ellipsis">{perSq(p) ?? [p.sku, p.kind === "service" ? null : p.cost === null ? "no cost yet" : `${money(p.cost)}/${p.unit}`, p.yield_bf ? `${num(p.yield_bf)} bd ft/set` : null].filter(Boolean).join(" · ")}</span>
+      </span>
+      <Plus size={16} />
+    </button>
+  );
+  // Foam first, then services, then packages, then everything else (Jeremiah, Dec 4 2026).
+  const foam = on.filter((p) => GROUPS[0].kinds.includes(p.kind));
+  const hubServices = on.filter((p) => p.kind === "service");
+  const rest = GROUPS.slice(1).filter((g) => !g.kinds.includes("service"));
   return (
     <div className="ops-modal" role="dialog" aria-modal="true" aria-label={addon ? "Add an add-on" : "Add work"} onClick={onClose}>
       <div className="ops-modal-card col q-picker" style={{ gap: 12 }} onClick={(e) => e.stopPropagation()}>
-        <div className="row between"><b>{addon ? "Add an add-on" : "Add work"}</b><button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
-        <div className="field">
-          <span className="label">Work area</span>
-          <div className="chips wrap">
-            {areas.map((a) => (
-              <button key={a.code} type="button" className={`chip sm${(area ?? areas[0]?.code) === a.code ? " on" : ""}`} onClick={() => setArea(a.code)}>{a.code} · {a.name}</button>
-            ))}
-          </div>
+        <div className="row between">
+          <b>{svc ? svc.name : addon ? "Add an add-on" : "Add work"}</b>
+          <button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
-        <input className="input sm" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={book ? "Search the Cost HUB" : "Find a product"} aria-label="Find a product" />
-        {book ? (
-          <div className="chips wrap">
-            {(["all", "services", "products", "packages"] as const).map((k) => (
-              <button key={k} type="button" className={`chip sm${show === k ? " on" : ""}`} onClick={() => setShow(k)}>{k === "all" ? "All" : k[0].toUpperCase() + k.slice(1)}</button>
-            ))}
-          </div>
-        ) : null}
-        <div className="q-pick-list">
-          {pkgs.length && book ? (
-            <div className="col" style={{ gap: 6 }}>
-              <span className="eyebrow">Item packages</span>
-              {pkgs.map((x) => {
-                const pm = packageMath(book, x);
-                return (
-                  <button key={x.id} type="button" className="q-pick" onClick={() => onPick("package", null, addon, x.id)}>
-                    <span className="grow col tight" style={{ minWidth: 0, textAlign: "left" }}>
-                      <b className="ellipsis">{x.name}</b>
-                      <span className="tiny faint ellipsis">{money(pm.cost)}/{x.measure === "lf" ? "lf" : "sq ft"} cost · {money(priceAt(pm.cost, x.margin_pct ?? 40))} at {x.margin_pct ?? 40}%</span>
-                    </span>
-                    <Plus size={16} />
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-          {GROUPS.map((g) => {
-            const list = on.filter((p) => g.kinds.includes(p.kind));
-            if (!list.length) return null;
-            return (
-              <div key={g.title} className="col" style={{ gap: 6 }}>
-                <span className="eyebrow">{g.title}</span>
-                {list.map((p) => (
-                  <button key={p.id} type="button" className="q-pick" onClick={() => onPick(p.kind, p, addon)}>
-                    <span className="grow col tight" style={{ minWidth: 0, textAlign: "left" }}>
-                      <b className="ellipsis">{p.name}</b>
-                      <span className="tiny faint ellipsis">{perSq(p) ?? [p.sku, p.kind === "service" ? null : p.cost === null ? "no cost yet" : `${money(p.cost)}/${p.unit}`, p.yield_bf ? `${num(p.yield_bf)} bd ft/set` : null].filter(Boolean).join(" · ")}</span>
-                    </span>
-                    <Plus size={16} />
-                  </button>
+        {svc ? (
+          <ServiceSetup svc={svc} book={book} areas={areas} area={area} onBack={() => setSvc(null)} onAdd={(pick) => onService(pick, addon)} />
+        ) : (
+          <>
+            <div className="field">
+              <span className="label">Work area</span>
+              <div className="chips wrap">
+                {areas.map((a) => (
+                  <button key={a.code} type="button" className={`chip sm${(area ?? areas[0]?.code) === a.code ? " on" : ""}`} onClick={() => setArea(a.code)}>{a.code} · {a.name}</button>
                 ))}
               </div>
-            );
-          })}
-          {!t && (show === "all" || show === "services") ? (
-            <div className="col" style={{ gap: 6 }}>
-              <span className="eyebrow">Labor and other</span>
-              {PLAIN.map((x) => (
-                <button key={x.kind} type="button" className="q-pick" onClick={() => onPick(x.kind, null, addon)}>
-                  <span className="grow col tight" style={{ textAlign: "left" }}><b>{x.label}</b><span className="tiny faint">{x.hint}</span></span>
-                  <Plus size={16} />
-                </button>
-              ))}
             </div>
-          ) : null}
-          {t && !on.length && !pkgs.length ? <span className="small muted">Nothing matches. Add it in the Cost HUB (Settings › Cost HUB).</span> : null}
-        </div>
+            <input className="input sm" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={book ? "Search products, services and packages" : "Find a product"} aria-label="Find a product" />
+            {book || services.length ? (
+              <div className="chips wrap">
+                {(["all", "services", "products", "packages"] as const).map((k) => (
+                  <button key={k} type="button" className={`chip sm${show === k ? " on" : ""}`} onClick={() => setShow(k)}>{k === "all" ? "All" : k[0].toUpperCase() + k.slice(1)}</button>
+                ))}
+              </div>
+            ) : null}
+            <div className="q-pick-list">
+              {foam.length ? (
+                <div className="col" style={{ gap: 6 }}>
+                  <span className="eyebrow">Spray foam</span>
+                  {foam.map(productRow)}
+                </div>
+              ) : null}
+              {svcs.length || hubServices.length ? (
+                <div className="col" style={{ gap: 6 }}>
+                  <span className="eyebrow">Services</span>
+                  {svcs.map((x) => (
+                    <button key={x.id} type="button" className="q-pick" onClick={() => setSvc(x)}>
+                      <span className="grow col tight" style={{ minWidth: 0, textAlign: "left" }}>
+                        <b className="ellipsis">{x.name}</b>
+                        <span className="tiny faint ellipsis">Pick the work area{x.uses.startsWith("foam") ? " and depth" : x.uses === "batt" || x.uses.startsWith("loose") ? " and R-value" : ""}: the description fills in</span>
+                      </span>
+                      <ChevronRight size={16} />
+                    </button>
+                  ))}
+                  {hubServices.map(productRow)}
+                </div>
+              ) : null}
+              {pkgs.length && book ? (
+                <div className="col" style={{ gap: 6 }}>
+                  <span className="eyebrow">Item packages</span>
+                  {pkgs.map((x) => {
+                    const pm = packageMath(book, x);
+                    return (
+                      <button key={x.id} type="button" className="q-pick" onClick={() => onPick("package", null, addon, x.id)}>
+                        <span className="grow col tight" style={{ minWidth: 0, textAlign: "left" }}>
+                          <b className="ellipsis">{x.name}</b>
+                          <span className="tiny faint ellipsis">{money(pm.cost)}/{x.measure === "lf" ? "lf" : "sq ft"} cost · {money(priceAt(pm.cost, x.margin_pct ?? 40))} at {x.margin_pct ?? 40}%</span>
+                        </span>
+                        <Plus size={16} />
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {rest.map((g) => {
+                const list = on.filter((p) => g.kinds.includes(p.kind));
+                if (!list.length) return null;
+                return (
+                  <div key={g.title} className="col" style={{ gap: 6 }}>
+                    <span className="eyebrow">{g.title}</span>
+                    {list.map(productRow)}
+                  </div>
+                );
+              })}
+              {!t && (show === "all" || show === "services") ? (
+                <div className="col" style={{ gap: 6 }}>
+                  <span className="eyebrow">Custom, labor and other</span>
+                  <button type="button" className="q-pick" onClick={() => onPick("custom", null, addon)}>
+                    <span className="grow col tight" style={{ textAlign: "left" }}><b>Custom entry</b><span className="tiny faint">Type a name, SKU, quantity and rate: the total adds up</span></span>
+                    <Plus size={16} />
+                  </button>
+                  {PLAIN.map((x) => (
+                    <button key={x.kind} type="button" className="q-pick" onClick={() => onPick(x.kind, null, addon)}>
+                      <span className="grow col tight" style={{ textAlign: "left" }}><b>{x.label}</b><span className="tiny faint">{x.hint}</span></span>
+                      <Plus size={16} />
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {t && !on.length && !pkgs.length && !svcs.length ? <span className="small muted">Nothing matches. Add it in the Cost HUB (Settings › Cost HUB), or use Custom entry.</span> : null}
+            </div>
+          </>
+        )}
       </div>
+    </div>
+  );
+}
+
+/** A service on a quote: where it goes (work area), the depth or R-value, and its description (editable after). */
+function ServiceSetup({ svc, book, areas, area, onBack, onAdd }: { svc: ServiceTemplate; book: CostBook | null; areas: WorkArea[]; area: string | null; onBack: () => void; onAdd: (pick: ServicePick) => void }) {
+  const allowed = svc.areas.length ? areas.filter((a) => svc.areas.includes(a.code)) : areas;
+  const [code, setCode] = useState<string>(allowed.find((a) => a.code === area)?.code ?? allowed[0]?.code ?? "");
+  const [other, setOther] = useState({ code: "", name: "" });
+  const prods = (book?.products ?? []).filter((p) => p.active);
+  const candidates =
+    svc.uses === "foam_oc" || svc.uses === "foam_cc"
+      ? prods.filter((p) => p.kind === svc.uses)
+      : svc.uses === "loose_fg" || svc.uses === "loose_cell"
+        ? prods.filter((p) => p.family === svc.uses)
+        : svc.uses === "service"
+          ? prods.filter((p) => p.item_type === "service")
+          : svc.uses === "product"
+            ? prods.filter((p) => p.id === svc.product_id)
+            : [];
+  const [productId, setProductId] = useState<string | null>(svc.product_id && candidates.some((p) => p.id === svc.product_id) ? svc.product_id : candidates[0]?.id ?? null);
+  const common = svc.uses === "foam_oc" ? FOAM_COMMON.oc : FOAM_COMMON.cc;
+  const [depth, setDepth] = useState<number | null>(svc.uses === "foam_oc" ? 5.5 : svc.uses === "foam_cc" ? 2 : null);
+  const batts = svc.uses === "batt" ? prods.filter((p) => p.family === "batt" || p.kind === "batt") : [];
+  const battRs = [...new Set(batts.map((b) => Number(b.r_value)).filter(Boolean))].sort((a, b) => a - b);
+  const looseRs = svc.uses === "loose_fg" || svc.uses === "loose_cell" ? (book?.rates ?? []).filter((r) => r.family === svc.uses).map((r) => r.r_value) : [];
+  const [r, setR] = useState<number | null>(svc.uses === "batt" ? battRs.find((x) => x >= 13) ?? battRs[0] ?? null : looseRs.find((x) => x >= 38) ?? looseRs[0] ?? null);
+  const [facing, setFacing] = useState<"faced" | "unfaced">("unfaced");
+  const battPick = batts.filter((b) => Number(b.r_value) === r);
+  const [battId, setBattId] = useState<string | null>(null);
+  const battProduct = battPick.find((b) => b.id === battId) ?? battPick.find((b) => b.facing === facing) ?? battPick[0] ?? null;
+  const [pkgId, setPkgId] = useState<string | null>(book?.packages.find((x) => x.active)?.id ?? null);
+  const [dIdx, setDIdx] = useState(0);
+  const [edited, setEdited] = useState<string | null>(null);
+  const a = code === "__other" ? { code: other.code.trim().toUpperCase().slice(0, 6) || "OT", name: other.name.trim() || "Other" } : allowed.find((x) => x.code === code) ?? { code, name: code };
+  const prod = svc.uses === "batt" ? battProduct : prods.find((p) => p.id === productId) ?? null;
+  const pkg = book?.packages.find((x) => x.id === pkgId) ?? null;
+  const tpl = svc.descriptions[dIdx] ?? svc.descriptions[0] ?? { label: "Standard", text: "" };
+  const auto = fillDescription(tpl.text, { depth, product: prod ? proposalName(prod) : null, area: a.name, code: a.code, r, facing: battProduct?.facing ?? facing, pkg: pkg?.name ?? null });
+  const text = edited ?? auto;
+  const ready = !!a.code && (svc.uses.startsWith("foam") ? !!depth && !!prod : svc.uses === "batt" ? !!battProduct : svc.uses.startsWith("loose") ? !!r && !!prod : svc.uses === "package" ? !!pkg : svc.uses === "service" ? !!prod : true);
+  return (
+    <div className="col" style={{ gap: 12 }}>
+      <button type="button" className="linkbtn tiny" style={{ alignSelf: "flex-start" }} onClick={onBack}><ChevronLeft size={14} style={{ verticalAlign: -2 }} /> All products and services</button>
+      <div className="field">
+        <span className="label">Where is it being applied?</span>
+        <div className="chips wrap">
+          {allowed.map((x) => (
+            <button key={x.code} type="button" className={`chip sm${code === x.code ? " on" : ""}`} onClick={() => setCode(x.code)}>{x.name} ({x.code})</button>
+          ))}
+          <button type="button" className={`chip sm${code === "__other" ? " on" : ""}`} onClick={() => setCode("__other")}>Other…</button>
+        </div>
+        {code === "__other" ? (
+          <div className="row" style={{ gap: 6, marginTop: 6 }}>
+            <input className="input sm" style={{ width: 90 }} value={other.code} onChange={(e) => setOther({ ...other, code: e.target.value })} placeholder="Code" aria-label="Work area code" maxLength={6} />
+            <input className="input sm grow" value={other.name} onChange={(e) => setOther({ ...other, name: e.target.value })} placeholder="Work area name (e.g. Bonus room walls)" aria-label="Work area name" maxLength={60} />
+          </div>
+        ) : null}
+      </div>
+      {candidates.length > 1 ? (
+        <label className="field">
+          <span className="label">{svc.uses === "service" ? "Which one" : "Product"}</span>
+          <select className="select sm" value={productId ?? ""} onChange={(e) => setProductId(e.target.value)}>
+            {candidates.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+      ) : null}
+      {svc.uses === "foam_oc" || svc.uses === "foam_cc" ? (
+        <div className="field">
+          <span className="label">Depth (inches)</span>
+          <div className="chips wrap">
+            {common.map((d) => <button key={d} type="button" className={`chip sm${depth === d ? " on" : ""}`} onClick={() => setDepth(d)}>{d}&quot;</button>)}
+            <input className="input sm" style={{ width: 90 }} inputMode="decimal" placeholder="Other" aria-label="Other depth" onChange={(e) => { const v = Number(e.target.value); if (v > 0 && v <= 24) setDepth(v); }} />
+          </div>
+        </div>
+      ) : null}
+      {svc.uses === "batt" ? (
+        <div className="row wrap" style={{ gap: 8 }}>
+          <label className="field">
+            <span className="label">R-value</span>
+            <select className="select sm" value={r ?? ""} onChange={(e) => { setR(Number(e.target.value)); setBattId(null); }}>
+              {battRs.map((x) => <option key={x} value={x}>R-{x}</option>)}
+            </select>
+          </label>
+          <label className="field">
+            <span className="label">Facing</span>
+            <select className="select sm" value={facing} onChange={(e) => { setFacing(e.target.value as "faced" | "unfaced"); setBattId(null); }}>
+              <option value="unfaced">Unfaced</option>
+              <option value="faced">Kraft faced</option>
+            </select>
+          </label>
+          {battPick.length > 1 ? (
+            <label className="field grow">
+              <span className="label">Batt</span>
+              <select className="select sm" value={battProduct?.id ?? ""} onChange={(e) => setBattId(e.target.value)}>
+                {battPick.map((b) => <option key={b.id} value={b.id}>{b.sku} · {b.name}</option>)}
+              </select>
+            </label>
+          ) : null}
+        </div>
+      ) : null}
+      {svc.uses === "loose_fg" || svc.uses === "loose_cell" ? (
+        <label className="field" style={{ maxWidth: 200 }}>
+          <span className="label">R-value</span>
+          <select className="select sm" value={r ?? ""} onChange={(e) => setR(Number(e.target.value))}>
+            {looseRs.map((x) => <option key={x} value={x}>R-{x}</option>)}
+          </select>
+        </label>
+      ) : null}
+      {svc.uses === "package" && book ? (
+        <label className="field">
+          <span className="label">Package</span>
+          <select className="select sm" value={pkgId ?? ""} onChange={(e) => setPkgId(e.target.value)}>
+            {book.packages.filter((x) => x.active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+        </label>
+      ) : null}
+      {svc.descriptions.length > 1 ? (
+        <div className="field">
+          <span className="label">Description</span>
+          <div className="chips wrap">
+            {svc.descriptions.map((d, i) => <button key={i} type="button" className={`chip sm${dIdx === i ? " on" : ""}`} onClick={() => { setDIdx(i); setEdited(null); }}>{d.label}</button>)}
+          </div>
+        </div>
+      ) : null}
+      <label className="field">
+        <span className="label">Description on the quote (change it for this quote if you need to)</span>
+        <textarea className="textarea" rows={3} maxLength={2000} value={text} onChange={(e) => setEdited(e.target.value)} />
+      </label>
+      <button type="button" className="btn" disabled={!ready} onClick={() => onAdd({ svc, area: a, product_id: svc.uses === "batt" ? battProduct?.id ?? null : svc.uses === "package" ? null : prod?.id ?? null, depth, r, package_id: svc.uses === "package" ? pkgId : null, description: text })}>
+        <Plus size={16} /> Add to the quote
+      </button>
     </div>
   );
 }
@@ -1112,6 +1388,7 @@ function PackageDialog({ packages, canSave, onUse, onSave, onDelete, onClose }: 
 }
 
 function SendDialog({
+  style,
   customer,
   emailReady,
   dirty,
@@ -1119,6 +1396,7 @@ function SendDialog({
   onSend,
   onClose,
 }: {
+  style: "lump" | "lines";
   customer: Customer | null;
   emailReady: boolean;
   dirty: boolean;
@@ -1140,7 +1418,7 @@ function SendDialog({
   return (
     <div className="ops-modal" role="dialog" aria-modal="true" aria-label="Send the quote" onClick={onClose}>
       <div className="ops-modal-card col" style={{ gap: 12 }} onClick={(e) => e.stopPropagation()}>
-        <div className="row between"><b>Send to {customer?.name ?? "the customer"}</b><button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
+        <div className="row between"><b>{style === "lump" ? "Lump sum bid" : "Line-item bid"} to {customer?.name ?? "the customer"}</b><button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
         {res?.ok ? (
           <>
             <div className="alert ok small">
@@ -1164,7 +1442,9 @@ function SendDialog({
           </>
         ) : (
           <>
-            <span className="small muted">They get a private link: they can look it over on their phone, pick an option and add-ons, and sign. You&apos;ll see when they open it.</span>
+            <span className="small muted">
+              {style === "lump" ? "They see one price for each option (and each add-on), with every line's description but no line prices." : "They see a price on every line, plus the option totals."} They get a private link: they can look it over on their phone, pick an option and add-ons, and sign. You&apos;ll see when they open it. Product documents you marked go with it.
+            </span>
             <label className="field">
               <span className="label">Email</span>
               <input className="input sm" type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="customer@email.com" />

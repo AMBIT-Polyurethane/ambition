@@ -22,27 +22,25 @@ export default async function OpsLayout({ children }: { children: React.ReactNod
   // Private beta (0131): everyone on the team signs the NDA before they can use AMBIT-OPS (AMBIT support excepted).
   // Beta contractors get onboarded by AMBIT in person, so the automatic setup guide stays out of the way.
   let beta = false;
-  if (!ws.support) {
+  // (ops_beta comes with the workspace: no extra trip to the database on every screen.)
+  if (!ws.support && ws.company.ops_beta) {
+    beta = true;
     const supabase = await createClient();
-    const { data: co, error } = await supabase.from("companies").select("ops_beta").eq("id", ws.company.id).maybeSingle<{ ops_beta: boolean }>();
-    if (!error && co?.ops_beta) {
-      beta = true;
-      const { data: signed } = await supabase.rpc("ops_nda_signed", { p_company: ws.company.id });
-      if (!signed) {
-        return (
-          <main className="shell">
-            <div className="beta-top" style={{ marginBottom: 14 }}>
-              <span className="beta-atom" aria-hidden="true"><img src="/brand/atom-mark.png" alt="" /></span>
-              <span className="beta-mark">AMBIT<span>-OPS</span></span>
-              <span className="beta-tag">BETA</span>
-            </div>
-            <p className="muted small" style={{ marginTop: 0 }}>
-              AMBIT-OPS is in a private beta. Before you can use it, read and sign the confidentiality agreement for {ws.brand}.
-            </p>
-            <NdaSign title={NDA_TITLE} version={NDA_VERSION} company={ws.brand} sections={ndaSections(ws.brand)} defaultName={profile.full_name ?? ""} action={opsSignNda} />
-          </main>
-        );
-      }
+    const { data: signed } = await supabase.rpc("ops_nda_signed", { p_company: ws.company.id });
+    if (!signed) {
+      return (
+        <main className="shell">
+          <div className="beta-top" style={{ marginBottom: 14 }}>
+            <span className="beta-atom" aria-hidden="true"><img src="/brand/atom-mark.png" alt="" /></span>
+            <span className="beta-mark">AMBIT<span>-OPS</span></span>
+            <span className="beta-tag">BETA</span>
+          </div>
+          <p className="muted small" style={{ marginTop: 0 }}>
+            AMBIT-OPS is in a private beta. Before you can use it, read and sign the confidentiality agreement for {ws.brand}.
+          </p>
+          <NdaSign title={NDA_TITLE} version={NDA_VERSION} company={ws.brand} sections={ndaSections(ws.brand)} defaultName={profile.full_name ?? ""} action={opsSignNda} />
+        </main>
+      );
     }
   }
   return (

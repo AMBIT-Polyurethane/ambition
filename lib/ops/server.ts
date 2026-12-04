@@ -24,6 +24,8 @@ export type OpsCompany = {
   ops_support_until: string | null;
   ops_form_token: string | null;
   ops_enabled_at: string | null;
+  /** Private beta (0131). */
+  ops_beta?: boolean;
 };
 
 export type Workspace = {
@@ -37,7 +39,7 @@ export type Workspace = {
   support: boolean;
 };
 
-export const OPS_COMPANY_COLS = "id, name, phone, email, ops_enabled, ops_demo, ops_settings, ops_logo_path, ops_support_until, ops_form_token, ops_enabled_at";
+export const OPS_COMPANY_COLS = "id, name, phone, email, ops_enabled, ops_demo, ops_settings, ops_logo_path, ops_support_until, ops_form_token, ops_enabled_at, ops_beta";
 
 export const logoUrl = (path: string | null | undefined) => (path ? `${SUPABASE_URL}/storage/v1/object/public/ops-logos/${path}` : null);
 

@@ -3,7 +3,7 @@ import { CircleAlert, CircleCheck } from "lucide-react";
 import { requireOps, teamOf } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { loadProducts, loadQuote } from "@/lib/ops/quotes";
-import { loadCostBook } from "@/lib/ops/cost-hub-server";
+import { loadCostBook, loadServices } from "@/lib/ops/cost-hub-server";
 import { currentOrigin } from "@/lib/origin";
 import { canEmailCustomers } from "@/lib/email";
 import { QuoteEditor } from "./editor";
@@ -19,7 +19,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   const loaded = await loadQuote(supabase, id);
   if (!loaded) notFound();
   const q = loaded.quote;
-  const [products, team, { data: cust }, { data: lead }, { data: packages }, { data: takeoffs }, { data: job }, book] = await Promise.all([
+  const [products, team, { data: cust }, { data: lead }, { data: packages }, { data: takeoffs }, { data: job }, book, services] = await Promise.all([
     loadProducts(supabase, ws.company.id),
     teamOf(supabase, ws.company.id),
     supabase.from("ops_customers").select("id, name, phone, email, kind, price_level, tax_exempt, properties:ops_properties(id, label, street, city, state, zip)").eq("id", q.customer_id).maybeSingle(),
@@ -28,6 +28,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
     supabase.from("takeoffs").select("id, name, customer, updated_at").eq("ops_company_id", ws.company.id).order("updated_at", { ascending: false }).limit(30),
     q.status === "signed" ? supabase.from("ops_jobs").select("id, number").eq("quote_id", q.id).maybeSingle() : Promise.resolve({ data: null }),
     loadCostBook(supabase, ws.company.id).catch(() => null),
+    loadServices(supabase, ws.company.id).catch(() => []),
   ]);
   const origin = await currentOrigin();
   const s = ws.settings;
@@ -53,6 +54,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
         job={(job as { id: string; number: number } | null) ?? null}
         canDispatch={opsCan.dispatch(ws.role)}
         book={book}
+        services={services}
       />
     </main>
   );

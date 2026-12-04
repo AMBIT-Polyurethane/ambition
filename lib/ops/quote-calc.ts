@@ -61,6 +61,14 @@ export type QLine = {
   /** Cost HUB (0136): an item package on this line, and the line's own margin (blank = the item's default). */
   package_id?: string | null;
   margin_pct?: number | null;
+  /** 0137: the description on the proposal (editable on each quote), custom entries' SKU, rate and cost per unit,
+   *  "attach product documents", and the service the line started from. */
+  description?: string | null;
+  sku?: string | null;
+  rate?: number | null;
+  unit_cost?: number | null;
+  attach_docs?: boolean;
+  service_id?: string | null;
 };
 
 export type QOption = { id: string; name: string; note: string | null; sort: number };
@@ -99,12 +107,13 @@ export const KIND_LABEL: Record<string, string> = {
   coverage: "Material",
   service: "Service",
   package: "Package",
+  custom: "Custom entry",
 };
 
 /** How a line of this kind is measured. */
 export function measureFor(kind: string, laborUnit?: string | null): Measure {
   if (kind === "service") return laborUnit === "hour" ? "hours" : laborUnit === "sqft" || laborUnit === "lf" ? "sqft" : "each";
-  if (kind === "supply" || kind === "other" || kind === "credit") return "each";
+  if (kind === "supply" || kind === "other" || kind === "credit" || kind === "custom") return "each";
   if (kind === "air_seal" || kind === "labor") return "hours";
   return "sqft";
 }
@@ -187,6 +196,7 @@ export const marginFor = (q: Pick<QuoteParams, "price_level" | "target_margin">,
 
 /** Everything about one line: quantities, cost, and the price at the quote's margin (unless typed in). */
 export function lineMath(l: QLine, p: QProduct | null, s: Pick<OpsSettings, "labor" | "builder_margin">, q: QuoteParams, book?: CostBook | null): LineMath {
+  if (l.kind === "custom") return customMath(l);
   const hub = book && book.ready ? book : null;
   if (hub) {
     const hp = p ? hub.products.find((x) => x.id === p.id) ?? null : null;
@@ -295,6 +305,29 @@ export function lineMath(l: QLine, p: QProduct | null, s: Pick<OpsSettings, "lab
     warn,
     per_bf: bf && price ? price / bf : null,
     per_sqft: area && price ? price / area : null,
+  };
+}
+
+/** A custom entry: quantity x rate is the price; quantity x your cost (if typed) is the cost. */
+function customMath(l: QLine): LineMath {
+  const qty = pos(l.qty);
+  const price = r2(qty * pos(l.rate));
+  const cost = r2(qty * pos(l.unit_cost));
+  return {
+    area: 0,
+    bf: null,
+    units: qty || null,
+    unit: l.unit || "each",
+    cost_material: cost,
+    cost_labor: 0,
+    labor_parts: [],
+    price,
+    margin: price > 0 && cost > 0 ? ((price - cost) / price) * 100 : null,
+    margin_used: null,
+    detail: qty ? `${qty.toLocaleString("en-US")} ${l.unit || "each"}` : "", // (the rate shows only on a line-item bid)
+    warn: !qty ? "Type the quantity." : !pos(l.rate) ? "Type the rate." : null,
+    per_bf: null,
+    per_sqft: null,
   };
 }
 

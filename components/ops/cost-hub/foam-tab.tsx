@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
-import { FOAM_LABOR_SET, buyCost, foamLaborSqft, itemMargin, priceAt, stockCost, type CostBook, type HubProduct } from "@/lib/ops/cost-hub";
+import { FOAM_COMMON, FOAM_LABOR_SET, buyCost, foamLaborSqft, itemMargin, priceAt, stockCost, type CostBook, type HubProduct } from "@/lib/ops/cost-hub";
 import { addDepth, removeDepth, saveDepthLabor, saveFoam } from "@/app/(app)/ops/cost-hub/actions";
 import { Note, NumIn, inch, int, m2, m3, num, s, useSave } from "./shared";
 
@@ -63,7 +63,9 @@ function FoamCard({ p, book, open, onToggle, canEdit }: { p: HubProduct; book: C
     const cost = material + labor;
     return { d, typed, def, labor, perSet, material, cost, price: priceAt(cost, live.margin) };
   });
-  const shown = all ? rows : rows.filter((r, i) => i < 8 || r.typed !== null || i === rows.length - 1);
+  // The depths most bid (the rest open with Show all), plus any depth with its own labor.
+  const common = p.kind === "foam_oc" ? FOAM_COMMON.oc : FOAM_COMMON.cc;
+  const shown = all ? rows : rows.filter((r) => common.some((d) => Math.abs(d - r.d.depth_in) < 0.001) || r.typed !== null);
   const sample = foamLaborSqft({ depths: [] }, live.lp, 3.5);
   const changed = depths.filter((d) => (own[d.id] ?? "") !== s(d.labor_sqft));
 

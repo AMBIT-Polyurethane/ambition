@@ -620,7 +620,7 @@ export type GarageInput = {
   px_per_pt: number;
 };
 export type GarageShape = { assembly: "attic_demising_walls" | "garage_roof_line" | "attic_gable_walls"; instance: string; points: [number, number][]; pitch: number | null; note: string };
-export type GarageResult = { ok: true; found: boolean; where: string; shapes: GarageShape[]; notes: string[]; w: number; h: number; cost_cents: number } | { ok: false; error: string };
+export type GarageResult = { ok: true; found: boolean; where: string; outline: [number, number][]; shapes: GarageShape[]; notes: string[]; w: number; h: number; cost_cents: number } | { ok: false; error: string };
 
 /**
  * The garage's part of the envelope, from the floor plan and the roof plan side by side: the demising wall when
@@ -661,6 +661,7 @@ export async function garageCheckAi(takeoffId: string, input: GarageInput): Prom
       raw = {
         garage_found: true,
         where: "Stand-in: the right side of the building.",
+        garage_roof: [[w * 0.55, h * 0.28], [w * 0.7, h * 0.28], [w * 0.7, h * 0.68], [w * 0.55, h * 0.68]],
         shapes:
           mode === "separate"
             ? [{ assembly: "attic_demising_walls", instance: "garage", points: [[w * 0.7, h * 0.3], [w * 0.7, h * 0.6]], pitch: 8, note: "Stand-in garage demising wall." }]
@@ -693,7 +694,12 @@ export async function garageCheckAi(takeoffId: string, input: GarageInput): Prom
     await log(a, t, { sheet_id: input.roof_sheet_id, sheet_name: `${roofName} · garage check`, kind: "garage", model, ok: false, error: e instanceof Error ? e.message : String(e) });
     return { ok: false, error: e instanceof ClaudeStop ? e.message : friendlyClaudeError(e) };
   }
-  const x = (raw ?? {}) as { garage_found?: unknown; where?: unknown; shapes?: unknown; notes?: unknown };
+  const x = (raw ?? {}) as { garage_found?: unknown; where?: unknown; garage_roof?: unknown; shapes?: unknown; notes?: unknown };
+  const outline = (Array.isArray(x.garage_roof) ? x.garage_roof : [])
+    .map((p) => (Array.isArray(p) ? [Number(p[0]), Number(p[1])] : [NaN, NaN]) as [number, number])
+    .filter(([px, py]) => Number.isFinite(px) && Number.isFinite(py))
+    .map(([px, py]) => [Math.max(0, Math.min(w, px)), Math.max(0, Math.min(h, py))] as [number, number])
+    .slice(0, 60);
   const allowed = mode === "separate" ? ["attic_demising_walls"] : ["garage_roof_line", "attic_gable_walls"];
   const shapes: GarageShape[] = [];
   for (const s of Array.isArray(x.shapes) ? x.shapes.slice(0, 40) : []) {
@@ -708,12 +714,13 @@ export async function garageCheckAi(takeoffId: string, input: GarageInput): Prom
     const pitch = Number(o.pitch);
     shapes.push({ assembly: asm as GarageShape["assembly"], instance: String(o.instance ?? "garage").slice(0, 80), points: pts, pitch: Number.isFinite(pitch) && pitch >= 0.5 && pitch <= 30 ? pitch : null, note: String(o.note ?? "").slice(0, 240) });
   }
-  const found = x.garage_found === true && shapes.length > 0;
+  const found = x.garage_found === true && (shapes.length > 0 || outline.length >= 3);
   await log(a, t, { sheet_id: input.roof_sheet_id, sheet_name: `${roofName} · garage check`, kind: "garage", model, ok: true, usage, ms, result: raw });
   return {
     ok: true,
     found,
     where: String(x.where ?? "").slice(0, 300),
+    outline: found && outline.length >= 3 ? outline : [],
     shapes: found ? shapes : [],
     notes: (Array.isArray(x.notes) ? x.notes : []).map((n) => String(n).slice(0, 300)).slice(0, 10),
     w,

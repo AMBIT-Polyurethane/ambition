@@ -2,7 +2,7 @@ import { CircleAlert } from "lucide-react";
 import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { loadSetup } from "@/lib/ops/setup-server";
-import { loadCostBook } from "@/lib/ops/cost-hub-server";
+import { loadCostBook, loadServices } from "@/lib/ops/cost-hub-server";
 import { Submit } from "@/components/forms";
 import { TopBar } from "@/components/ui";
 import { SetupSteps } from "@/components/ops/setup/steps";
@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 export default async function SetupCostPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const { supabase, ws } = await requireOps(opsCan.manage);
-  const [s, book] = await Promise.all([loadSetup(supabase, ws.company.id, ws.company.ops_settings), loadCostBook(supabase, ws.company.id)]);
+  const [s, book, services] = await Promise.all([loadSetup(supabase, ws.company.id, ws.company.ops_settings), loadCostBook(supabase, ws.company.id), loadServices(supabase, ws.company.id)]);
   const tab = (TABS.some((t) => t.key === sp.tab) ? sp.tab : "foam") as TabKey;
   const own = ((ws.company.ops_settings ?? {}) as { cost_hub_labor?: string }).cost_hub_labor === "own";
   return (
@@ -30,7 +30,7 @@ export default async function SetupCostPage({ searchParams }: { searchParams: Pr
       </p>
       {book.ready ? (
         <>
-          <CostHub book={book} tab={tab} base="/ops/setup/cost" canEdit own={own} />
+          <CostHub book={book} tab={tab} base="/ops/setup/cost" canEdit own={own} services={services} areas={ws.settings.work_areas} />
           <form action={finishCostSetup} className="col" style={{ gap: 6, alignItems: "flex-start" }}>
             <Submit className="btn" pendingText="Saving…">Save and continue: onboarding call</Submit>
             <span className="tiny faint">Every line can be changed later in Settings › Cost HUB.</span>

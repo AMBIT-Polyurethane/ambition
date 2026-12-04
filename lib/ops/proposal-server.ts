@@ -21,7 +21,7 @@ export async function proposalForQuote(supabase: SupabaseClient, ws: Workspace, 
   const st = ws.settings;
   const p = proposalOf({
     quote: { ...q, signed_addons: q.signed_addons ?? [] },
-    company: { name: ws.brand, logo_path: ws.company.ops_logo_path, phone: st.phone || null, email: st.email || null, website: st.website || null, address: st.address || null, license_no: st.license_no || null, color: st.color || null, show_line_prices: st.show_line_prices, work_areas: st.work_areas },
+    company: { name: ws.brand, logo_path: ws.company.ops_logo_path, phone: st.phone || null, email: st.email || null, website: st.website || null, address: st.address || null, license_no: st.license_no || null, color: st.color || null, show_line_prices: q.bid_style === "lines" ? true : q.bid_style === "lump" ? false : st.show_line_prices, work_areas: st.work_areas },
     customer: cust ?? null,
     property: prop ?? null,
     options: loaded.options.map((o) => ({ id: o.id, name: o.name, note: o.note })),

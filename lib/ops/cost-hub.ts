@@ -98,6 +98,8 @@ export function ccR(d: number): number {
   const r = r0 + ((d - t0) * (r1 - r0)) / (t1 - t0);
   return r > 10 ? Math.round(r) : Math.round(r * 10) / 10;
 }
+/** The depths shown before "Show all depths" (Jeremiah, Dec 4 2026). */
+export const FOAM_COMMON = { oc: [3, 3.5, 4, 5.5, 6, 8, 8.5, 9, 9.5], cc: [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5.5, 6] };
 export const depthsFor = (kind: string) => {
   const [a, b] = kind === "foam_oc" ? [3, 14] : [1, 12];
   const out: number[] = [];
@@ -289,3 +291,64 @@ export function foamLaborIn(p: HubProduct, unit: string, depth = 3.5): number {
 
 export const money2 = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 export const money3 = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}`;
+
+// ------------------------------------------------------------------ services on quotes (0137)
+/**
+ * A service a quote line starts from: named for what's installed ("Closed Cell Foam Insulation"), using a product
+ * (or a kind of product), with descriptions that fill in from the line: {depth} {product} {area} {code} {r} {facing}
+ * {package}. The first description is the default; others are for special circumstances.
+ */
+export type ServiceUses = "foam_oc" | "foam_cc" | "batt" | "loose_fg" | "loose_cell" | "package" | "service" | "product" | "other";
+export type ServiceTemplate = { id: string; name: string; uses: ServiceUses; product_id: string | null; descriptions: { label: string; text: string }[]; areas: string[]; preset: string | null; active: boolean; sort: number };
+
+export const USES_LABEL: Record<ServiceUses, string> = {
+  foam_oc: "Open cell foam (pick the depth)",
+  foam_cc: "Closed cell foam (pick the depth)",
+  batt: "Batts (pick the R-value)",
+  loose_fg: "Blown-in fiberglass (pick the R-value)",
+  loose_cell: "Blown-in cellulose (pick the R-value)",
+  package: "An item package",
+  service: "A labor service (removal, prep…)",
+  product: "One product",
+  other: "Nothing priced (type the price)",
+};
+
+const STD = "as noted on plans or based on walk through & site measure.";
+export const SERVICE_SEEDS: { preset: string; name: string; uses: ServiceUses; text: string; extra?: { label: string; text: string }[] }[] = [
+  { preset: "svc_cc", name: "Closed Cell Foam Insulation", uses: "foam_cc", text: `All Material, Labor, Prep, & Cleanup for a {depth}" application of {product} at {area} ${STD}`, extra: [{ label: "Vapor retarder / moisture control", text: `All Material, Labor, Prep, & Cleanup for a {depth}" application of {product} at {area}, providing an air barrier and vapor retarder, ${STD}` }] },
+  { preset: "svc_oc", name: "Open Cell Foam Insulation", uses: "foam_oc", text: `All Material, Labor, Prep, & Cleanup for a {depth}" application of {product} at {area} ${STD}`, extra: [{ label: "Sealed attic (roof deck)", text: `All Material, Labor, Prep, & Cleanup for a {depth}" application of {product} to the underside of the roof deck at {area}, creating a sealed (unvented) attic, ${STD}` }] },
+  { preset: "svc_batt", name: "Fiberglass Batt Insulation", uses: "batt", text: `All Material, Labor, Prep, & Cleanup to install {r} {facing} fiberglass batt insulation at {area} ${STD}` },
+  { preset: "svc_blown_fg", name: "Blown-In Fiberglass Insulation", uses: "loose_fg", text: `All Material, Labor, Prep, & Cleanup to install blown-in fiberglass ({product}) to {r} at {area} ${STD}` },
+  { preset: "svc_blown_cell", name: "Blown-In Cellulose Insulation", uses: "loose_cell", text: `All Material, Labor, Prep, & Cleanup to install blown-in cellulose to {r} at {area} ${STD}` },
+  { preset: "svc_netblow", name: "Net & Blow Insulation", uses: "package", text: `All Material, Labor, Prep, & Cleanup to net and dense pack {package} at {area} ${STD}` },
+  { preset: "svc_removal", name: "Insulation Removal", uses: "service", text: `All Labor, Equipment, & Disposal to remove the existing insulation at {area} ${STD}` },
+];
+
+/** How a product reads on a proposal ("AMBI-TITE 204 2lb Closed Cell Foam"): its own wording, else from its name. */
+export function proposalName(p: { name: string; description?: string | null; kind?: string }): string {
+  const own = p.description?.trim() ?? "";
+  // A short product name of their own wins; a sentence (a marketing blurb) doesn't read right mid-description.
+  if (own && own.length <= 60 && !/[.!?]\s/.test(`${own} `)) return own;
+  if (/ambi-?tite/i.test(p.name)) return "AMBI-TITE 204 2lb Closed Cell Foam";
+  if (/ambi-?seal/i.test(p.name)) return "AMBI-SEAL 5.0 Open Cell Foam";
+  if (/ambi-?roof/i.test(p.name)) return "AMBI-ROOF 2.8 Roofing Foam";
+  if (/jet\s*stream/i.test(p.name)) return "Knauf Jet Stream ULTRA";
+  return p.name.replace(/\s*\((open|closed) cell\)\s*$/i, "").replace(/\bset\b\s*$/i, "").trim();
+}
+
+const inchStr = (d: number) => (Number.isInteger(d) ? String(d) : String(Math.round(d * 100) / 100));
+
+/** A description with the line's values filled in. */
+export function fillDescription(text: string, v: { depth?: number | null; product?: string | null; area?: string | null; code?: string | null; r?: number | null; facing?: string | null; pkg?: string | null }): string {
+  return text
+    .replace(/\{depth\}/g, v.depth ? inchStr(v.depth) : "__")
+    .replace(/\{product\}/g, v.product || "the insulation")
+    .replace(/\{area\}/g, v.area ? v.area.replace(/\b\w/g, (c) => c.toUpperCase()) : "the work area")
+    .replace(/\{code\}/g, v.code || "")
+    .replace(/\{r\}/g, v.r ? `R-${v.r}` : "the specified R-value")
+    .replace(/\{facing\}/g, v.facing === "faced" ? "kraft-faced" : v.facing === "unfaced" ? "unfaced" : "")
+    .replace(/\{package\}/g, v.pkg || "insulation")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.])/g, "$1")
+    .trim();
+}

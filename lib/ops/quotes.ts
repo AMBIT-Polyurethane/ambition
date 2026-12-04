@@ -45,6 +45,8 @@ export type QuoteRow = {
   signed_option_id: string | null;
   signed_addons: string[];
   signed_total: number | null;
+  /** 0137: sent as a lump sum (option totals) or line-item (a price on every line). */
+  bid_style?: "lump" | "lines" | null;
   signed_method: string | null;
   signed_note: string | null;
   signed_by_name: string | null;
@@ -126,6 +128,12 @@ export function toLine(r: Record<string, unknown>): QLine {
     takeoff_item_id: (r.takeoff_item_id as string | null) ?? null,
     package_id: (r.package_id as string | null) ?? null,
     margin_pct: n(r.margin_pct),
+    description: (r.description as string | null) ?? null,
+    sku: (r.sku as string | null) ?? null,
+    rate: n(r.rate),
+    unit_cost: n(r.unit_cost),
+    attach_docs: r.attach_docs === true,
+    service_id: (r.service_id as string | null) ?? null,
   };
 }
 

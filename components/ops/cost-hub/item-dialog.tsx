@@ -202,7 +202,7 @@ export function ItemDialog({ item, type, onClose }: { item: HubProduct | null; t
               <label className="field">
                 <span className="label">Per</span>
                 <select className="select sm" value={f.labor_unit} onChange={(e) => set("labor_unit")(e.target.value)}>
-                  {LABOR_UNITS.filter((u) => !["bf", "set"].includes(u.key)).map((u) => <option key={u.key} value={u.key}>{u.label.replace("per ", "")}</option>)}
+                  {LABOR_UNITS.filter((u) => !["bf", "set"].includes(u.key)).map((u) => <option key={u.key} value={u.key}>{cap1(u.label.replace("per ", ""))}</option>)}
                 </select>
               </label>
               <label className="field"><span className="label">Labor cost</span><NumIn value={f.labor_rate} onChange={set("labor_rate")} label="Labor cost per unit" pre="$" width={80} /></label>
@@ -229,3 +229,4 @@ export function ItemDialog({ item, type, onClose }: { item: HubProduct | null; t
 }
 
 const cap = (u: string) => (u ? u[0].toUpperCase() + u.slice(1) : u);
+const cap1 = cap;

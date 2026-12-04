@@ -12,8 +12,10 @@ import {
   depthsFor,
   marginDefault,
   ocR,
+  SERVICE_SEEDS,
   type CostBook,
   type Family,
+  type ServiceTemplate,
   type HubDepth,
   type HubPackage,
   type HubProduct,
@@ -279,7 +281,70 @@ export async function seedCostHub(supabase: SupabaseClient, companyId: string, o
     const m = e instanceof Error ? e.message : String(e);
     return { ok: false, error: /ops_cost|item_type|buy_unit|family|column|relation/i.test(m) ? "The Cost HUB needs database update 0136 first." : m };
   }
+  // Costs from AMBIT's pricing (their own price list, else AMBIT's base price): never over a cost they typed.
+  await fillAmbitPrices(supabase, companyId).catch(() => null);
+  // The prebuilt quote services (0137), and how AMBIT's foam reads on a proposal.
+  await seedServices(supabase, companyId).catch(() => null);
+  for (const [k, text] of [["foam_cc", "AMBI-TITE 204 2lb Closed Cell Foam"], ["foam_oc", "AMBI-SEAL 5.0 Open Cell Foam"]] as const) {
+    await supabase.from("ops_products").update({ description: text }).eq("company_id", companyId).eq("kind", k).is("description", null).ilike("name", k === "foam_cc" ? "%ambi%tite%" : "%ambi%seal%");
+  }
   return { ok: true, added };
+}
+
+/**
+ * Fills each product's cost from the contractor's AMBIT prices (A.I.'s pricing matrix: their own price, else the
+ * base price). Foam is priced by the lb (a set = the lb in it); batts by the sq ft (a bag = its sq ft); the rest
+ * by the unit. Costs the contractor typed in themselves are left alone.
+ */
+export async function fillAmbitPrices(supabase: SupabaseClient, companyId: string): Promise<{ ok: boolean; filled: number; error?: string }> {
+  const { data: rows, error } = await supabase.from("ops_products").select("*").eq("company_id", companyId).eq("active", true);
+  if (error) return { ok: false, filled: 0, error: error.message };
+  const prods = ((rows ?? []) as Record<string, unknown>[]).map((r) => ({ ...toHub(r), cost_source: String(r.cost_source ?? "manual") }));
+  const skus = [...new Set(prods.flatMap((p) => [...p.ambit_skus, p.sku ?? ""]).map((x) => x.trim().toUpperCase()).filter(Boolean))];
+  const ids = [...new Set(prods.map((p) => p.product_id).filter(Boolean) as string[])];
+  const [{ data: bySku }, { data: byId }] = await Promise.all([
+    skus.length ? supabase.from("products").select("id, sku").in("sku", skus) : Promise.resolve({ data: [] }),
+    ids.length ? supabase.from("products").select("id, sku").in("id", ids) : Promise.resolve({ data: [] }),
+  ]);
+  const cat = [...((bySku ?? []) as { id: string; sku: string }[]), ...((byId ?? []) as { id: string; sku: string }[])];
+  const idOfSku = new Map(cat.map((c) => [c.sku.trim().toUpperCase(), c.id]));
+  const all = [...new Set(cat.map((c) => c.id))];
+  if (!all.length) return { ok: true, filled: 0 };
+  const { data: px, error: pxe } = await supabase.rpc("ops_ambit_prices", { p_products: all });
+  if (pxe) return { ok: false, filled: 0, error: pxe.message };
+  const price = new Map(((px ?? []) as { product_id: string; price: number; basis: string }[]).map((x) => [x.product_id, { price: Number(x.price), basis: x.basis }]));
+  let filled = 0;
+  for (const p of prods) {
+    if (p.cost !== null && p.cost_source === "manual") continue; // typed in by the contractor
+    let cost: number | null = null;
+    let buy: number | null = null;
+    if (p.kind.startsWith("foam_")) {
+      // A set's $/lb is the resin's (the ISO goes at the resin's $/lb too).
+      const resin = [...p.ambit_skus].reverse().map((x) => idOfSku.get(x.trim().toUpperCase())).find((id) => id && price.get(id)?.basis === "lb");
+      const pr = resin ? price.get(resin) : null;
+      const lbs = Number(p.buy_per_stock ?? p.lb_per_set ?? 0);
+      if (pr && lbs > 0) {
+        buy = pr.price;
+        cost = pr.price * lbs;
+      }
+    } else {
+      const id = p.product_id ?? idOfSku.get((p.ambit_skus[0] ?? p.sku ?? "").trim().toUpperCase());
+      const pr = id ? price.get(id) : null;
+      if (pr) {
+        if (pr.basis === "sqft") cost = p.sqft_per_unit ? pr.price * p.sqft_per_unit : null;
+        else if (pr.basis === "lb") cost = p.buy_per_stock ? pr.price * p.buy_per_stock : null;
+        else cost = pr.price * (p.buy_unit && p.buy_unit !== p.unit && p.buy_per_stock ? p.buy_per_stock : 1);
+        buy = cost !== null && p.buy_per_stock ? cost / p.buy_per_stock : cost;
+      }
+    }
+    if (cost === null) continue;
+    const { error: ue } = await supabase
+      .from("ops_products")
+      .update({ cost: Math.round(cost * 100) / 100, buy_cost: buy === null ? null : Math.round(buy * 10000) / 10000, cost_source: "ambit", cost_note: "Your AMBIT price" })
+      .eq("id", p.id);
+    if (!ue) filled++;
+  }
+  return { ok: true, filled };
 }
 
 /** Puts AMBIT's starting labor on every line (the "Use default labor entries" button, after setup). */
@@ -304,4 +369,58 @@ export async function applyDefaultLabor(supabase: SupabaseClient, companyId: str
     if (seed) await supabase.from("ops_cost_rates").update({ labor_sqft: seed.labor, staple_sqft: seed.staple ?? null }).eq("id", r.id);
   }
   return { ok: true };
+}
+
+// ------------------------------------------------------------------ services on quotes (0137)
+const toService = (r: Record<string, unknown>): ServiceTemplate => ({
+  id: String(r.id),
+  name: String(r.name ?? ""),
+  uses: (String(r.uses ?? "product") as ServiceTemplate["uses"]),
+  product_id: (r.product_id as string | null) ?? null,
+  descriptions: Array.isArray(r.descriptions) ? (r.descriptions as { label?: unknown; text?: unknown }[]).map((d) => ({ label: String(d.label ?? "Standard"), text: String(d.text ?? "") })).filter((d) => d.text) : [],
+  areas: Array.isArray(r.areas) ? (r.areas as unknown[]).map(String) : [],
+  preset: (r.preset as string | null) ?? null,
+  active: r.active !== false,
+  sort: Number(r.sort ?? 0),
+});
+
+/** The company's quote services (empty until database update 0137 has run). */
+export async function loadServices(supabase: SupabaseClient, companyId: string): Promise<ServiceTemplate[]> {
+  const { data, error } = await supabase.from("ops_service_templates").select("*").eq("company_id", companyId).order("sort").order("name");
+  if (error) return [];
+  return ((data ?? []) as Record<string, unknown>[]).map(toService);
+}
+
+/** AMBIT's prebuilt services (Closed Cell Foam Insulation, Open Cell…), each using the company's own product. Only adds what's missing. */
+export async function seedServices(supabase: SupabaseClient, companyId: string): Promise<{ ok: boolean; added: number; error?: string }> {
+  const [{ data: have, error }, { data: prods }] = await Promise.all([
+    supabase.from("ops_service_templates").select("preset").eq("company_id", companyId),
+    supabase.from("ops_products").select("id, kind, name, preset, family, item_type, active, sort").eq("company_id", companyId).eq("active", true).order("sort"),
+  ]);
+  if (error) return { ok: false, added: 0, error: error.message };
+  const got = new Set(((have ?? []) as { preset: string | null }[]).map((x) => x.preset));
+  const list = (prods ?? []) as { id: string; kind: string; name: string; preset: string | null; family: string | null; item_type: string | null }[];
+  const productFor = (uses: string) =>
+    uses === "foam_oc" || uses === "foam_cc"
+      ? list.find((p) => p.kind === uses && !/winter/i.test(p.name)) ?? list.find((p) => p.kind === uses) ?? null
+      : uses === "loose_fg"
+        ? list.find((p) => p.preset === "jetstream") ?? list.find((p) => p.family === "loose_fg") ?? null
+        : uses === "loose_cell"
+          ? list.find((p) => p.family === "loose_cell") ?? null
+          : uses === "service"
+            ? list.find((p) => p.preset === "removal_1_7") ?? list.find((p) => p.item_type === "service") ?? null
+            : null;
+  const rows = SERVICE_SEEDS.filter((x) => !got.has(x.preset)).map((x) => ({
+    company_id: companyId,
+    name: x.name,
+    uses: x.uses,
+    product_id: productFor(x.uses)?.id ?? null,
+    descriptions: [{ label: "Standard", text: x.text }, ...(x.extra ?? [])],
+    preset: x.preset,
+    sort: SERVICE_SEEDS.findIndex((s) => s.preset === x.preset),
+  }));
+  if (!rows.length) return { ok: true, added: 0 };
+  const { error: ie } = await supabase.from("ops_service_templates").insert(rows);
+  if (ie) return { ok: false, added: 0, error: ie.message };
+  return { ok: true, added: rows.length };
 }

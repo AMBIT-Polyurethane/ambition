@@ -198,3 +198,20 @@ export async function openWorkspace(form: FormData) {
   if (error) back("err", error.message);
   redirect("/ops");
 }
+
+export type CustomerHit = { id: string; name: string; account_no: string | null; city: string | null; state: string | null; contact_name: string | null; email: string | null; phone: string | null };
+
+/** The customer search on Admin › AMBIT-OPS: results as the name (or account #) is typed. */
+export async function searchOpsCustomers(q: string): Promise<CustomerHit[]> {
+  const { supabase } = await requireAdmin();
+  const t = String(q ?? "").trim().replace(/[\\%_,()]/g, " ").slice(0, 80);
+  if (t.length < 2) return [];
+  const { data } = await supabase
+    .from("companies")
+    .select("id, name, account_no, city, state, contact_name, email, phone")
+    .eq("ops_enabled", false)
+    .or(`name.ilike.%${t}%,account_no.ilike.%${t}%`)
+    .order("name")
+    .limit(15);
+  return (data ?? []) as CustomerHit[];
+}

@@ -164,8 +164,8 @@ function RigForm({ rig, crew, regular, locations, nextColor }: { rig: Rig | null
         <span className="label">Proportioners on the rig</span>
         <select className="select sm" name="proportioners" defaultValue={String(r?.proportioners ?? 1)}>
           <option value="0">None (blow-in or batts only)</option>
-          <option value="1">1: one gun sprays at a time</option>
-          <option value="2">2: two guns spray at once, so sprayers&apos; rates add</option>
+          <option value="1">1: One gun sprays at a time</option>
+          <option value="2">2: Two guns spray at once, so sprayers&apos; rates add</option>
           <option value="3">3</option>
           <option value="4">4</option>
         </select>

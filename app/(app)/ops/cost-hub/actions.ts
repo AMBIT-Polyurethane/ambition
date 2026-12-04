@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
-import { applyDefaultLabor, loadCostBook, seedCostHub } from "@/lib/ops/cost-hub-server";
-import { CATEGORIES, FAMILY_LABEL, UNITS, ccR, depthsFor, isFamily, marginDefault, ocR, type Family } from "@/lib/ops/cost-hub";
+import { applyDefaultLabor, fillAmbitPrices, loadCostBook, seedCostHub, seedServices } from "@/lib/ops/cost-hub-server";
+import { CATEGORIES, FAMILY_LABEL, UNITS, USES_LABEL, ccR, depthsFor, isFamily, marginDefault, ocR, type Family, type ServiceUses } from "@/lib/ops/cost-hub";
 
 // AMBIT-OPS Cost HUB (0136): every change to the price book. Owner and office only (the database checks too).
 
@@ -50,6 +50,15 @@ export async function restoreDefaultLabor(): Promise<Res> {
   await markSetup({ cost_hub_labor: "default" });
   done();
   return { ok: true, note: "AMBIT's default labor is back on every line." };
+}
+
+/** Every AMBIT product's cost from the contractor's AMBIT prices (never over a cost they typed). */
+export async function refreshAmbitPricing(): Promise<Res> {
+  const { supabase, ws } = await requireOps(opsCan.manage);
+  const r = await fillAmbitPrices(supabase, ws.company.id);
+  if (!r.ok) return { ok: false, error: /ops_ambit_prices|function/i.test(r.error ?? "") ? "This needs database update 0137 first." : r.error ?? "That didn't work." };
+  done();
+  return { ok: true, note: r.filled ? `${r.filled} cost${r.filled === 1 ? "" : "s"} filled in from your AMBIT prices.` : "No AMBIT prices to fill in (costs you typed yourself are left alone)." };
 }
 
 /** Onboarding step 4 is done: on to the onboarding call. */
@@ -393,4 +402,68 @@ export async function resetPackage(id: string): Promise<Res> {
   if (!r.ok) return { ok: false, error: needs136(r.error) };
   done();
   return { ok: true };
+}
+
+// ------------------------------------------------------------------ quote services (0137)
+const needs137 = (m: string) => (/ops_service_templates|relation|column/i.test(m) ? "Quote services need database update 0137 first." : m);
+
+export type ServiceInput = { id?: string | null; name: string; uses: string; product_id: string | null; descriptions: { label: string; text: string }[]; areas: string[] };
+
+export async function saveService(input: ServiceInput): Promise<Res> {
+  const { supabase, ws } = await requireOps(opsCan.manage);
+  const name = t(input.name, 120);
+  if (!name) return { ok: false, error: "Name the service (how it reads on the quote)." };
+  const uses = (Object.keys(USES_LABEL) as ServiceUses[]).includes(input.uses as ServiceUses) ? input.uses : "product";
+  const descriptions = (input.descriptions ?? []).map((d) => ({ label: t(d.label, 60) || "Standard", text: t(d.text, 2000) })).filter((d) => d.text).slice(0, 12);
+  if (!descriptions.length) return { ok: false, error: "Write at least one description." };
+  const row = {
+    name,
+    uses,
+    product_id: input.product_id && UUID.test(input.product_id) ? input.product_id : null,
+    descriptions,
+    areas: (input.areas ?? []).map((a) => t(a, 12).toUpperCase()).filter(Boolean).slice(0, 40),
+    updated_at: new Date().toISOString(),
+  };
+  if (input.id && UUID.test(input.id)) {
+    const { error } = await supabase.from("ops_service_templates").update(row).eq("id", input.id);
+    if (error) return { ok: false, error: needs137(error.message) };
+    done();
+    return { ok: true, id: input.id };
+  }
+  const { data, error } = await supabase.from("ops_service_templates").insert({ ...row, company_id: ws.company.id, sort: 100 }).select("id").single<{ id: string }>();
+  if (error || !data) return { ok: false, error: needs137(error?.message ?? "That service didn't save.") };
+  done();
+  return { ok: true, id: data.id };
+}
+
+export async function removeService(id: string): Promise<Res> {
+  const { supabase } = await requireOps(opsCan.manage);
+  if (!UUID.test(id)) return { ok: false, error: "Service not found." };
+  const { error } = await supabase.from("ops_service_templates").delete().eq("id", id);
+  if (error) return { ok: false, error: needs137(error.message) };
+  done();
+  return { ok: true };
+}
+
+export async function loadPrebuiltServices(): Promise<Res> {
+  const { supabase, ws } = await requireOps(opsCan.manage);
+  const r = await seedServices(supabase, ws.company.id);
+  if (!r.ok) return { ok: false, error: needs137(r.error ?? "That didn't work.") };
+  done();
+  return { ok: true, note: r.added ? `Added ${r.added} of AMBIT's prebuilt services.` : "AMBIT's prebuilt services are all here." };
+}
+
+/** Work areas (code + name) for quotes and takeoffs: the same list as Settings › Pipeline and lists. */
+export async function saveWorkAreas(areas: { code: string; name: string }[]): Promise<Res> {
+  const { supabase } = await requireOps(opsCan.manage);
+  const seen = new Set<string>();
+  const clean = (areas ?? [])
+    .map((a) => ({ code: t(a.code, 6).toUpperCase().replace(/[^A-Z0-9]/g, ""), name: t(a.name, 60) }))
+    .filter((a) => a.code && a.name && !seen.has(a.code) && seen.add(a.code))
+    .slice(0, 40);
+  if (!clean.length) return { ok: false, error: "Keep at least one work area." };
+  const { error } = await supabase.rpc("ops_save_settings", { p_patch: { work_areas: clean } });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/ops", "layout");
+  return { ok: true, note: "Work areas saved." };
 }

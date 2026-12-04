@@ -13,7 +13,7 @@ type Login = { id: string; full_name: string | null; email: string; phone: strin
  * Admin → AMBIT-OPS: pick the owner (one of the customer's logins, or invite someone) and turn it on. With "Private beta"
  * (or mode "beta" for a workspace that's already on) the invite is the beta link: welcome video, NDA, then the login (0131).
  */
-export function TurnOnForm({ companyId, logins, mode = "on" }: { companyId: string; logins: Login[]; mode?: "on" | "beta" }) {
+export function TurnOnForm({ companyId, logins, mode = "on", contact }: { companyId: string; logins: Login[]; mode?: "on" | "beta"; contact?: { name: string | null; email: string | null; phone: string | null } }) {
   const [state, action] = useActionState<InviteResult, FormData>(mode === "beta" ? sendBeta : turnOn, null);
   const [who, setWho] = useState<string>(logins[0]?.id ?? "new");
   const [beta, setBeta] = useState(true);
@@ -61,7 +61,7 @@ export function TurnOnForm({ companyId, logins, mode = "on" }: { companyId: stri
         ))}
         <label className="check">
           <input type="radio" name="pick" checked={who === "new"} onChange={() => setWho("new")} />
-          <span>Someone else: send them an invite</span>
+          <span>{logins.length ? "Someone else: send them an invite" : "Send the invite to"}{contact?.email ? <span className="tiny faint"> (their AMBIT account contact is filled in: change it if needed)</span> : null}</span>
         </label>
       </fieldset>
       {mode === "on" ? (
@@ -76,15 +76,15 @@ export function TurnOnForm({ companyId, logins, mode = "on" }: { companyId: stri
         <div className="grid2">
           <label className="field">
             <span className="label">Owner&apos;s email</span>
-            <input className="input" name="owner_email" type="email" required placeholder="owner@company.com" autoComplete="off" />
+            <input className="input" name="owner_email" type="email" required placeholder="owner@company.com" autoComplete="off" defaultValue={contact?.email ?? ""} />
           </label>
           <label className="field">
             <span className="label">Name</span>
-            <input className="input" name="owner_name" placeholder="Their name" autoComplete="off" />
+            <input className="input" name="owner_name" placeholder="Their name" autoComplete="off" defaultValue={contact?.name ?? ""} />
           </label>
           <label className="field">
             <span className="label">Cell</span>
-            <input className="input" name="owner_phone" inputMode="tel" placeholder="For texting the link" autoComplete="off" />
+            <input className="input" name="owner_phone" inputMode="tel" placeholder="For texting the link" autoComplete="off" defaultValue={contact?.phone ?? ""} />
           </label>
         </div>
       ) : (
@@ -93,7 +93,7 @@ export function TurnOnForm({ companyId, logins, mode = "on" }: { companyId: stri
           {mode === "beta" || beta ? (
             <label className="field" style={{ maxWidth: 260 }}>
               <span className="label">Cell for the text</span>
-              <input className="input" name="owner_phone" inputMode="tel" defaultValue={picked?.phone ?? ""} placeholder="(405) 555-0100" autoComplete="off" key={who} />
+              <input className="input" name="owner_phone" inputMode="tel" defaultValue={picked?.phone ?? contact?.phone ?? ""} placeholder="(405) 555-0100" autoComplete="off" key={who} />
             </label>
           ) : null}
         </>

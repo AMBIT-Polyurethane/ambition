@@ -6516,3 +6516,26 @@ body:has(.adc) { background: #f4f4f2; }
   .ch-pk-list { max-height: 40vh; }
 }
 .ch-dialog .ch-sum { background: var(--s2); }
+
+/* ------------------------------------------------------------------ quotes: send buttons, totals, descriptions (0137) */
+.q-send { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.q-send-btn { height: auto; min-height: 58px; justify-content: flex-start; gap: 12px; padding: 10px 16px; text-align: left; }
+.q-send-btn b { font-size: 14px; letter-spacing: 0.06em; }
+.q-send-btn .tiny { opacity: 0.8; text-transform: none; letter-spacing: 0; font-weight: 600; }
+.q-total { display: inline-flex; align-items: center; height: 40px; font-size: 18px; font-variant-numeric: tabular-nums; }
+.prop-desc { white-space: pre-line; line-height: 1.45; }
+
+/* ------------------------------------------------------------------ beta: post ideas and the December challenge */
+.bp-ic { color: var(--red); }
+.bp-pop { width: min(520px, 100%); }
+.bp-line { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: var(--s2); border: 1px solid var(--line); }
+.bp-line p { margin: 0; font-size: 14px; line-height: 1.5; font-style: italic; }
+.bp-line .btn { align-self: flex-start; }
+.bp-reward { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; padding: 10px 12px; border-radius: 10px; background: var(--red-soft); color: var(--text); }
+.bp-card { border-color: var(--red); background: linear-gradient(135deg, rgba(227, 53, 39, 0.12), transparent 60%), var(--s1); }
+.bp-card.done { border-color: var(--ok); }
+.bp-count { font-weight: 800; font-variant-numeric: tabular-nums; }
+.bp-dots { display: flex; gap: 6px; }
+.bp-dots i { width: 34px; height: 8px; border-radius: 999px; background: var(--s3); }
+.bp-dots i.on { background: var(--red); }
+.bp-card.done .bp-dots i.on { background: var(--ok); }
