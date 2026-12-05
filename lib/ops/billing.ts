@@ -20,7 +20,7 @@ export const STATUS_PILL: Record<InvStatus | "overdue", { label: string; cls: st
   partial: { label: "Part paid", cls: "pill warn" },
   paid: { label: "Paid", cls: "pill ok" },
   void: { label: "Void", cls: "pill grey" },
-  overdue: { label: "Overdue", cls: "pill err" },
+  overdue: { label: "Overdue", cls: "pill red" },
 };
 
 export const METHODS = [
