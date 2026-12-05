@@ -4,7 +4,7 @@ import { catId, getPartner, partnerCatalog, partnerCats, partnerMe, toPItem } fr
 import { adcLang } from "@/lib/adc-lang";
 import { catName } from "@/lib/adc-i18n";
 import { pdict } from "@/lib/partner-i18n";
-import { DIAGRAMS } from "@/lib/diagrams";
+import { DIAGRAMS, diagramSkus } from "@/lib/diagrams";
 import { PGrid, PImg } from "@/components/partner/ui";
 
 export default async function PartnerHome({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
@@ -17,6 +17,9 @@ export default async function PartnerHome({ params, searchParams }: { params: Pr
   const cats = partnerCats(all);
   const q = (sp.q ?? "").trim().slice(0, 80);
   const cat = cats.find((x) => x.id === sp.c) ?? null;
+  // The gun drawings this store carries parts for.
+  const skus = new Set(items.map((i) => i.sku.toLowerCase()));
+  const drawings = DIAGRAMS.filter((d) => diagramSkus(d).some((s) => skus.has(s.toLowerCase())));
 
   if (!items.length) {
     return (
@@ -38,6 +41,20 @@ export default async function PartnerHome({ params, searchParams }: { params: Pr
           <Link href={q ? `${base}?q=${encodeURIComponent(q)}` : base} className={!cat ? "on" : undefined}>{t.all}</Link>
           {cats.map((x) => <Link key={x.id} href={`${base}?c=${encodeURIComponent(x.id)}${q ? `&q=${encodeURIComponent(q)}` : ""}`} className={cat?.id === x.id ? "on" : undefined}>{catName(x.name, lang)}</Link>)}
         </div>
+        {cat && /gun/i.test(`${cat.id} ${cat.name}`) && /part/i.test(`${cat.id} ${cat.name}`) && drawings.length ? (
+          <section className="adc-diag-banner" aria-label={t.diagramBannerTitle}>
+            <span className="adc-diag-ic" aria-hidden="true"><Layers size={26} /></span>
+            <span className="adc-diag-b">
+              <b>{t.diagramBannerTitle}</b>
+              <span>{t.diagramBannerText}</span>
+            </span>
+            <span className="adc-diag-go">
+              {drawings.map((d) => (
+                <Link key={d.slug} href={`${base}/parts/${d.slug}`} className="adc-cta">{t.openDiagram(d.title.split(":")[0].replace(/ gun$/i, ""))}</Link>
+              ))}
+            </span>
+          </section>
+        ) : null}
         {shown.length ? <PGrid items={shown} /> : <div className="adc-empty"><Search size={28} aria-hidden="true" /><b>{t.nothing}</b><span>{t.nothingText(partner.phone ?? "")}</span></div>}
       </div>
     );
@@ -49,7 +66,7 @@ export default async function PartnerHome({ params, searchParams }: { params: Pr
   const tagline = (es ? partner.tagline_es : null) ?? partner.tagline;
   const guns = cats.find((x) => /gun/i.test(x.name)) ?? cats[0];
   const hero = items.find((i) => i.sku === "FX9001" && i.image) ?? items.find((i) => i.image && guns && catId(i.category) === guns.id) ?? items.find((i) => i.image);
-  const gun = DIAGRAMS.find((d) => items.some((i) => i.sku.toLowerCase() === d.forSku.toLowerCase()));
+  const gun = drawings[0] ?? null;
   // The three categories with the most photos, eight items each.
   const featured = [...cats]
     .map((c) => ({ c, list: items.filter((i) => catId(i.category) === c.id && i.image) }))
@@ -67,7 +84,7 @@ export default async function PartnerHome({ params, searchParams }: { params: Pr
             {heroText ? <p>{heroText}</p> : null}
             <div className="adc-hero-b">
               {guns ? <Link href={`${base}?c=${encodeURIComponent(guns.id)}`} className="adc-cta ptn-cta-light">{t.shopCat(catName(guns.name, lang))}</Link> : null}
-              {gun ? <Link href={`${base}/p/${encodeURIComponent(gun.forSku)}#parts`} className="adc-ghost"><Layers size={18} aria-hidden="true" /> {t.findOnDiagram}</Link> : null}
+              {gun ? <Link href={`${base}/parts/${gun.slug}`} className="adc-ghost"><Layers size={18} aria-hidden="true" /> {t.findOnDiagram}</Link> : null}
             </div>
             {me.kind === "customer" ? <span className="ptn-hi">{t.welcomeBack(first || me.customer.company, me.customer.company)}</span> : null}
           </div>

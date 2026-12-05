@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { PackageCheck, Truck } from "lucide-react";
+import { Layers, PackageCheck, Truck } from "lucide-react";
 import { catId, partnerCatalog, toPItem } from "@/lib/partner-store";
 import { diagramFor, diagramSkus } from "@/lib/diagrams";
 import { adcLang } from "@/lib/adc-lang";
@@ -47,6 +47,7 @@ export default async function PartnerProduct({ params }: { params: Promise<{ slu
             <span className={`ptn-stock${it.in_stock ? " in" : ""}`}><PackageCheck size={16} aria-hidden="true" /> {it.in_stock ? t.inStock : t.outOfStock}</span>
           ) : null}
           <PBuy item={item} />
+          {d ? <Link href={`${base}/parts/${d.slug}`} className="adc-ghost dark"><Layers size={18} aria-hidden="true" /> {t.seeEveryPart}</Link> : null}
           <div className="adc-ship"><Truck size={22} aria-hidden="true" /><span><b>{t.shipsTitle}</b><span>{t.shipsSub}</span></span></div>
           <dl className="adc-facts">
             <dt>{t.partNo}</dt><dd>{it.sku}</dd>
