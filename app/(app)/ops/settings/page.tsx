@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Building2, ChevronRight, ClipboardCheck, Globe, LifeBuoy, MapPinned, Package, SlidersHorizontal, SquareKanban, Target, Truck, Users, Wrench } from "lucide-react";
+import { Building2, ChevronRight, ClipboardCheck, Globe, LifeBuoy, MapPinned, Package, Receipt, SlidersHorizontal, SquareKanban, Target, Truck, Users, Wrench } from "lucide-react";
 import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { TopBar } from "@/components/ui";
@@ -12,6 +12,7 @@ const SECTIONS = [
   { href: "team", icon: Users, title: "Team", sub: "Invite people and set what each role can do" },
   { href: "/ops/cost-hub", icon: Package, title: "Cost HUB", sub: "Labor and material costs: foam depths, batts, blown-in, net & blow, air seal, services and item packages" },
   { href: "pricing", icon: SlidersHorizontal, title: "Quote settings", sub: "Target and lowest margin, labor burden, tax, deposit, minimum job, how crews measure foam" },
+  { href: "invoices", icon: Receipt, title: "Invoices & QuickBooks", sub: "Payment terms, how customers pay you, and connecting your QuickBooks Online" },
   { href: "pipeline", icon: SquareKanban, title: "Pipeline and lists", sub: "Lead stages, lead sources, lost reasons, work areas, services" },
   { href: "locations", icon: MapPinned, title: "Locations", sub: "Shops or branches, each with its own crews and stock" },
   { href: "/ops/schedule/rigs", icon: Truck, title: "Rigs and crews", sub: "Each rig, what it sprays in a day, and its regular crew" },

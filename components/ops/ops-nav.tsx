@@ -16,7 +16,7 @@ const STEPS = [
   { href: "/ops/quotes", label: "Quotes", icon: FileSignature, also: ["/takeoff"] },
   { href: "/ops/schedule", label: "Schedule", icon: CalendarRange, also: ["/ops/jobs", "/ops/stock", "/ops/equipment"] },
   { href: "/ops/work-orders", label: "Work orders", icon: ClipboardCheck, also: ["/ops/field"] },
-  { href: "/ops/invoices", label: "Invoices", icon: Receipt, soon: "Nov 26" },
+  { href: "/ops/invoices", label: "Invoices", icon: Receipt, money: true },
   { href: "/ops/costing", label: "Job costing", icon: Gauge, money: true },
 ] as const;
 
@@ -33,14 +33,6 @@ export function OpsNav({ crm, manage, costing = false, board = false, ai = true 
       <div className="ops-nav-in">
         {steps.map((s) => {
           const I = s.icon;
-          const soon = "soon" in s ? s.soon : null;
-          if (soon) {
-            return (
-              <span key={s.href} className="ops-step soon" title={`Coming ${soon}`} aria-disabled="true">
-                <I size={16} /> {s.label} <i>{soon}</i>
-              </span>
-            );
-          }
           const active = on(s.href, "exact" in s ? s.exact : false, "also" in s ? s.also : undefined);
           return (
             <Fragment key={s.href}>

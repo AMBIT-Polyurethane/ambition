@@ -628,7 +628,7 @@ async function StaffHome({ supabase, profile, alerts }: { supabase: SupabaseClie
       <section className="ops-hero">
         <span className="eyebrow">Contractor operations software</span>
         <h2>Everything a spray foam and insulation contractor runs on, inside AMBIT Intelligence.</h2>
-        <p>Takeoff is live for AMBIT. Contractors get their own workspace: leads, customers, quotes, scheduling and crew work orders now; invoices and job costing by Dec 1.</p>
+        <p>Takeoff is live for AMBIT. Contractors get their own workspace: leads, customers, quotes, scheduling, crew work orders, invoices (with AIA pay applications and QuickBooks) and job costing.</p>
       </section>
 
       {admin ? (

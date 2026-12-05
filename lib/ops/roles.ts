@@ -40,6 +40,8 @@ export const opsCan = {
   dispatch: (r: string | null | undefined) => has(r, ["owner", "office", "dispatcher"]),
   /** See jobs and the rig board (sales see the jobs from their own quotes). */
   jobs: (r: string | null | undefined) => has(r, ["owner", "office", "dispatcher", "accounting", "sales"]),
+  /** Invoices, payments and QuickBooks (0141). */
+  billing: (r: string | null | undefined) => has(r, ["owner", "office", "accounting"]),
   /** Job costing: what each job really cost (0132). */
   costing: (r: string | null | undefined) => has(r, ["owner", "office", "accounting"]),
   /** Material alerts (0134): the people who read them on the OPS home page. */

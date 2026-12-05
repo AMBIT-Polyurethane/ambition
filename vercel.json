@@ -24,6 +24,10 @@
     {
       "path": "/api/health",
       "schedule": "17 * * * *"
+    },
+    {
+      "path": "/api/ops/qbo/sync",
+      "schedule": "17 * * * *"
     }
   ]
 }

@@ -10,6 +10,9 @@ import { Submit } from "@/components/forms";
 import { TopBar } from "@/components/ui";
 import { cancelJob, reopenJob, saveJobNotes } from "../../schedule/actions";
 import { JobTrips } from "./job-trips";
+import { loadJobBilling } from "@/lib/ops/billing-server";
+import { aiaRows, lastApp, nextAppNo, prevCertsOf, summaryOf, todayIso } from "@/lib/ops/billing";
+import { JobBilling } from "@/components/ops/invoices/job-billing";
 
 export const metadata = { title: "Job" };
 export const dynamic = "force-dynamic";
@@ -22,10 +25,13 @@ export default async function JobPage({ params, searchParams }: { params: Promis
   const loaded = await loadJob(supabase, id);
   if (!loaded) notFound();
   const { job, trips, lines, tripCrew } = loaded;
-  const [rigs, crew, { data: woRows }] = await Promise.all([
+  const canBill = opsCan.billing(ws.role);
+  const [rigs, crew, { data: woRows }, bill] = await Promise.all([
     loadRigs(supabase, ws.company.id, true),
     loadCrew(supabase, ws.company.id, true),
     supabase.from("ops_work_orders").select("id, trip_id, status, started_at, finished_at, issue").eq("job_id", id),
+    // Before database update 0141 the invoice tables aren't there: the card just doesn't show.
+    canBill ? loadJobBilling(supabase, ws, id).catch(() => null) : Promise.resolve(null),
   ]);
   const wos = (woRows ?? []) as { id: string; trip_id: string; status: string; started_at: string | null; finished_at: string | null; issue: string | null }[];
   const dispatch = opsCan.dispatch(ws.role);
@@ -74,6 +80,22 @@ export default async function JobPage({ params, searchParams }: { params: Promis
         </div>
 
         <aside className="col" style={{ gap: 14, minWidth: 0 }}>
+          {bill && !cancelled ? (
+            <JobBilling
+              jobId={job.id}
+              jobTitle={job.title}
+              contract={{ subtotal: bill.contract.subtotal, tax: bill.contract.tax, total: bill.contract.total }}
+              summary={summaryOf(bill.contract, bill.invoices)}
+              invoices={bill.invoices.map((i) => ({ id: i.id, number: i.number, kind: i.kind, status: i.status, total: i.total, balance: i.balance, due_date: i.due_date, app_no: i.app_no, issue_date: i.issue_date }))}
+              billing={bill.billing}
+              depositPct={bill.contract.depositPct}
+              payApp={
+                bill.billing.aia
+                  ? { rows: aiaRows(bill.contract, bill.invoices), retPct: bill.billing.retainage_pct, prevCerts: prevCertsOf(bill.invoices), prev: lastApp(bill.invoices), appNo: nextAppNo(bill.invoices), periodTo: todayIso() }
+                  : null
+              }
+            />
+          ) : null}
           {trips.some((t) => t.status !== "unscheduled" && t.status !== "cancelled") ? (
             <section className="card col" style={{ gap: 8 }}>
               <b><ClipboardCheck size={17} style={{ verticalAlign: -3, marginRight: 6 }} />Work orders</b>

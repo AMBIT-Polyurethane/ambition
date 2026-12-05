@@ -34,6 +34,9 @@ export type OpsSettings = {
   work_areas: WorkArea[];
   services: string[];
   labor: LaborRate[];
+  /** Invoices (0141): days until an invoice is due (0 = due on receipt), and the note on every invoice. */
+  invoice_terms_days: number;
+  invoice_note: string;
 };
 
 /** The pipeline. "won" and "lost" are always there and always last; the rest can be renamed or added. */
@@ -124,6 +127,8 @@ export const DEFAULT_SETTINGS: OpsSettings = {
   work_areas: DEFAULT_WORK_AREAS,
   services: DEFAULT_SERVICES,
   labor: DEFAULT_LABOR,
+  invoice_terms_days: 0,
+  invoice_note: "",
 };
 
 const arr = <T,>(v: unknown, ok: (x: unknown) => x is T): T[] | null => (Array.isArray(v) && v.every(ok) ? (v as T[]) : null);
@@ -170,6 +175,8 @@ export function settingsOf(raw: unknown): OpsSettings {
     work_areas: arr(r.work_areas, isArea) ?? DEFAULT_WORK_AREAS,
     services: arr(r.services, isStr) ?? DEFAULT_SERVICES,
     labor,
+    invoice_terms_days: Math.max(0, Math.min(120, Math.round(num(r.invoice_terms_days, 0) ?? 0))),
+    invoice_note: s("invoice_note"),
   };
 }
 
