@@ -191,8 +191,8 @@ update public.partners p
 -- Only Jeremiah at AMBIT can look at Outlaw's side (read only), and he approves its AMBIT-OPS requests.
 insert into public.partner_viewers (partner_id, email) values ('outlaw', 'jeremiah.bryant@ambitpu.com') on conflict do nothing;
 
--- Its items: AMBIT spray foam. Drums and totes are priced per customer per lb; kits and accessories per unit.
--- (Brian adds anything else he sells on his price sheet.)
+-- Its items: AMBIT spray foam sets in drums (summer and winter), priced per customer per lb. 0140 adds the gun
+-- parts and batts; Brian adds anything else he sells on his price sheet.
 insert into public.partner_items (partner_id, product_id, sku, name, description, category, unit, per_customer, basis, sort)
 select 'outlaw', pr.id, pr.sku, pr.name, pr.description, c.name, pr.unit,
        pr.unit in ('drum', 'tote'), case when pr.unit in ('drum', 'tote') then 'lb' else 'unit' end,
@@ -200,6 +200,7 @@ select 'outlaw', pr.id, pr.sku, pr.name, pr.description, c.name, pr.unit,
   from public.products pr
   left join public.categories c on c.id = pr.category_id
  where pr.active and pr.category_id = 'ambit-foam'
+   and upper(pr.sku) in ('AMB-SEAL-50', 'AMB-SEAL-50-W', 'AMB-TITE-20', 'AMB-TITE-20-W', 'AMB-ROOF-28', 'AMB-JACK')
 on conflict (partner_id, sku) do nothing;
 
 -- Purchase prices from what AMBIT charges Outlaw, where none is typed yet.

@@ -16,6 +16,8 @@ export type PartnerRow = {
   logo_url: string | null;
   color: string;
   color2: string;
+  /** Buttons and links (0140); undefined before that update. */
+  accent?: string | null;
   tagline: string | null;
   hero_title: string | null;
   hero_text: string | null;

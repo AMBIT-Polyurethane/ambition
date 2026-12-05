@@ -316,6 +316,8 @@ export type StoreInput = {
   logo_url: string | null;
   color: string;
   color2: string;
+  /** Buttons and links (0140); empty: the main color. */
+  accent?: string;
   tagline: string;
   hero_title: string;
   hero_text: string;
@@ -354,6 +356,7 @@ export async function saveStore(slug: string, s: StoreInput): Promise<DeskResult
       logo_url: logo,
       color: hex(s.color, "#2d694b"),
       color2: hex(s.color2, "#24563d"),
+      ...(s.accent !== undefined ? { accent: /^#[0-9a-f]{6}$/i.test(s.accent) ? s.accent : null } : {}),
       tagline: clean(s.tagline, 160) || null,
       hero_title: clean(s.hero_title, 160) || null,
       hero_text: clean(s.hero_text, 400) || null,

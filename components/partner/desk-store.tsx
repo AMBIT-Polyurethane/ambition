@@ -5,8 +5,10 @@ import { Check, CircleAlert, ImagePlus, LoaderCircle, Palette, Phone, Truck, Typ
 import { createClient } from "@/lib/supabase/client";
 import { toBannerImage } from "@/lib/images";
 import { saveStore, type StoreInput } from "@/app/store/desk-actions";
+import { partnerVars } from "@/lib/partner-theme";
 
-const SWATCHES = ["#2d694b", "#1f4e79", "#7a1f1f", "#3b3b3b", "#8a5a00", "#4b2d69"];
+const SWATCHES = ["#2d694b", "#1f4e79", "#7a1f1f", "#212020", "#3b3b3b", "#8a5a00", "#4b2d69"];
+const ACCENTS = ["#f7941d", "#e33527", "#2e9e5b", "#1f7ae0", "#d4a017"];
 
 /** The store's contact info (on every page and email) and its look (logo, colors, the words on the home page). */
 export function DeskStore({ slug, s: start, readOnly }: { slug: string; s: StoreInput; readOnly: boolean }) {
@@ -70,6 +72,15 @@ export function DeskStore({ slug, s: start, readOnly }: { slug: string; s: Store
           <div className="ptn-swatches">
             {SWATCHES.map((c) => <button key={c} type="button" className={s.color === c ? "on" : undefined} style={{ background: c }} onClick={() => setS({ ...s, color: c, color2: c })} aria-label={`Use ${c}`} />)}
             <label className="ptn-pick">Your own <input type="color" value={s.color} onChange={(e) => setS({ ...s, color: e.target.value, color2: e.target.value })} /></label>
+          </div>
+          <span className="adc-f"><span>Button color</span></span>
+          <div className="ptn-swatches">
+            <button type="button" className={!s.accent ? "on" : undefined} style={{ background: s.color }} onClick={() => setS({ ...s, accent: "" })} aria-label="Same as the main color" />
+            {ACCENTS.map((c) => <button key={c} type="button" className={s.accent === c ? "on" : undefined} style={{ background: c }} onClick={() => setS({ ...s, accent: c })} aria-label={`Use ${c}`} />)}
+            <label className="ptn-pick">Your own <input type="color" value={s.accent || s.color} onChange={(e) => setS({ ...s, accent: e.target.value })} /></label>
+          </div>
+          <div className="ptn-look-prev" style={{ background: s.color }}>
+            <span className="ptn-look-btn" style={{ background: s.accent || s.color, color: partnerVars({ color: s.color, color2: s.color2, accent: s.accent })["--p-on"] }}>Add to cart</span>
           </div>
         </section>
         <section className="ptn-card wide">

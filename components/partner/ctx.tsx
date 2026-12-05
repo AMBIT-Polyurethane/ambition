@@ -13,6 +13,8 @@ export type PStore = {
   logo: string | null;
   color: string;
   color2: string;
+  /** The bright color for buttons and links (0140); null: the main color does both. */
+  accent: string | null;
   /** Shipping the owner set (null: quoted on each order). */
   shipFlat: number | null;
   shipFreeOver: number | null;

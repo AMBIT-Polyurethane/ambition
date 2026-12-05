@@ -32,7 +32,7 @@ export function partnerWrap(p: PartnerRow, origin: string, right: string, inner:
   return `<!doctype html><html><body style="margin:0;padding:0;background:#f4f4f2;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f2;padding:24px 0;"><tr><td align="center">
 <table role="presentation" width="680" cellpadding="0" cellspacing="0" style="max-width:680px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;color:#0a0a0b;">
-<tr><td style="background:${color};padding:18px 24px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<tr><td style="background:${color};padding:18px 24px;${p.accent && /^#[0-9a-f]{6}$/i.test(p.accent) ? `border-bottom:4px solid ${p.accent};` : ""}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
 <td style="vertical-align:middle;">${head}</td><td align="right" style="vertical-align:middle;font-size:12px;color:#ffffff;opacity:.85;">${esc(right)}</td></tr></table></td></tr>
 <tr><td style="padding:24px;">${inner}</td></tr>
 <tr><td style="padding:14px 24px;background:#fafafa;border-top:1px solid #eee;font-size:11px;color:#71717a;">${contact}</td></tr>
