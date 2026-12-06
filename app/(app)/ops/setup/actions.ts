@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireOps } from "@/lib/ops/server";
-import { opsCan } from "@/lib/ops/roles";
+import { opsCan, opsRoleLabel } from "@/lib/ops/roles";
 import { RIG_COLORS } from "@/lib/ops/schedule";
 import { RIG_BODIES, RIG_TYPES, cleanMachines, type Machine } from "@/lib/ops/machines";
 import { syncRigMachines } from "@/lib/ops/equipment-server";
@@ -156,11 +156,14 @@ export async function saveInstaller(input: InstallerInput): Promise<Res> {
 
   // Their own login (time clock and work orders). In a private beta they sign the NDA first.
   let note: string | undefined;
-  if (fresh && input.invite && email) {
+  if (fresh && input.invite && email && email === profile.email.toLowerCase()) {
+    // Owners often spray too: putting yourself on the installer list never touches your own login.
+    note = `That's your email, so no invite went out. You keep your ${opsRoleLabel(ws.role)} login, and you're on the installer list for scheduling and pay.`;
+  } else if (fresh && input.invite && email) {
     const role = input.login_role === "crew_lead" ? "crew_lead" : "crew";
     const { token, hash } = newToken();
     const { data: invId, error } = await supabase.rpc("ops_invite", { p_email: email, p_name: name, p_phone: row.phone, p_role: role, p_location: null, p_hash: hash });
-    if (error) note = `Saved, but the login invite didn't go out: ${error.message}`;
+    if (error) note = /already has a login|your own email/.test(error.message) ? `Saved. ${error.message}` : `Saved, but the login invite didn't go out: ${error.message}`;
     else if (!invId) note = "Saved. They already have a login, so they're on the team now.";
     else {
       const origin = await currentOrigin();

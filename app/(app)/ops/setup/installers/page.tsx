@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 /** Setup step 2 (0134): installers, what they do in a day, how they're paid, and their own logins. */
 export default async function SetupInstallersPage() {
-  const { supabase, ws } = await requireOps(opsCan.manage);
+  const { supabase, profile, ws } = await requireOps(opsCan.manage);
   await supabase.rpc("ops_crew_sync");
   const [s, { data: bco }] = await Promise.all([
     loadSetup(supabase, ws.company.id, ws.company.ops_settings),
@@ -20,7 +20,7 @@ export default async function SetupInstallersPage() {
     <main className="shell">
       <TopBar title="Set up your installers" back="/ops/setup/rigs" />
       <SetupSteps now="installers" done={s.done} />
-      <InstallerSetup installers={s.installers} beta={!!bco?.ops_beta} next="/ops/setup/yields" />
+      <InstallerSetup installers={s.installers} beta={!!bco?.ops_beta} next="/ops/setup/yields" me={profile.email} />
     </main>
   );
 }

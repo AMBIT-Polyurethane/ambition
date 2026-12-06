@@ -106,7 +106,7 @@ function PayTable({ pay, onChange }: { pay: CrewPay; onChange: (p: CrewPay) => v
 const paySummary = (p: CrewPay | null) =>
   !p ? "Pay not set" : p.pay_type === "hourly" ? `Hourly${p.hourly_rate ? ` $${p.hourly_rate}/hr` : ""}` : `${payTypeLabel(p.pay_type)} · ${p.rates.filter((r) => r.rate > 0).length} rate${p.rates.length === 1 ? "" : "s"}`;
 
-export function InstallerSetup({ installers, beta, next }: { installers: SavedInstaller[]; beta: boolean; next: string }) {
+export function InstallerSetup({ installers, beta, next, me = "" }: { installers: SavedInstaller[]; beta: boolean; next: string; me?: string }) {
   const router = useRouter();
   const [f, setF] = useState<InstallerInput>(BLANK);
   const [open, setOpen] = useState(!installers.length);
@@ -161,7 +161,11 @@ export function InstallerSetup({ installers, beta, next }: { installers: SavedIn
             <label className="field"><span className="label">Email</span><input className="input" type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} maxLength={120} /></label>
             <label className="field"><span className="label">Cell</span><input className="input" inputMode="tel" value={f.phone} onChange={(e) => set({ phone: e.target.value })} maxLength={30} /></label>
           </div>
-          {!f.id && f.email.includes("@") ? (
+          {!f.id && f.email.includes("@") && me && f.email.trim().toLowerCase() === me.toLowerCase() ? (
+            <div className="setup-invite">
+              <span className="small muted">That&apos;s your own email. You keep your own login as it is; this just puts you on the installer list for scheduling and pay.</span>
+            </div>
+          ) : !f.id && f.email.includes("@") ? (
             <div className="setup-invite">
               <label className="check"><input type="checkbox" checked={f.invite} onChange={(e) => set({ invite: e.target.checked })} /> Send them their own login</label>
               {f.invite ? (
