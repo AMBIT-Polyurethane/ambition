@@ -6,6 +6,7 @@ import Papa from "papaparse";
 import { CircleCheck, FileSpreadsheet, TriangleAlert, Upload } from "lucide-react";
 import { existingContacts, importCustomers, type ImportRow } from "../../crm-actions";
 import { digits, phoneText } from "@/lib/ops/crm";
+import { isXls, readXls } from "@/lib/xls-read";
 
 // AMBIT-OPS: bring a customer list in from a spreadsheet. Columns are matched automatically (and can be
 // changed), every row is shown first, and repeats (same phone or email) are skipped unless kept.
@@ -29,15 +30,37 @@ type Key = (typeof FIELDS)[number]["key"];
 const norm = (s: string) => s.trim().toLowerCase().replace(/[_\-.]+/g, " ").replace(/\s+/g, " ");
 const cell = (v: unknown) => (v === null || v === undefined ? "" : v instanceof Date ? v.toISOString().slice(0, 10) : String(v)).trim();
 
+/** A spreadsheet, whatever its name says: old Excel (.xls, QuickBooks Desktop), new Excel (.xlsx), a web-page table
+ * saved as .xls, or CSV. The first sheet with rows in it. */
 async function readFile(file: File): Promise<string[][]> {
-  if (/\.xlsx$/i.test(file.name)) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (isXls(bytes)) {
+    const sheets = readXls(bytes);
+    return (sheets.find((s) => s.rows.length > 1) ?? sheets[0])?.rows ?? [];
+  }
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
     const { default: readXlsxFile } = await import("read-excel-file/browser");
     const sheets = await readXlsxFile(file);
     const best = sheets.find((s) => (s.data as unknown[][]).length > 1) ?? sheets[0];
     return (best.data as unknown[][]).map((r) => r.map(cell));
   }
-  const text = await file.text();
+  const text = new TextDecoder().decode(bytes).replace(/^\uFEFF/, "");
+  if (/^\s*<(!doctype|html|table|\?xml)/i.test(text) && /<table/i.test(text)) {
+    const doc = new DOMParser().parseFromString(text, "text/html");
+    return Array.from(doc.querySelectorAll("table tr")).map((tr) => Array.from(tr.querySelectorAll("th,td")).map((td) => (td.textContent ?? "").trim()));
+  }
   return (Papa.parse<string[]>(text, { header: false, skipEmptyLines: true }).data as string[][]).map((r) => r.map(cell));
+}
+
+/** Words that mean a business, not a person (QuickBooks puts the same name in Name and Company for both). */
+const BIZ = /\b(llc|l\.l\.c|inc|incorporated|corp|corporation|co|company|ltd|lp|llp|pllc|group|homes?|builders?|building|construction|contracting|contractors?|remodel(ing)?|roofing|insulation|properties|property|realty|real estate|development|developers?|enterprises?|services?|supply|store|church|school|district|county|city of|farms?|ranch|studios?|shop|center|association|club|hotel|motel|restaurant|cafe|bank|clinic|hospital|apartments?|management|investments?|holdings|industries|manufacturing|electric|plumbing|hvac|heating|cooling|mechanical|trucking|ministries|academy|university|college|foundation)\b/i;
+
+/** QuickBooks keeps the whole billing block in one cell ("Dave\r\n15153 Lincoln Way"): keep the street lines. */
+function cleanStreet(raw: string) {
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) return raw.trim();
+  const start = lines.findIndex((l) => /^\d|^(p\.?\s*o\.?\s*box|po#?\s*box|rr\b|hc\b|route|rt\.?\s*\d)/i.test(l));
+  return (start >= 0 ? lines.slice(start) : lines).join(", ");
 }
 
 /** The header row is the first one in the top 10 with two or more names we recognize. */
@@ -83,12 +106,13 @@ export function CustomerImport() {
           const i = header.findIndex((c) => (fl.alias as readonly string[]).includes(norm(c)));
           auto[fl.key] = i;
         }
+        if (!Object.values(auto).some((i) => i >= 0)) setError("We couldn't tell which column is which. Pick them under Match the columns.");
         setHead(header);
         setBody(grid.slice(h + 1).filter((r) => r.some((c) => c)));
         setMap(auto);
         setKnown({ phones: new Set(ex.phones), emails: new Set(ex.emails) });
       } catch {
-        setError("Couldn't read that file. Save it as .xlsx or .csv and try again.");
+        setError("Couldn't read that file. Open it in Excel, save it as .xlsx or .csv, and try again.");
       }
     });
   };
@@ -103,8 +127,9 @@ export function CustomerImport() {
       const company = get(r, "company_name");
       const person = [first, last].filter(Boolean).join(" ");
       const name = get(r, "name") || person || company;
-      const kind: "person" | "company" = !person && company && (!get(r, "name") || get(r, "name") === company) ? "company" : "person";
-      let street = get(r, "street");
+      // Same name in Name and Company (QuickBooks does that for everyone): a company only if it reads like one.
+      const kind: "person" | "company" = !person && company && (!get(r, "name") || get(r, "name") === company) && (get(r, "name") !== company || BIZ.test(company)) ? "company" : "person";
+      let street = cleanStreet(get(r, "street"));
       let city = get(r, "city");
       let state = get(r, "state");
       let zip = get(r, "zip");
@@ -127,7 +152,7 @@ export function CustomerImport() {
         kind,
         first_name: kind === "person" ? first || undefined : undefined,
         last_name: kind === "person" ? last || undefined : undefined,
-        company_name: company || undefined,
+        company_name: company && !(kind === "person" && company === name) ? company : undefined,
         email: email || undefined,
         phone: phone || undefined,
         street: street || undefined,
@@ -168,10 +193,10 @@ export function CustomerImport() {
   return (
     <div className="col" style={{ gap: 14 }}>
       <label className="ops-drop">
-        <input type="file" accept=".xlsx,.csv,text/csv" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+        <input type="file" accept=".xlsx,.xls,.csv,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={(e) => onFile(e.target.files?.[0])} />
         <FileSpreadsheet size={26} />
         <b>{file || "Choose a spreadsheet"}</b>
-        <span className="tiny faint">{pending && !body.length ? "Reading…" : ".xlsx or .csv, up to 5,000 customers"}</span>
+        <span className="tiny faint">{pending && !body.length ? "Reading…" : "Excel (.xlsx or .xls) or .csv, up to 5,000 customers"}</span>
         <span className="btn sm dark"><Upload size={15} /> {file ? "Choose a different file" : "Choose file"}</span>
       </label>
       {error ? <div className="alert err small" role="alert">{error}</div> : null}
