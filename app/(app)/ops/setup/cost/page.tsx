@@ -18,7 +18,9 @@ export default async function SetupCostPage({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const { supabase, ws } = await requireOps(opsCan.manage);
   const [s, book, services] = await Promise.all([loadSetup(supabase, ws.company.id, ws.company.ops_settings), loadCostBook(supabase, ws.company.id), loadServices(supabase, ws.company.id)]);
-  const tab = (TABS.some((t) => t.key === sp.tab) ? sp.tab : "foam") as TabKey;
+  // Built-in tabs, plus one per category of their own ("cat:<key>").
+  const ownCat = sp.tab?.startsWith("cat:") && (ws.settings.product_categories ?? []).some((c) => `cat:${c.key}` === sp.tab);
+  const tab = (TABS.some((t) => t.key === sp.tab) || ownCat ? sp.tab : "foam") as TabKey | `cat:${string}`;
   const own = ((ws.company.ops_settings ?? {}) as { cost_hub_labor?: string }).cost_hub_labor === "own";
   return (
     <main className="shell wide">

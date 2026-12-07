@@ -7,7 +7,7 @@ import type { ProductCategory } from "@/lib/ops/defaults";
 import { Note, useSave } from "./shared";
 
 /** The contractor's own product categories: add, rename, remove (its items move to Other). */
-export function CategoriesCard({ categories, counts, canEdit }: { categories: ProductCategory[]; counts: Record<string, number>; canEdit: boolean }) {
+export function CategoriesCard({ categories, counts, canEdit, only }: { categories: ProductCategory[]; counts: Record<string, number>; canEdit: boolean; only?: boolean }) {
   const { pending, msg, run } = useSave();
   const [name, setName] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -15,8 +15,8 @@ export function CategoriesCard({ categories, counts, canEdit }: { categories: Pr
   return (
     <section className="card col" style={{ gap: 10 }}>
       <div className="row between">
-        <b>Your product categories</b>
-        <span className="tiny faint">Beside Spray foam, Fiberglass, Cellulose and the rest</span>
+        <b>{only ? "This category" : "Your product categories"}</b>
+        <span className="tiny faint">{only ? "Rename it, or remove it (its items move to Other)" : "Each gets its own tab above"}</span>
       </div>
       {categories.length ? (
         <div className="col" style={{ gap: 6 }}>
@@ -56,7 +56,7 @@ export function CategoriesCard({ categories, counts, canEdit }: { categories: Pr
       ) : (
         <span className="small muted">None yet. Add one here, or with &ldquo;+ New category&rdquo; when you add an item.</span>
       )}
-      {canEdit ? (
+      {canEdit && !only ? (
         <div className="row" style={{ gap: 8 }}>
           <input className="input sm grow" value={name} onChange={(e) => setName(e.target.value)} placeholder="Radiant barrier" maxLength={40} aria-label="New category name" />
           <button type="button" className="btn sm" disabled={pending || !name.trim()} onClick={() => run(() => addCategory(name), "Category added.", (r) => r.ok && setName(""))}><Plus size={15} /> Add a category</button>

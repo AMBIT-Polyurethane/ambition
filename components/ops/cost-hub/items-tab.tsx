@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { LABOR_UNITS, categoryLabel, chartOf, itemMargin, perSqft, priceAt, stockCost, usesChart, type CostBook, type HubProduct } from "@/lib/ops/cost-hub";
 import type { ProductCategory, WorkArea } from "@/lib/ops/defaults";
-import { CategoriesCard } from "./categories";
 import { ItemDialog } from "./item-dialog";
 import { m2, m3, int } from "./shared";
 
@@ -12,14 +11,17 @@ import { m2, m3, int } from "./shared";
 export const isOtherItem = (p: HubProduct) => p.active && p.item_type === "product" && !p.kind.startsWith("foam") && p.family !== "batt" && p.kind !== "batt" && p.family !== "loose_fg" && p.family !== "loose_cell";
 const unitLabel = (u: string | null) => LABOR_UNITS.find((x) => x.key === u)?.label.replace("per ", "") ?? u ?? "unit";
 
-export function ItemsTab({ book, canEdit, services, areas, categories = [] }: { book: CostBook; canEdit: boolean; services?: boolean; areas?: WorkArea[]; categories?: ProductCategory[] }) {
+/** A list of items with their costs. `filter` picks which (default: the Air seal, mesh & poly tab's), `addCategory`
+ * presets the category of an item added from here. */
+export function ItemsTab({ book, canEdit, services, areas, categories = [], filter, title, note, addCategory }: { book: CostBook; canEdit: boolean; services?: boolean; areas?: WorkArea[]; categories?: ProductCategory[]; filter?: (p: HubProduct) => boolean; title?: string; note?: string; addCategory?: string }) {
   const [edit, setEdit] = useState<HubProduct | null | "new">(null);
-  const list = book.products.filter((p) => (services ? p.active && p.item_type === "service" : isOtherItem(p)));
+  const list = book.products.filter((p) => (services ? p.active && p.item_type === "service" : filter ? filter(p) : isOtherItem(p)));
   const cat = (k: string | null) => categoryLabel(k, categories);
   return (
     <div className="col" style={{ gap: 14 }}>
+      {title ? <b>{title}</b> : null}
       <span className="small muted">
-        {services
+        {note ? note : services
           ? "Services are labor plus overhead, per unit (sq ft, hour, job…). They go on quotes and in packages like any product."
           : "Products priced by the sq ft they cover: caulk, can foam, mesh, poly, coatings and supplies. Labor is per sq ft unless you pick another unit."}
       </span>
@@ -79,8 +81,7 @@ export function ItemsTab({ book, canEdit, services, areas, categories = [] }: { 
           </div>
         ) : null}
       </section>
-      {!services ? <CategoriesCard categories={categories} counts={Object.fromEntries(categories.map((c) => [c.key, book.products.filter((p) => p.active && p.category === c.key).length]))} canEdit={canEdit} /> : null}
-      {edit ? <ItemDialog item={edit === "new" ? null : edit} type={services ? "service" : "product"} areas={areas} depths={book.depths} categories={categories} onClose={() => setEdit(null)} /> : null}
+      {edit ? <ItemDialog item={edit === "new" ? null : edit} type={services ? "service" : "product"} areas={areas} depths={book.depths} categories={categories} startCategory={addCategory} onClose={() => setEdit(null)} /> : null}
     </div>
   );
 }

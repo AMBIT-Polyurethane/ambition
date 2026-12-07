@@ -47,13 +47,13 @@ function fromProduct(p: HubProduct | null, type: "product" | "service"): ItemInp
  * Add item / edit item: an installed product (bought, stocked, covers, labor) or a service (labor + overhead).
  * From a quote: `onSaved` gets the new item's id (the quote adds it as a line), `areas` shows the proposal wording.
  */
-export function ItemDialog({ item, type, onClose, onSaved, areas, startName, title, depths = [], categories = [] }: { item: HubProduct | null; type: "product" | "service"; onClose: () => void; onSaved?: (id: string) => void; areas?: WorkArea[]; startName?: string; title?: string; depths?: HubDepth[]; categories?: ProductCategory[] }) {
+export function ItemDialog({ item, type, onClose, onSaved, areas, startName, title, depths = [], categories = [], startCategory }: { item: HubProduct | null; type: "product" | "service"; onClose: () => void; onSaved?: (id: string) => void; areas?: WorkArea[]; startName?: string; title?: string; depths?: HubDepth[]; categories?: ProductCategory[]; startCategory?: string }) {
   // The contractor's own categories, plus any added from here (before the page reloads them).
   const [cats, setCats] = useState<ProductCategory[]>(categories);
   const [newCat, setNewCat] = useState<string | null>(null);
   const [catErr, setCatErr] = useState<string | null>(null);
   const [catBusy, setCatBusy] = useState(false);
-  const [f, setF] = useState<ItemInput>(() => ({ ...fromProduct(item, type), ...(startName && !item ? { name: startName } : {}) }));
+  const [f, setF] = useState<ItemInput>(() => ({ ...fromProduct(item, type), ...(startName && !item ? { name: startName } : {}), ...(startCategory && !item && type === "product" ? { category: startCategory, margin_pct: String(marginDefault(startCategory)) } : {}) }));
   // Proposal wording (0144): sent only when changed, so the dialog still saves before that update is run.
   const [texts, setTexts] = useState<AreaTexts>(() => item?.area_descriptions ?? {});
   const [textsChanged, setTextsChanged] = useState(false);
