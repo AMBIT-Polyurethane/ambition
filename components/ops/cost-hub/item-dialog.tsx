@@ -2,11 +2,12 @@
 
 import { useMemo, useState } from "react";
 import { X } from "lucide-react";
-import { CATEGORIES, LABOR_UNITS, UNITS, buyCost, itemMargin, marginDefault, priceAt, type HubProduct } from "@/lib/ops/cost-hub";
+import { CATEGORIES, FOAM_COMMON, LABOR_UNITS, UNITS, buyCost, itemMargin, marginDefault, priceAt, type HubDepth, type HubProduct } from "@/lib/ops/cost-hub";
 import { removeItem, saveItem, type ItemInput } from "@/app/(app)/ops/cost-hub/actions";
 import type { WorkArea } from "@/lib/ops/defaults";
 import type { AreaTexts } from "@/lib/ops/area-text";
 import { AreaTextFields } from "./area-texts";
+import { ChartDialog, startRows, type ChartIn } from "./chart-dialog";
 import { Note, NumIn, m2, m3, num, s, useSave } from "./shared";
 
 const BIG = ["case", "box", "bundle", "pallet", "pack"];
@@ -46,7 +47,7 @@ function fromProduct(p: HubProduct | null, type: "product" | "service"): ItemInp
  * Add item / edit item: an installed product (bought, stocked, covers, labor) or a service (labor + overhead).
  * From a quote: `onSaved` gets the new item's id (the quote adds it as a line), `areas` shows the proposal wording.
  */
-export function ItemDialog({ item, type, onClose, onSaved, areas, startName, title }: { item: HubProduct | null; type: "product" | "service"; onClose: () => void; onSaved?: (id: string) => void; areas?: WorkArea[]; startName?: string; title?: string }) {
+export function ItemDialog({ item, type, onClose, onSaved, areas, startName, title, depths = [] }: { item: HubProduct | null; type: "product" | "service"; onClose: () => void; onSaved?: (id: string) => void; areas?: WorkArea[]; startName?: string; title?: string; depths?: HubDepth[] }) {
   const [f, setF] = useState<ItemInput>(() => ({ ...fromProduct(item, type), ...(startName && !item ? { name: startName } : {}) }));
   // Proposal wording (0144): sent only when changed, so the dialog still saves before that update is run.
   const [texts, setTexts] = useState<AreaTexts>(() => item?.area_descriptions ?? {});
@@ -58,6 +59,30 @@ export function ItemDialog({ item, type, onClose, onSaved, areas, startName, tit
   const service = f.item_type === "service";
   const foam = !service && f.category === "foam";
   const insul = !service && ["fiberglass", "cellulose", "rock_wool"].includes(f.category);
+  const batt = insul && f.labor_from === "batt";
+
+  // Coverage chart (0145): the rows saved for this item. Spray foam has a row for every 1/4"; the chart shows the
+  // common depths and any depth with its own numbers.
+  const savedChart = useMemo<ChartIn[]>(() => {
+    if (!item) return [];
+    const isFoam = item.kind.startsWith("foam");
+    const common = isFoam ? (item.kind === "foam_oc" ? FOAM_COMMON.oc : FOAM_COMMON.cc) : [];
+    return depths
+      .filter((d) => d.product_id === item.id && (!isFoam || d.labor_sqft !== null || (d.coverage_sqft ?? null) !== null || common.some((c) => Math.abs(c - d.depth_in) < 0.001)))
+      .sort((a, b) => a.depth_in - b.depth_in)
+      .map((d) => ({ depth: String(d.depth_in), r: d.r_value === null ? "" : String(d.r_value), labor: d.labor_sqft === null ? "" : String(d.labor_sqft), coverage: d.coverage_sqft === null || d.coverage_sqft === undefined ? "" : String(d.coverage_sqft) }));
+  }, [item, depths]);
+  const [chart, setChart] = useState<ChartIn[] | null>(null); // null: not opened (left as saved)
+  const [chartOpen, setChartOpen] = useState(false);
+  const rowsNow = chart ?? savedChart;
+  const hasChart = !foam && rowsNow.length > 0;
+  const chartSummary = (() => {
+    const rs = rowsNow.map((r) => Number(r.r)).filter((x) => x > 0);
+    const ds = rowsNow.map((r) => Number(r.depth)).filter((x) => x > 0);
+    if (rs.length) return `R-${Math.min(...rs)} to R-${Math.max(...rs)}`;
+    if (ds.length) return `${Math.min(...ds)}" to ${Math.max(...ds)}"`;
+    return "";
+  })();
 
   const calc = useMemo(() => {
     const cost = num(f.buy_cost);
@@ -177,11 +202,16 @@ export function ItemDialog({ item, type, onClose, onSaved, areas, startName, tit
             {f.buy_unit !== f.stock_unit && calc.stock !== null ? <span className="tiny faint">Cost per {f.stock_unit}: <b>{m2(calc.stock)}</b></span> : null}
             <div className="ch-grid">
               {foam ? (
-                <label className="field"><span className="label">Yield per set (board ft)</span><NumIn value={f.yield_bf ?? ""} onChange={set("yield_bf")} label="Yield" width={90} /></label>
-              ) : f.labor_from !== "loose" ? (
+                <>
+                  <label className="field"><span className="label">Yield per set (board ft)</span><NumIn value={f.yield_bf ?? ""} onChange={set("yield_bf")} label="Yield" width={90} /></label>
+                  {!item || item.labor_unit === "set" ? (
+                    <label className="field"><span className="label">Labor per set</span><NumIn value={f.labor_rate} onChange={set("labor_rate")} label="Labor per set" pre="$" width={80} placeholder="475" /></label>
+                  ) : null}
+                </>
+              ) : hasChart ? null : f.labor_from !== "loose" ? (
                 <label className="field"><span className="label">Covers (sq ft per {f.stock_unit || "unit"})</span><NumIn value={f.coverage} onChange={set("coverage")} label="Sq ft per stocked unit" width={90} placeholder={f.category === "poly" ? "Your roll size" : "45"} /></label>
               ) : null}
-              {!foam && f.labor_from === "own" ? (
+              {!foam && f.labor_from === "own" && !hasChart ? (
                 <>
                   <label className="field"><span className="label">Labor</span><NumIn value={f.labor_rate} onChange={set("labor_rate")} label="Labor" pre="$" width={80} placeholder="–" /></label>
                   <label className="field">
@@ -198,10 +228,24 @@ export function ItemDialog({ item, type, onClose, onSaved, areas, startName, tit
               <label className="field"><span className="label">Waste</span><NumIn value={f.waste_pct} onChange={set("waste_pct")} label="Waste" post="%" width={56} /></label>
               <label className="field"><span className="label">Margin</span><NumIn value={f.margin_pct} onChange={set("margin_pct")} label="Margin" post="%" width={56} /></label>
             </div>
-            {foam ? <span className="tiny faint">Foam labor is set on the Spray foam tab ($475 a set to start). Depths 1/4&quot; apart are added for you.</span> : null}
+            {foam ? <span className="tiny faint">{!item || item.labor_unit === "set" ? "Labor per set covers every depth (each depth's labor per sq ft is worked out from it and the yield). " : "This foam's labor is set on the Spray foam tab. "}Depths 1/4&quot; apart are added for you.</span> : null}
             {f.labor_from === "batt" ? <span className="tiny faint">Labor comes from the R-{f.r_value || "?"} row on the Batts tab.</span> : null}
             {f.labor_from === "loose" ? <span className="tiny faint">Coverage and labor come from the R-value rows on the Blown-in tab.</span> : null}
-            {calc.material !== null && calc.cost !== null ? (
+            {!batt ? (
+              <div className="ch-chart-ask">
+                <span className="grow small">
+                  {hasChart ? (
+                    <>Coverage chart: <b>{rowsNow.length} row{rowsNow.length === 1 ? "" : "s"}</b>{chartSummary ? ` (${chartSummary})` : ""}. Coverage and labor come from the row each quote line picks.</>
+                  ) : foam ? (
+                    <><b>Coverage chart:</b> every depth is priced from the yield{chart ? ` (${rowsNow.length} depth${rowsNow.length === 1 ? "" : "s"} with your own numbers)` : ""}. Open it to set your own R-value, labor or coverage at a depth.</>
+                  ) : (
+                    <><b>Does this product need a coverage chart?</b> For loose fill and anything whose coverage and labor change with the depth or R-value.</>
+                  )}
+                </span>
+                <button type="button" className="btn sm dark" onClick={() => setChartOpen(true)}>{hasChart || foam ? "Open the coverage chart" : "Set up a coverage chart"}</button>
+              </div>
+            ) : null}
+            {calc.material !== null && calc.cost !== null && !hasChart ? (
               <div className="ch-sum">Per sq ft: material <b>{m3(calc.material)}</b> (with {f.waste_pct || 0}% waste){f.labor_unit === "sqft" && f.labor_from === "own" ? <> + labor <b>{m3(num(f.labor_rate) ?? 0)}</b></> : null} = cost <b>{m3(calc.cost)}</b> · price at {calc.margin}% <b>{m2(calc.price ?? 0)}</b></div>
             ) : null}
           </>
@@ -227,6 +271,24 @@ export function ItemDialog({ item, type, onClose, onSaved, areas, startName, tit
             <AreaTextFields kind={service ? "service" : foam ? f.foam_kind ?? "foam_oc" : f.category} areas={areas} value={texts} onChange={(v) => { setTexts(v); setTextsChanged(true); }} />
           </details>
         ) : null}
+        {chartOpen ? (
+          <ChartDialog
+            name={f.name}
+            unit={f.stock_unit}
+            foam={foam ? f.foam_kind ?? "foam_oc" : null}
+            yieldBf={num(f.yield_bf ?? "")}
+            laborSet={foam ? num(f.labor_rate) : null}
+            unitCost={calc.stock}
+            wastePct={num(f.waste_pct) ?? 0}
+            marginPct={num(f.margin_pct) ?? 0}
+            rows={rowsNow.length ? rowsNow : startRows(foam ? f.foam_kind ?? "foam_oc" : "", f.category)}
+            onSave={(rows) => {
+              setChart(rows);
+              setChartOpen(false);
+            }}
+            onClose={() => setChartOpen(false)}
+          />
+        ) : null}
         <Note msg={msg} />
         <div className="row wrap" style={{ gap: 8 }}>
           <button
@@ -234,7 +296,13 @@ export function ItemDialog({ item, type, onClose, onSaved, areas, startName, tit
             className="btn"
             disabled={pending}
             onClick={() =>
-              run(() => saveItem(textsChanged ? { ...f, area_texts: texts } : f), onSaved ? (service ? "Service saved to your Cost HUB." : "Item saved to your Cost HUB.") : service ? "Service saved." : "Item saved.", (r) => {
+              run(() => saveItem({
+                ...f,
+                ...(foam && (!item || item.labor_unit === "set") ? { labor_unit: "set" } : {}),
+                ...(hasChart && f.labor_from === "loose" ? { labor_from: "own" as const } : {}),
+                ...(textsChanged ? { area_texts: texts } : {}),
+                ...(chart ? { chart, chart_remove: savedChart.map((r) => Number(r.depth)).filter((d) => !chart.some((c) => Math.abs(Number(c.depth) - d) < 0.001)) } : {}),
+              }), onSaved ? (service ? "Service saved to your Cost HUB." : "Item saved to your Cost HUB.") : service ? "Service saved." : "Item saved.", (r) => {
                 if (!r.ok) return;
                 if (onSaved && "id" in r && r.id) onSaved(r.id);
                 onClose();

@@ -48,7 +48,7 @@ import { atticRs, chartFor, wallFramings } from "@/lib/ops/coverage";
 import { ItemDialog } from "@/components/ops/cost-hub/item-dialog";
 import { addWorkArea, saveAreaText, saveServiceText } from "@/app/(app)/ops/cost-hub/actions";
 import { ANY_AREA, areaTemplate, toTemplate } from "@/lib/ops/area-text";
-import { FAMILY_LABEL, FOAM_COMMON, ccR, fillDescription, itemMargin, ocR, packageMath, perSqft, priceAt, proposalName, type CostBook, type HubProduct, type ServiceTemplate } from "@/lib/ops/cost-hub";
+import { FAMILY_LABEL, FOAM_COMMON, ccR, chartOf, chartRow, chartStart, usesChart, fillDescription, itemMargin, ocR, packageMath, perSqft, priceAt, proposalName, type CostBook, type HubProduct, type ServiceTemplate } from "@/lib/ops/cost-hub";
 import type { LaborRate, WorkArea } from "@/lib/ops/defaults";
 import { addressLine } from "@/lib/ops/crm";
 import { dateShort, dateTime } from "@/lib/format";
@@ -438,14 +438,18 @@ export function QuoteEditor(props: {
     }
     const hp = hubOf(p?.id ?? null);
     if (hp && (hp.item_type === "service" || hp.kind === "coverage")) {
+      // A product with its own coverage chart starts on its R-38 row (or its first).
+      const row = book && usesChart(book, hp) ? chartStart(chartOf(book, hp.id)) : null;
       const l = newLine({
         id: crypto.randomUUID(),
         option_id: addon ? null : optId,
         kind: hp.kind,
         product_id: hp.id,
         name: (ownName ? null : hp.description) || hp.name,
-        measure: hp.item_type === "service" ? (hp.labor_unit === "lf" ? "lf" : measureFor("service", hp.labor_unit)) : hp.sqft_per_unit ? "sqft" : "each",
+        measure: hp.item_type === "service" ? (hp.labor_unit === "lf" ? "lf" : measureFor("service", hp.labor_unit)) : hp.sqft_per_unit || row ? "sqft" : "each",
         area_code: area,
+        depth_in: row?.depth_in ?? null,
+        r_value: row?.r_value ?? null,
       });
       l.description = prodText(l) ?? l.description;
       addLines([l]);
@@ -665,6 +669,31 @@ export function QuoteEditor(props: {
               </div>
             ) : null}
 
+            {(() => {
+              const rows = hp && book && usesChart(book, hp) ? chartOf(book, hp.id) : [];
+              if (!rows.length) return null;
+              const row = chartRow(rows, l.depth_in, l.r_value);
+              return (
+                <label className="field" style={{ maxWidth: 420 }}>
+                  <span className="label">Depth / R-value (its coverage chart)</span>
+                  <select
+                    className="select sm"
+                    value={row?.id ?? ""}
+                    onChange={(e) => {
+                      const r = rows.find((x) => x.id === e.target.value);
+                      if (r) setLine(l.id, { depth_in: r.depth_in, r_value: r.r_value });
+                    }}
+                  >
+                    {!row ? <option value="">Pick one</option> : null}
+                    {rows.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.r_value ? `R-${r.r_value} · ` : ""}{r.depth_in}&quot;{r.coverage_sqft ? ` · ${r.coverage_sqft} sq ft per ${hp?.unit ?? "unit"}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              );
+            })()}
             {kind === "blown" ? (
               <BlownFields l={l} chart={chartFor(p?.coverage_key ?? null)} set={(patch) => setLine(l.id, patch)} hub={book && hp?.family ? { book, family: hp.family } : null} />
             ) : null}
@@ -1109,6 +1138,7 @@ export function QuoteEditor(props: {
           item={null}
           type={newItem.type}
           areas={workAreas}
+          depths={book?.depths ?? []}
           startName={newItem.name}
           title={newItem.type === "service" ? "New service (saves to your Cost HUB)" : "New product (saves to your Cost HUB)"}
           onClose={() => setNewItem(null)}
@@ -1289,6 +1319,11 @@ function Picker({ products, book, services, addon, areas, area, setArea, onPick,
   const perSq = (p: QProduct) => {
     const hp = book?.products.find((x) => x.id === p.id) as HubProduct | undefined;
     if (!book || !hp || hp.kind.startsWith("foam") || hp.family) return null;
+    if (usesChart(book, hp)) {
+      const rows = chartOf(book, hp.id);
+      const rs = rows.map((r) => r.r_value).filter((x): x is number => !!x);
+      return `Coverage chart: ${rs.length ? `R-${Math.min(...rs)} to R-${Math.max(...rs)}` : `${rows[0].depth_in}" to ${rows[rows.length - 1].depth_in}"`}`;
+    }
     if (hp.item_type === "service") return `${money((hp.labor_rate ?? 0) + (hp.overhead ?? 0))}/${hp.labor_unit === "sqft" ? "sq ft" : hp.labor_unit ?? "unit"} cost`;
     const ps = perSqft(book, hp);
     return ps.material + ps.labor ? `${money(ps.material + ps.labor)}/sq ft cost · ${money(priceAt(ps.material + ps.labor, itemMargin(hp)))} at ${itemMargin(hp)}%` : null;

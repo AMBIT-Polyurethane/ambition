@@ -80,7 +80,7 @@ export function CostHub({ book, tab, base, canEdit, own, services = [], areas = 
       {tab === "items" ? <ItemsTab book={book} canEdit={canEdit} areas={areas} /> : null}
       {tab === "services" ? <ServicesTab book={book} canEdit={canEdit} services={services} areas={areas} /> : null}
       {tab === "packages" ? <PackagesTab book={book} canEdit={canEdit} /> : null}
-      {add ? <ItemDialog item={null} type={tab === "services" ? "service" : "product"} areas={areas} onClose={() => setAdd(false)} /> : null}
+      {add ? <ItemDialog item={null} type={tab === "services" ? "service" : "product"} areas={areas} depths={book.depths} onClose={() => setAdd(false)} /> : null}
     </div>
   );
 }

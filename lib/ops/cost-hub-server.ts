@@ -52,12 +52,12 @@ export function toHub(r: Record<string, unknown>): HubProduct {
 export async function loadCostBook(supabase: SupabaseClient, companyId: string): Promise<CostBook> {
   const [{ data: p }, { data: d }, { data: r }, { data: k }, { data: ki }] = await Promise.all([
     supabase.from("ops_products").select("*").eq("company_id", companyId).order("sort").order("name"),
-    supabase.from("ops_cost_depths").select("id, product_id, depth_in, r_value, labor_sqft").eq("company_id", companyId).order("depth_in").range(0, 4999),
+    supabase.from("ops_cost_depths").select("*").eq("company_id", companyId).order("depth_in").range(0, 4999),
     supabase.from("ops_cost_rates").select("*").eq("company_id", companyId).order("family").order("sort").order("r_value"),
     supabase.from("ops_cost_packages").select("*").eq("company_id", companyId).order("sort").order("name"),
     supabase.from("ops_cost_package_items").select("*").eq("company_id", companyId).order("sort").range(0, 4999),
   ]);
-  const depths: HubDepth[] = ((d ?? []) as Record<string, unknown>[]).map((x) => ({ id: String(x.id), product_id: String(x.product_id), depth_in: Number(x.depth_in), r_value: n(x.r_value), labor_sqft: n(x.labor_sqft) }));
+  const depths: HubDepth[] = ((d ?? []) as Record<string, unknown>[]).map((x) => ({ id: String(x.id), product_id: String(x.product_id), depth_in: Number(x.depth_in), r_value: n(x.r_value), labor_sqft: n(x.labor_sqft), coverage_sqft: n(x.coverage_sqft) }));
   const rates: HubRate[] = ((r ?? []) as Record<string, unknown>[]).map((x) => ({
     id: String(x.id),
     family: x.family as Family,

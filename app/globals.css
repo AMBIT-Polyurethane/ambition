@@ -6548,6 +6548,20 @@ body:has(.adc) { background: #f4f4f2; }
   .ch-pk-list { max-height: 40vh; }
 }
 .ch-dialog .ch-sum { background: var(--s2); }
+/* Coverage chart (0145): rows of depth, R-value, labor and coverage. */
+.ch-chart-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px dashed var(--line-hover); border-radius: 10px; }
+.ch-chart-ask .grow { min-width: 220px; }
+.ops-modal-card.ch-chart { width: min(820px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.ch-chart-grid { display: flex; flex-direction: column; gap: 6px; }
+.ch-chart-row { display: grid; grid-template-columns: repeat(4, minmax(64px, 1fr)) minmax(120px, 1.3fr) 36px; gap: 6px; align-items: center; }
+.ch-chart-row.head span { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text3); }
+.ch-chart-row .input { width: 100%; min-width: 0; text-align: right; }
+.ch-chart-math { white-space: nowrap; }
+@media (max-width: 640px) {
+  .ch-chart-row { grid-template-columns: repeat(4, minmax(0, 1fr)) 32px; }
+  .ch-chart-row > :nth-child(5) { grid-column: 1 / 5; grid-row: 2; text-align: left; }
+  .ch-chart-row.head > :nth-child(5) { display: none; }
+}
 
 /* ------------------------------------------------------------------ quotes: send buttons, totals, descriptions (0137) */
 .q-send { display: grid; grid-template-columns: 1fr; gap: 8px; }

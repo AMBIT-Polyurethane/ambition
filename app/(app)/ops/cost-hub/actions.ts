@@ -99,7 +99,61 @@ export type ItemInput = {
   /** Proposal wording by work area code, "*" for any work area, with {depth} {r} {area} {product} (0144). Sent only
    * when it was changed, so saving still works before 0144 is run. */
   area_texts?: Record<string, string>;
+  /** The coverage chart (0145): one row per depth, with its R-value, labor per sq ft and sq ft per stocked unit.
+   * Sent only when it was opened. Loose fill and the like: the whole chart (rows left out are removed). Spray foam:
+   * the rows shown, and chart_remove lists depths taken out. */
+  chart?: { depth: string; r: string; labor: string; coverage: string }[];
+  chart_remove?: number[];
 };
+
+type ChartRow = { depth_in: number; r_value: number | null; labor_sqft: number | null; coverage_sqft: number | null };
+const needs145 = "Coverage per row of a chart needs database update 0145 first.";
+
+function readChart(rows: NonNullable<ItemInput["chart"]>): ChartRow[] | string {
+  const out: ChartRow[] = [];
+  for (const c of rows.slice(0, 200)) {
+    const d = num(c.depth, 0.01, 99);
+    const r = num(String(c.r ?? "").replace(/^\s*r\s*-?/i, ""), 0, 200);
+    const lab = num(c.labor, 0, 1000);
+    const cov = num(c.coverage, 0.01, 10000000);
+    if ([d, r, lab, cov].some(bad)) return "Check the coverage chart: depth (inches), R-value, labor per sq ft and coverage are numbers.";
+    if (d === null) {
+      if (r === null && lab === null && cov === null) continue;
+      return `Type the depth on the chart row${r !== null ? ` for R-${r}` : ""}.`;
+    }
+    const depth = Math.round(d * 100) / 100;
+    if (out.some((x) => Math.abs(x.depth_in - depth) < 0.001)) return `Two chart rows are ${depth}": keep one.`;
+    out.push({ depth_in: depth, r_value: r === null ? null : Math.round(r * 10) / 10, labor_sqft: lab, coverage_sqft: cov });
+  }
+  return out.sort((a, b) => a.depth_in - b.depth_in);
+}
+
+/** Saves a product's chart rows (and takes out the ones removed). */
+async function saveChart(supabase: Awaited<ReturnType<typeof requireOps>>["supabase"], companyId: string, productId: string, foam: boolean, rows: ChartRow[], remove: number[]): Promise<string | null> {
+  const depths = rows.map((r) => r.depth_in);
+  if (foam) {
+    const gone = remove.filter((d) => Number.isFinite(d) && !depths.some((x) => Math.abs(x - d) < 0.001)).slice(0, 200);
+    if (gone.length) {
+      const { error } = await supabase.from("ops_cost_depths").delete().eq("product_id", productId).in("depth_in", gone);
+      if (error) return error.message;
+    }
+  } else {
+    // The whole chart was on screen: anything not in it goes.
+    let q = supabase.from("ops_cost_depths").delete().eq("product_id", productId);
+    if (depths.length) q = q.not("depth_in", "in", `(${depths.join(",")})`);
+    const { error } = await q;
+    if (error) return error.message;
+  }
+  if (!rows.length) return null;
+  const full = rows.map((r) => ({ company_id: companyId, product_id: productId, ...r }));
+  let { error } = await supabase.from("ops_cost_depths").upsert(full, { onConflict: "product_id,depth_in" });
+  if (error && /coverage_sqft/.test(error.message)) {
+    // Before 0145: depth, R-value and labor still save; coverage can't.
+    if (rows.some((r) => r.coverage_sqft !== null)) return needs145;
+    ({ error } = await supabase.from("ops_cost_depths").upsert(full.map(({ coverage_sqft: _c, ...x }) => x), { onConflict: "product_id,depth_in" }));
+  }
+  return error ? error.message : null;
+}
 
 export async function saveItem(input: ItemInput): Promise<Res> {
   const { supabase, ws } = await requireOps(opsCan.manage);
@@ -113,6 +167,10 @@ export async function saveItem(input: ItemInput): Promise<Res> {
   const waste = num(input.waste_pct, 0, 90);
   const margin = num(input.margin_pct, 0, 95);
   if ([labor, overhead, waste, margin].some(bad)) return { ok: false, error: "Check the numbers: labor, overhead, waste (0 to 90%) and margin (0 to 95%)." };
+
+  const chart = input.chart && !service ? readChart(input.chart) : null;
+  if (typeof chart === "string") return { ok: false, error: chart };
+  const withChart = !!chart && chart.length > 0 && input.category !== "foam";
 
   let row: Record<string, unknown>;
   if (service) {
@@ -145,10 +203,12 @@ export async function saveItem(input: ItemInput): Promise<Res> {
       if (r === null || bad(r)) return { ok: false, error: "Pick the batt's R-value: it takes that R-value's labor." };
       facing = input.facing === "faced" ? "faced" : "unfaced";
       if (!coverage) return { ok: false, error: "Type the sq ft one bag covers." };
-    } else if (input.labor_from === "loose") {
+    } else if (input.labor_from === "loose" && !withChart) {
       kind = "blown";
       family = category === "cellulose" ? "loose_cell" : "loose_fg";
     }
+    // Its own coverage chart: priced by the sq ft, from the row a quote line picks.
+    if (withChart) kind = "coverage";
     row = {
       item_type: "product",
       kind,
@@ -165,7 +225,7 @@ export async function saveItem(input: ItemInput): Promise<Res> {
       facing,
       ...(yieldBf !== null ? { yield_bf: yieldBf, lb_per_set: buyUnit === "lb" ? perStock : null } : {}),
       labor_rate: kind.startsWith("foam") ? labor ?? 475 : labor,
-      labor_unit: kind.startsWith("foam") ? (["set", "bf", "sqft"].includes(laborUnit) ? laborUnit : "set") : laborUnit,
+      labor_unit: kind.startsWith("foam") ? (["set", "bf", "sqft"].includes(laborUnit) ? laborUnit : "set") : withChart ? "sqft" : laborUnit,
       overhead: null,
       waste_pct: waste ?? 10,
     };
@@ -177,6 +237,10 @@ export async function saveItem(input: ItemInput): Promise<Res> {
   if (id) {
     const { error } = await supabase.from("ops_products").update(row).eq("id", id);
     if (error) return { ok: false, error: /area_descriptions/.test(error.message) ? needs144(error.message) : needs136(error.message) };
+    if (chart) {
+      const ce = await saveChart(supabase, ws.company.id, id, String(row.kind ?? "").startsWith("foam"), chart, input.chart_remove ?? []);
+      if (ce) return { ok: false, error: ce === needs145 ? `The item saved, but its chart didn't: ${needs145}` : `The item saved, but its chart didn't: ${ce}` };
+    }
     done();
     return { ok: true, id };
   }
@@ -185,6 +249,13 @@ export async function saveItem(input: ItemInput): Promise<Res> {
   if (data.kind === "foam_oc" || data.kind === "foam_cc" || data.kind === "foam_roof") {
     const k = data.kind === "foam_oc" ? "foam_oc" : "foam_cc";
     await supabase.from("ops_cost_depths").insert(depthsFor(k).map((d) => ({ company_id: ws.company.id, product_id: data.id, depth_in: d, r_value: k === "foam_oc" ? ocR(d) : ccR(d) })));
+  }
+  if (chart) {
+    const ce = await saveChart(supabase, ws.company.id, data.id, data.kind.startsWith("foam"), chart, []);
+    if (ce) {
+      done();
+      return { ok: true, id: data.id, note: `The item saved, but its chart didn't: ${ce}` };
+    }
   }
   done();
   return { ok: true, id: data.id };

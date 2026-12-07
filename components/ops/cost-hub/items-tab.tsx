@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Pencil, Plus } from "lucide-react";
-import { CATEGORIES, LABOR_UNITS, itemMargin, perSqft, priceAt, stockCost, type CostBook, type HubProduct } from "@/lib/ops/cost-hub";
+import { CATEGORIES, LABOR_UNITS, chartOf, itemMargin, perSqft, priceAt, stockCost, usesChart, type CostBook, type HubProduct } from "@/lib/ops/cost-hub";
 import type { WorkArea } from "@/lib/ops/defaults";
 import { ItemDialog } from "./item-dialog";
 import { m2, m3, int } from "./shared";
@@ -50,7 +50,8 @@ export function ItemsTab({ book, canEdit, services, areas }: { book: CostBook; c
                     </tr>
                   );
                 }
-                const ps = perSqft(book, p);
+                const chart = usesChart(book, p) ? chartOf(book, p.id) : [];
+                const ps = perSqft(book, p, chart.length ? { depth: chart[0].depth_in } : {});
                 const cost = stockCost(p);
                 const per = ps.material + ps.labor;
                 return (
@@ -58,11 +59,11 @@ export function ItemsTab({ book, canEdit, services, areas }: { book: CostBook; c
                     <td><b>{p.name}</b><div className="tiny faint">{[p.sku, p.unit].filter(Boolean).join(" · ")}</div></td>
                     <td className="small">{cat(p.category)}</td>
                     <td className="r">{cost !== null ? `${m2(cost)} / ${p.unit}` : <span className="faint">no cost</span>}</td>
-                    <td className="r">{p.sqft_per_unit ? `${int(p.sqft_per_unit)} sq ft / ${p.unit}` : <span className="faint">[your size]</span>}</td>
+                    <td className="r">{chart.length ? `Chart: ${chart.length} row${chart.length === 1 ? "" : "s"}` : p.sqft_per_unit ? `${int(p.sqft_per_unit)} sq ft / ${p.unit}` : <span className="faint">[your size]</span>}</td>
                     <td className="r">{p.labor_rate ? `${m3(p.labor_rate)} / ${unitLabel(p.labor_unit)}` : <span className="faint">{p.preset === "can_foam" ? "in air seal" : "–"}</span>}</td>
-                    <td className="r">{per ? m3(per) : "–"}</td>
+                    <td className="r">{per ? <>{chart.length ? <span className="tiny faint">from </span> : null}{m3(per)}</> : "–"}</td>
                     <td className="r">{margin}%</td>
-                    <td className="r"><b>{per ? m3(priceAt(per, margin)) : "–"}</b></td>
+                    <td className="r"><b>{per ? <>{chart.length ? <span className="tiny faint">from </span> : null}{m3(priceAt(per, margin))}</> : "–"}</b></td>
                     <td className="r">{canEdit ? <button type="button" className="iconbtn" aria-label={`Edit ${p.name}`} onClick={() => setEdit(p)}><Pencil size={15} /></button> : null}</td>
                   </tr>
                 );
@@ -77,7 +78,7 @@ export function ItemsTab({ book, canEdit, services, areas }: { book: CostBook; c
           </div>
         ) : null}
       </section>
-      {edit ? <ItemDialog item={edit === "new" ? null : edit} type={services ? "service" : "product"} areas={areas} onClose={() => setEdit(null)} /> : null}
+      {edit ? <ItemDialog item={edit === "new" ? null : edit} type={services ? "service" : "product"} areas={areas} depths={book.depths} onClose={() => setEdit(null)} /> : null}
     </div>
   );
 }

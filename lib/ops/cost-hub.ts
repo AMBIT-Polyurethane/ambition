@@ -27,7 +27,29 @@ export type HubProduct = QProduct & {
   /** Proposal wording by work area code ("*" = any other) (0144). */
   area_descriptions?: Record<string, string>;
 };
-export type HubDepth = { id: string; product_id: string; depth_in: number; r_value: number | null; labor_sqft: number | null };
+/** A row of a product's coverage chart (spray foam: every depth; loose fill and others: the rows the contractor typed).
+ * coverage_sqft (0145): sq ft one stocked unit covers at this depth (empty for foam = from the yield). */
+export type HubDepth = { id: string; product_id: string; depth_in: number; r_value: number | null; labor_sqft: number | null; coverage_sqft?: number | null };
+
+/** A product's coverage chart, thinnest first. */
+export const chartOf = (book: Pick<CostBook, "depths">, productId: string) => book.depths.filter((d) => d.product_id === productId).sort((a, b) => a.depth_in - b.depth_in);
+/** Does this product price from its own chart (not spray foam, which always has depths, and not batts)? */
+export const usesChart = (book: Pick<CostBook, "depths">, p: Pick<HubProduct, "id" | "kind" | "family" | "item_type">) =>
+  p.item_type !== "service" && !p.kind.startsWith("foam") && p.family !== "batt" && p.kind !== "batt" && book.depths.some((d) => d.product_id === p.id);
+/** The chart row for a line: the same depth, else the same R-value. */
+export function chartRow(rows: HubDepth[], depth?: number | null, r?: number | null): HubDepth | null {
+  if (depth) {
+    const x = rows.find((d) => Math.abs(d.depth_in - depth) < 0.001);
+    if (x) return x;
+  }
+  if (r) {
+    const x = rows.find((d) => d.r_value !== null && Math.abs(d.r_value - r) < 0.05);
+    if (x) return x;
+  }
+  return null;
+}
+/** The row a new quote line starts on: R-38 if the chart has it, else the first row. */
+export const chartStart = (rows: HubDepth[]) => rows.find((d) => d.r_value === 38) ?? rows[0] ?? null;
 export type Family = "batt" | "loose_fg" | "loose_cell" | "dense_fg" | "dense_cell" | "wet_cell";
 export type HubRate = { id: string; family: Family; r_value: number; framing: string; depth_in: number | null; coverage_sqft: number | null; labor_sqft: number | null; staple_sqft: number | null; sort: number };
 export type HubPackageItem = { id: string; product_id: string; rate_id: string | null; coverage_sqft: number | null; labor_sqft: number | null; labor_label: string | null; sort: number };
@@ -199,10 +221,17 @@ export function perSqft(book: CostBook, p: HubProduct, o: { depth?: number | nul
   if (p.kind.startsWith("foam")) {
     const d = pos(o.depth);
     const y = pos(p.yield_bf);
+    const row = d ? book.depths.find((x) => x.product_id === p.id && Math.abs(x.depth_in - d) < 0.001) : null;
     if (!d) note = note ?? "Pick the depth";
-    if (!y) note = note ?? `${p.name} has no yield`;
-    coverage = d && y ? y / d : null; // sq ft per set
+    if (!y && !row?.coverage_sqft) note = note ?? `${p.name} has no yield`;
+    coverage = o.coverage ?? row?.coverage_sqft ?? (d && y ? y / d : null); // sq ft per set
     labor = o.labor ?? (d ? foamLaborSqft(book, p, d) : 0);
+  } else if (usesChart(book, p)) {
+    // Its own coverage chart: the row at this depth or R-value.
+    const row = chartRow(chartOf(book, p.id), o.depth, o.r);
+    coverage = o.coverage ?? row?.coverage_sqft ?? p.sqft_per_unit ?? null;
+    labor = o.labor ?? row?.labor_sqft ?? (p.labor_unit === "sqft" ? pos(p.labor_rate) : 0);
+    if (!row && !o.coverage) note = note ?? "Pick the depth or R-value";
   } else if (isFamily(p.family) && p.family !== "batt") {
     const row = o.rate ?? rateRow(book, p.family, o.r, o.framing);
     coverage = o.coverage ?? row?.coverage_sqft ?? null;

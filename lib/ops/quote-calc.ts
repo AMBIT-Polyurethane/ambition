@@ -5,7 +5,7 @@
 
 import { atticRow, chartFor, chartKeyFor, wallRow } from "@/lib/ops/coverage";
 import type { LaborRate, OpsSettings } from "@/lib/ops/defaults";
-import { FAMILY_LABEL, foamLaborSqft, isFamily, itemMargin, packageMath, rateRow, stockCost, type CostBook, type Family, type HubProduct } from "@/lib/ops/cost-hub";
+import { FAMILY_LABEL, chartOf, chartRow, foamLaborSqft, isFamily, itemMargin, packageMath, rateRow, stockCost, usesChart, type CostBook, type Family, type HubProduct } from "@/lib/ops/cost-hub";
 
 export type QProduct = {
   id: string;
@@ -383,16 +383,31 @@ function hubLineMath(l: QLine, hp: HubProduct | null, book: CostBook, s: Pick<Op
     const depth = pos(l.depth_in);
     bf = area * depth;
     const y = pos(hp.yield_bf);
-    units = y ? (bf * (1 + waste)) / y : null;
+    // A depth with its own coverage (the product's coverage chart) wins over the yield.
+    const cov = depth ? book.depths.find((d) => d.product_id === hp.id && Math.abs(d.depth_in - depth) < 0.001)?.coverage_sqft ?? null : null;
+    units = cov ? (area * (1 + waste)) / cov : y ? (bf * (1 + waste)) / y : null;
     unit = "set";
     material = units !== null && cost !== null ? units * cost : 0;
     if (!depth) warn = "Add the depth in inches.";
-    else if (!y) warn = `${hp.name} has no yield per set (Cost HUB › Spray foam).`;
+    else if (!y && !cov) warn = `${hp.name} has no yield per set (Cost HUB › Spray foam).`;
     else parts.push({ name: "Spray labor", amount: foamLaborSqft(book, hp, depth) * area });
     if (area) bits.push(sq(area));
     if (depth) bits.push(`${depth}" ${(KIND_LABEL[hp.kind] ?? "foam").toLowerCase()}`);
     const r = l.r_value ?? book.depths.find((d) => d.product_id === hp.id && Math.abs(d.depth_in - depth) < 0.001)?.r_value ?? null;
     if (r) bits.push(`R-${r}`);
+  } else if (hp && usesChart(book, hp)) {
+    // Its own coverage chart (loose fill and the like): the row at the line's depth or R-value.
+    const row = chartRow(chartOf(book, hp.id), l.depth_in, l.r_value);
+    const cov = row?.coverage_sqft ?? (pos(hp.sqft_per_unit) || null);
+    units = cov ? (area * (1 + waste)) / cov : null;
+    unit = hp.unit || "bag";
+    material = units !== null && cost !== null ? units * cost : 0;
+    const lab = row?.labor_sqft ?? (hp.labor_unit === "sqft" ? pos(hp.labor_rate) : 0);
+    if (lab) parts.push({ name: "Labor", amount: lab * area });
+    if (!row) warn = warn ?? "Pick the depth or R-value from the coverage chart.";
+    else if (!cov) warn = warn ?? `${hp.name} has no coverage at ${row.depth_in}" (its coverage chart in the Cost HUB).`;
+    if (area) bits.push(sq(area));
+    if (row) bits.push(`${row.r_value ? `R-${row.r_value} at ` : ""}${row.depth_in}"`);
   } else if (hp && (hp.family === "batt" || hp.kind === "batt")) {
     const per = pos(hp.sqft_per_unit);
     units = per ? (area * (1 + waste)) / per : null;
