@@ -2,7 +2,8 @@ import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { costCents, fillForm } from "@/lib/ai/claude";
-import { shrinkImage } from "@/lib/image-shrink";
+import { isHeic, shrinkImage } from "@/lib/image-shrink";
+import { serviceClient, serviceReady } from "@/lib/supabase/service";
 import { loadAiSettings } from "@/lib/assistant/settings";
 import { todayCentral } from "@/lib/sale";
 
@@ -89,6 +90,11 @@ async function fileBlocks(supabase: SupabaseClient, paths: string[]): Promise<(A
       // Packing lists are small print: keep enough of the photo to read every line.
       const small = await shrinkImage(buf, 2400, 85);
       if (!small) return null;
+      // An iPhone HEIC photo (sent from a browser that couldn't convert it): keep the JPEG instead, so the saved
+      // paperwork opens on any computer or phone.
+      if (isHeic(buf) && serviceReady()) {
+        await serviceClient().storage.from("inventory-files").upload(p, small.body, { contentType: "image/jpeg", upsert: true }).catch(() => null);
+      }
       return { type: "image", source: { type: "base64", media_type: "image/jpeg", data: small.body.toString("base64") } };
     }),
   );
@@ -117,6 +123,7 @@ Rules:
 - Dates as YYYY-MM-DD. Never invent lot numbers, dates or quantities. If a number is hard to read, give your best reading, set confidence "medium" or "low" and say what to check in "note".
 - Gun parts and other supplies (Graco, Binks, PMC...): put the vendor's item / part number for the line in part_no exactly as printed. Our SKU is usually that same number, so pick the item whose SKU is that number.
 - Record every line on the document, even long lists (a Graco packing list runs about 50 lines a page). Keep "raw" short: the description only.
+- Back orders: lines listed under BACK ORDERS (or with a shipped quantity of 0 or blank) did NOT come on this truck. Don't record them as lines; list them in "notes" as back-ordered (part number, description, quantity).
 - The shipper is the company sending it, not AMBIT and not the carrier.
 - Today is ${todayCentral()} (America/Chicago).
 

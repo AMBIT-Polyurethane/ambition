@@ -317,6 +317,9 @@ export function ReceivingForm({
       if (isImg) {
         body = await shrink(f, 2400, 0.85);
         if (body !== f) type = "image/jpeg";
+        // An iPhone HEIC photo that this browser can't open (Chrome, Edge): it goes up as is; the server reads it
+        // and saves a JPEG copy in its place.
+        else if (/hei[cf]/i.test(f.type) || /\.hei[cf]$/i.test(f.name)) type = "image/heic";
       }
       if (body.size > 25 * 1024 * 1024) {
         setReadMsg((m) => ({ ...m, [kind]: { ok: false, text: `${f.name} is over 25 MB.` } }));
