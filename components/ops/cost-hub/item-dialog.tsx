@@ -2,9 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { X } from "lucide-react";
-import { CATEGORIES, FOAM_COMMON, LABOR_UNITS, UNITS, buyCost, itemMargin, marginDefault, priceAt, type HubDepth, type HubProduct } from "@/lib/ops/cost-hub";
-import { removeItem, saveItem, type ItemInput } from "@/app/(app)/ops/cost-hub/actions";
-import type { WorkArea } from "@/lib/ops/defaults";
+import { FOAM_COMMON, LABOR_UNITS, UNITS, allCategories, buyCost, itemMargin, marginDefault, priceAt, type HubDepth, type HubProduct } from "@/lib/ops/cost-hub";
+import { addCategory, removeItem, saveItem, type ItemInput } from "@/app/(app)/ops/cost-hub/actions";
+import type { ProductCategory, WorkArea } from "@/lib/ops/defaults";
 import type { AreaTexts } from "@/lib/ops/area-text";
 import { AreaTextFields } from "./area-texts";
 import { ChartDialog, startRows, type ChartIn } from "./chart-dialog";
@@ -47,7 +47,12 @@ function fromProduct(p: HubProduct | null, type: "product" | "service"): ItemInp
  * Add item / edit item: an installed product (bought, stocked, covers, labor) or a service (labor + overhead).
  * From a quote: `onSaved` gets the new item's id (the quote adds it as a line), `areas` shows the proposal wording.
  */
-export function ItemDialog({ item, type, onClose, onSaved, areas, startName, title, depths = [] }: { item: HubProduct | null; type: "product" | "service"; onClose: () => void; onSaved?: (id: string) => void; areas?: WorkArea[]; startName?: string; title?: string; depths?: HubDepth[] }) {
+export function ItemDialog({ item, type, onClose, onSaved, areas, startName, title, depths = [], categories = [] }: { item: HubProduct | null; type: "product" | "service"; onClose: () => void; onSaved?: (id: string) => void; areas?: WorkArea[]; startName?: string; title?: string; depths?: HubDepth[]; categories?: ProductCategory[] }) {
+  // The contractor's own categories, plus any added from here (before the page reloads them).
+  const [cats, setCats] = useState<ProductCategory[]>(categories);
+  const [newCat, setNewCat] = useState<string | null>(null);
+  const [catErr, setCatErr] = useState<string | null>(null);
+  const [catBusy, setCatBusy] = useState(false);
   const [f, setF] = useState<ItemInput>(() => ({ ...fromProduct(item, type), ...(startName && !item ? { name: startName } : {}) }));
   // Proposal wording (0144): sent only when changed, so the dialog still saves before that update is run.
   const [texts, setTexts] = useState<AreaTexts>(() => item?.area_descriptions ?? {});
@@ -143,9 +148,45 @@ export function ItemDialog({ item, type, onClose, onSaved, areas, startName, tit
           <div className="grid2">
             <label className="field">
               <span className="label">Category</span>
-              <select className="select" value={f.category} onChange={(e) => setF((x) => ({ ...x, category: e.target.value, margin_pct: String(marginDefault(e.target.value)) }))}>
-                {CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-              </select>
+              {newCat === null ? (
+                <select
+                  className="select"
+                  value={f.category}
+                  onChange={(e) => {
+                    if (e.target.value === "__new") return setNewCat("");
+                    setF((x) => ({ ...x, category: e.target.value, margin_pct: String(marginDefault(e.target.value)) }));
+                  }}
+                >
+                  {allCategories(cats).map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                  <option value="__new">+ New category…</option>
+                </select>
+              ) : (
+                <span className="row" style={{ gap: 6 }}>
+                  <input className="input grow" value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="Radiant barrier" maxLength={40} autoFocus aria-label="New category name" />
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={catBusy || !newCat.trim()}
+                    onClick={async () => {
+                      setCatBusy(true);
+                      setCatErr(null);
+                      const r = await addCategory(newCat);
+                      setCatBusy(false);
+                      if (!r.ok) return setCatErr(r.error);
+                      if (r.key && r.label) {
+                        const c = { key: r.key, label: r.label };
+                        setCats((cs) => (cs.some((x) => x.key === c.key) ? cs : [...cs, c]));
+                        setF((x) => ({ ...x, category: c.key, margin_pct: String(marginDefault(c.key)) }));
+                      }
+                      setNewCat(null);
+                    }}
+                  >
+                    {catBusy ? "…" : "Add"}
+                  </button>
+                  <button type="button" className="btn sm ghost" onClick={() => { setNewCat(null); setCatErr(null); }}>Cancel</button>
+                </span>
+              )}
+              {catErr ? <span className="tiny red">{catErr}</span> : null}
             </label>
             {foam ? (
               <label className="field">

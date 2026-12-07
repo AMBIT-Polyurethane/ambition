@@ -32,6 +32,7 @@ import {
 import {
   KIND_LABEL,
   isFoamKind,
+  lineArea,
   lineMath,
   measureFor,
   money,
@@ -48,16 +49,17 @@ import { atticRs, chartFor, wallFramings } from "@/lib/ops/coverage";
 import { ItemDialog } from "@/components/ops/cost-hub/item-dialog";
 import { addWorkArea, saveAreaText, saveServiceText } from "@/app/(app)/ops/cost-hub/actions";
 import { ANY_AREA, areaTemplate, toTemplate } from "@/lib/ops/area-text";
-import { FAMILY_LABEL, FOAM_COMMON, ccR, chartOf, chartRow, chartStart, isFamily, stockCost, usesChart, fillDescription, itemMargin, ocR, packageMath, perSqft, priceAt, proposalName, type CostBook, type HubProduct, type ServiceTemplate } from "@/lib/ops/cost-hub";
-import type { LaborRate, WorkArea } from "@/lib/ops/defaults";
+import { scopeText } from "@/lib/ops/proposal";
+import { FAMILY_LABEL, FOAM_COMMON, categoryLabel, ccR, chartOf, chartRow, chartStart, isFamily, isOwnCategory, stockCost, usesChart, fillDescription, itemMargin, ocR, packageMath, perSqft, priceAt, proposalName, type CostBook, type HubProduct, type ServiceTemplate } from "@/lib/ops/cost-hub";
+import type { LaborRate, ProductCategory, WorkArea } from "@/lib/ops/defaults";
 import { addressLine } from "@/lib/ops/crm";
 import { dateShort, dateTime } from "@/lib/format";
 import { Submit } from "@/components/forms";
-import { approveQuote, copyQuote, deletePackage, deleteQuote, saveQuote, savePackage, sendQuote, takeoffLines, type QuoteFields, type QuoteRow } from "../actions";
+import { approveQuote, copyQuote, deletePackage, deleteQuote, saveQuote, savePackage, sendQuote, setBidStyle, takeoffLines, type QuoteFields, type QuoteRow } from "../actions";
 import { makeJob, markSold } from "../../schedule/actions";
 
 type Customer = { id: string; name: string; phone: string | null; email: string | null; kind: string; price_level: string; tax_exempt: boolean; properties: { id: string; label: string | null; street: string | null; city: string | null; state: string | null; zip: string | null }[] };
-type Settings = { labor: LaborRate[]; builder_margin: number | null; work_areas: WorkArea[]; min_job: number | null; quote_days: number; target_margin: number | null; floor_margin: number | null };
+type Settings = { labor: LaborRate[]; builder_margin: number | null; work_areas: WorkArea[]; min_job: number | null; quote_days: number; target_margin: number | null; floor_margin: number | null; product_categories?: ProductCategory[] };
 type Pkg = { id: string; name: string; lines: Partial<QLine>[] };
 type Can = { edit: boolean; approve: boolean; remove: boolean; order: boolean; /** Owner / office: add to the Cost HUB and the work areas from here. */ hub?: boolean };
 
@@ -104,7 +106,7 @@ const FRIENDLY: Record<string, string> = {
 const num = (v: number | null | undefined, d = 0) => (v === null || v === undefined || !Number.isFinite(v) ? "–" : v.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: 0 }));
 
 /** A number box that keeps what you type and reports a number (or blank). */
-function NumBox({ value, onChange, placeholder, step, label, suffix, disabled, width }: { value: number | null; onChange: (v: number | null) => void; placeholder?: string; step?: string; label: string; suffix?: string; disabled?: boolean; width?: number }) {
+function NumBox({ value, onChange, placeholder, step, label, suffix, disabled, width, bare }: { value: number | null; onChange: (v: number | null) => void; placeholder?: string; step?: string; label: string; suffix?: string; disabled?: boolean; width?: number; bare?: boolean }) {
   const [text, setText] = useState(value === null || value === undefined ? "" : String(value));
   const last = useRef(value);
   useEffect(() => {
@@ -115,10 +117,11 @@ function NumBox({ value, onChange, placeholder, step, label, suffix, disabled, w
   }, [value]);
   return (
     <label className="field q-num" style={width ? { maxWidth: width } : undefined}>
-      <span className="label">{label}</span>
+      {bare ? null : <span className="label">{label}</span>}
       <span className="q-num-in">
         <input
           className="input sm"
+          aria-label={bare ? label : undefined}
           inputMode="decimal"
           value={text}
           placeholder={placeholder}
@@ -216,6 +219,9 @@ export function QuoteEditor(props: {
   const [newArea, setNewArea] = useState<null | { lineId: string | null }>(null);
   const [newItem, setNewItem] = useState<null | { addon: boolean; type: "product" | "service"; name: string }>(null);
   const [editItem, setEditItem] = useState<HubProduct | null>(null);
+  // "View as" (0146): line items (a price on every line) or a lump sum (one table, one description, one price).
+  const [style, setStyle] = useState<"lines" | "lump">(q.bid_style === "lump" ? "lump" : "lines");
+  const cats = st.product_categories ?? [];
   const [pendingAdd, setPendingAdd] = useState<null | { id: string; addon: boolean }>(null);
   const [pendingArea, setPendingArea] = useState<null | { lineId: string; code: string }>(null);
   const [priceEdit, setPriceEdit] = useState<string | null>(null);
@@ -869,6 +875,301 @@ export function QuoteEditor(props: {
       </div>
     ));
 
+  // ---------------------------------------------------------------- lump sum view (0146)
+  const changeStyle = (v: "lines" | "lump") => {
+    if (v === style) return;
+    setStyle(v);
+    setOpen(null);
+    setPriceEdit(null);
+    if (readOnly) return;
+    // The lump sum description is built from each line's wording: lines without any get their product's wording now.
+    if (v === "lump" && lines.some((l) => !l.description && l.product_id && prodText(l))) {
+      touch();
+      setLines((ls) => ls.map((l) => (!l.description && l.product_id ? { ...l, description: prodText(l) ?? null } : l)));
+    }
+    start(async () => { const r = await setBidStyle(q.id, v); if (!r.ok) alert(r.error); });
+  };
+  const isBatt = (p: QProduct | null) => !!p && (p.kind === "batt" || hubOf(p.id)?.family === "batt");
+  const batts = props.products.filter((p) => p.active && isBatt(p)).sort((a, b) => (hubOf(a.id)?.r_value ?? a.r_value ?? 0) - (hubOf(b.id)?.r_value ?? b.r_value ?? 0));
+  const battR = (p: QProduct) => hubOf(p.id)?.r_value ?? p.r_value ?? null;
+  const nameFor = (p: QProduct) => {
+    const hp = hubOf(p.id);
+    if (p.description) return p.description;
+    if (hp && (hp.kind === "coverage" || hp.item_type === "service")) return hp.name;
+    if (hp?.family === "loose_cell") return "Blown-in cellulose insulation";
+    return ["supply", "other", "coating", "bibs_mesh"].includes(p.kind) ? p.name : FRIENDLY[p.kind] ?? p.name;
+  };
+  /** A product on a table row: its kind, name, and a depth or R-value to start from (keeping the row's when it fits). */
+  const productPatch = (p: QProduct, keep?: QLine): Partial<QLine> => {
+    const hp = hubOf(p.id);
+    const foam = isFoamKind(p.kind);
+    const rows = hp && book && usesChart(book, hp) ? chartOf(book, hp.id) : null;
+    const row = rows ? chartRow(rows, keep?.depth_in, keep?.r_value) ?? chartStart(rows) : null;
+    const depth = foam ? (keep && isFoamKind(keep.kind) && keep.depth_in ? keep.depth_in : p.kind === "foam_cc" ? 2 : p.kind === "foam_roof" ? 1 : 5.5) : row?.depth_in ?? null;
+    const r = foam ? rFor(p.id, p.kind, depth) : row ? row.r_value : isBatt(p) ? battR(p) : p.kind === "blown" ? keep?.r_value ?? 38 : null;
+    return { product_id: p.id, kind: p.kind, name: nameFor(p), depth_in: depth, r_value: r, framing: null, measure: "sqft" };
+  };
+  const tableLine = (p: QProduct, area: string | null): QLine => {
+    const l = newLine({ id: crypto.randomUUID(), option_id: optId, area_code: area, ...productPatch(p) } as QLine & { id: string });
+    l.description = prodText(l) ?? null;
+    return l;
+  };
+  /** The table's product choices: spray foam, blown-in, batts (one choice; the row picks the batt), then the rest by category. */
+  const lumpPicks = useMemo(() => {
+    const out: { key: string; label: string; group: string }[] = [];
+    let battDone = false;
+    for (const p of props.products) {
+      if (!p.active || ["service", "supply", "other", "credit", "labor", "air_seal", "removal"].includes(p.kind)) continue;
+      const hp = book?.products.find((x) => x.id === p.id) ?? null;
+      if (hp?.item_type === "service") continue;
+      if (p.kind === "batt" || hp?.family === "batt") {
+        if (!battDone) out.push({ key: "batt", label: "Fiberglass batts", group: "Batts" });
+        battDone = true;
+        continue;
+      }
+      const group = isFoamKind(p.kind) ? "Spray foam" : p.kind === "blown" || (hp && book && usesChart(book, hp) && ["cellulose", "fiberglass", "rock_wool"].includes(hp.category ?? "")) ? "Blown-in" : categoryLabel(hp?.category ?? null, cats);
+      out.push({ key: p.id, label: `${p.name}${hp && stockCost(hp) === null && p.cost === null ? " (no cost yet)" : ""}`, group });
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.products, book, cats]);
+  const lumpKey = (l: QLine) => (isBatt(l.product_id ? products.get(l.product_id) ?? null : null) ? "batt" : l.product_id ?? "");
+  const isTableLine = (l: QLine) => {
+    if (!l.product_id || l.kind === "credit" || l.kind === "package" || l.kind === "custom" || (l.measure !== "sqft" && l.measure !== "lf")) return false;
+    const p = products.get(l.product_id);
+    return !!p && p.kind !== "service" && hubOf(p.id)?.item_type !== "service";
+  };
+  const pickProduct = (key: string): QProduct | null => (key === "batt" ? batts.find((b) => battR(b) === 30) ?? batts[0] ?? null : products.get(key) ?? null);
+  const addTableProduct = (key: string) => {
+    const p = pickProduct(key);
+    if (!p) return;
+    const used = new Set(optLines.filter((l) => lumpKey(l) === key).map((l) => l.area_code));
+    const area = [lastArea, ...workAreas.map((a) => a.code)].find((c) => c && !used.has(c)) ?? lastArea ?? workAreas[0]?.code ?? null;
+    addLines([tableLine(p, area)]);
+  };
+  const changeGroup = (from: string, to: string) => {
+    const p = pickProduct(to);
+    if (!p) return;
+    for (const l of optLines.filter((x) => lumpKey(x) === from)) setLine(l.id, productPatch(p, l));
+  };
+  const setOptScope = (v: string | null) => {
+    touch();
+    setOptions((os) => os.map((o) => (o.id === optId ? { ...o, scope: v } : o)));
+  };
+  /** A typed lump sum: each line takes its share (by its price now, else its cost), so the margin follows. Empty goes
+   * back to the Cost HUB prices. */
+  const setLumpTotal = (v: number | null) => {
+    const mine = priced.filter((l) => l.option_id === optId);
+    const credits = mine.filter((l) => l.kind === "credit");
+    const work = mine.filter((l) => l.kind !== "credit");
+    touch();
+    if (v === null) {
+      setLines((ls) => ls.map((l) => (l.option_id === optId && l.kind !== "credit" && l.kind !== "custom" ? { ...l, price_locked: false } : l)));
+      return;
+    }
+    if (!work.length) return;
+    const target = Math.max(0, Math.round((v - credits.reduce((a, l) => a + l.price, 0)) * 100) / 100);
+    let w = work.map((l) => (l.price > 0 ? l.price : 0));
+    let sum = w.reduce((a, b) => a + b, 0);
+    if (sum <= 0) {
+      w = work.map((l) => { const mm = math(l); return mm.cost_material + mm.cost_labor; });
+      sum = w.reduce((a, b) => a + b, 0);
+    }
+    if (sum <= 0) {
+      w = work.map(() => 1);
+      sum = work.length;
+    }
+    const amounts = w.map((x) => Math.round(((target * x) / sum) * 100) / 100);
+    const diff = Math.round((target - amounts.reduce((a, b) => a + b, 0)) * 100) / 100;
+    const big = amounts.indexOf(Math.max(...amounts));
+    amounts[big] = Math.round((amounts[big] + diff) * 100) / 100;
+    const share = new Map(work.map((l, i) => [l.id, amounts[i]]));
+    setLines((ls) =>
+      ls.map((l) => {
+        const a = share.get(l.id);
+        if (a === undefined) return l;
+        if (l.kind === "custom") {
+          const n = l.qty && l.qty > 0 ? l.qty : 1;
+          return { ...l, qty: n, rate: Math.round((a / n) * 10000) / 10000 };
+        }
+        return { ...l, price_locked: true, price: a };
+      }),
+    );
+  };
+
+  const renderLump = () => {
+    const rows = optLines.filter(isTableLine);
+    const rest = optLines.filter((l) => !isTableLine(l));
+    const groups = new Map<string, QLine[]>();
+    for (const l of rows) {
+      const k = lumpKey(l);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k)!.push(l);
+    }
+    const ot = totals.options[opt.id];
+    const auto = scopeText(null, optLines, workAreas);
+    const anyOwn = optLines.some((l) => l.kind !== "credit" && l.price_locked);
+    const free = lumpPicks.filter((x) => !groups.has(x.key));
+    const pickGroups = [...new Set(free.map((x) => x.group))];
+    return (
+      <div className="ql col" style={{ gap: 10 }}>
+        {groups.size ? (
+          <div className="ql-head" aria-hidden="true"><span>Work area</span><span>Depth / R-value</span><span>Sq ft</span><span className="r">Price</span><span /></div>
+        ) : null}
+        {[...groups.entries()].map(([key, ls]) => {
+          const first = ls[0];
+          const fp = first.product_id ? products.get(first.product_id) ?? null : null;
+          const used = new Set(ls.map((l) => l.area_code));
+          return (
+            <div key={key} className="ql-group">
+              <div className="ql-prod">
+                <select className="select sm grow" value={key} disabled={readOnly} aria-label="Product" onChange={(e) => changeGroup(key, e.target.value)}>
+                  {[...new Set(lumpPicks.map((x) => x.group))].map((g) => (
+                    <optgroup key={g} label={g}>
+                      {lumpPicks.filter((x) => x.group === g && (x.key === key || !groups.has(x.key))).map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                    </optgroup>
+                  ))}
+                  {!lumpPicks.some((x) => x.key === key) ? <option value={key}>{fp?.name ?? first.name}</option> : null}
+                </select>
+                {!readOnly ? (
+                  <button type="button" className="iconbtn" aria-label={`Remove ${fp?.name ?? "this product"}`} onClick={() => { if (ls.length < 2 || window.confirm(`Remove ${fp?.name ?? "this product"} from every work area?`)) ls.forEach((l) => removeLine(l.id)); }}><Trash2 size={15} /></button>
+                ) : null}
+              </div>
+              {ls.map((l) => {
+                const m = math(l);
+                const p = l.product_id ? products.get(l.product_id) ?? null : null;
+                const hp = hubOf(l.product_id);
+                const chart = hp && book && usesChart(book, hp) ? chartOf(book, hp.id) : null;
+                const famRs = !chart && hp && isFamily(hp.family) && hp.family !== "batt" && book ? book.rates.filter((x) => x.family === hp.family && !x.framing).map((x) => x.r_value) : [];
+                let variant: React.ReactNode = <span className="small faint">–</span>;
+                if (p && isFoamKind(p.kind)) {
+                  variant = (
+                    <span className="row" style={{ gap: 6, alignItems: "center" }}>
+                      <NumBox bare label="Depth in inches" value={l.depth_in} onChange={(v) => setLine(l.id, { depth_in: v })} suffix="in" width={110} disabled={readOnly} />
+                      {l.r_value ? <span className="tiny faint">R-{l.r_value}</span> : null}
+                    </span>
+                  );
+                } else if (chart) {
+                  const row = chartRow(chart, l.depth_in, l.r_value);
+                  variant = (
+                    <select className="select sm" value={row?.id ?? ""} disabled={readOnly} aria-label="Depth or R-value" onChange={(e) => { const r = chart.find((x) => x.id === e.target.value); if (r) setLine(l.id, { depth_in: r.depth_in, r_value: r.r_value }); }}>
+                      {!row ? <option value="">Pick one</option> : null}
+                      {chart.map((r) => <option key={r.id} value={r.id}>{r.r_value ? `R-${r.r_value} · ` : ""}{r.depth_in}&quot;</option>)}
+                    </select>
+                  );
+                } else if (isBatt(p)) {
+                  variant = (
+                    <select className="select sm" value={l.product_id ?? ""} disabled={readOnly} aria-label="Which batt" onChange={(e) => { const b = products.get(e.target.value); if (b) setLine(l.id, productPatch(b, l)); }}>
+                      {batts.map((b) => <option key={b.id} value={b.id}>{battR(b) ? `R-${battR(b)} · ` : ""}{b.name}</option>)}
+                    </select>
+                  );
+                } else if (famRs.length) {
+                  variant = (
+                    <select className="select sm" value={l.r_value ?? ""} disabled={readOnly} aria-label="R-value" onChange={(e) => setLine(l.id, { r_value: Number(e.target.value) || null })}>
+                      {!l.r_value ? <option value="">Pick one</option> : null}
+                      {famRs.map((r) => <option key={r} value={r}>R-{r}</option>)}
+                    </select>
+                  );
+                }
+                return (
+                  <div key={l.id} className="ql-row">
+                    <select
+                      className="select sm"
+                      value={l.area_code ?? ""}
+                      disabled={readOnly}
+                      aria-label="Work area"
+                      onChange={(e) => {
+                        if (e.target.value === "__new") return setNewArea({ lineId: l.id });
+                        setLine(l.id, { area_code: e.target.value || null });
+                        setLastArea(e.target.value || null);
+                      }}
+                    >
+                      <option value="">No work area</option>
+                      {workAreas.map((a) => <option key={a.code} value={a.code}>{a.code} · {a.name}</option>)}
+                      {l.area_code && !workAreas.some((a) => a.code === l.area_code) ? <option value={l.area_code}>{l.area_code}</option> : null}
+                      {props.can.hub ? <option value="__new">+ Add a new work area…</option> : null}
+                    </select>
+                    {variant}
+                    <NumBox bare label="Sq ft" value={l.measure === "lf" ? lineArea(l) || null : l.sqft} onChange={(v) => setLine(l.id, { sqft: v, measure: "sqft" })} suffix="sq ft" disabled={readOnly} />
+                    <span className="ql-price">
+                      <b>{money(m.price)}</b>
+                      {m.warn ? <span className="tiny warn-text" title={m.warn}><AlertTriangle size={12} style={{ verticalAlign: -2 }} /> {m.warn.length > 38 ? `${m.warn.slice(0, 36)}…` : m.warn}</span> : m.margin !== null ? <span className={`tiny q-m ${marginCls(m.margin)}`}>{pct(m.margin)}</span> : null}
+                    </span>
+                    {!readOnly ? <button type="button" className="iconbtn" aria-label="Remove this work area" onClick={() => removeLine(l.id)}><X size={15} /></button> : <span />}
+                  </div>
+                );
+              })}
+              {!readOnly && fp ? (
+                <div className="ql-chips">
+                  <span className="tiny faint">Add work areas:</span>
+                  {workAreas.filter((a) => !used.has(a.code)).map((a) => (
+                    <button key={a.code} type="button" className="chip sm" onClick={() => { const np = key === "batt" ? fp : pickProduct(key) ?? fp; addLines([tableLine(np, a.code)]); setLastArea(a.code); }}><Plus size={12} /> {a.name}</button>
+                  ))}
+                  {props.can.hub ? <button type="button" className="chip sm q-new" onClick={() => { const np = key === "batt" ? fp : pickProduct(key) ?? fp; const l = tableLine(np, null); addLines([l]); setNewArea({ lineId: l.id }); }}><Plus size={12} /> New work area</button> : null}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+        {!readOnly ? (
+          <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+            <select className="select sm" style={{ maxWidth: 340 }} value="" aria-label="Add a product" onChange={(e) => e.target.value && addTableProduct(e.target.value)}>
+              <option value="">+ Add a product…</option>
+              {pickGroups.map((g) => (
+                <optgroup key={g} label={g}>
+                  {free.filter((x) => x.group === g).map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                </optgroup>
+              ))}
+            </select>
+            {props.can.hub && book ? <button type="button" className="btn sm dark q-new" onClick={() => setNewItem({ addon: false, type: "product", name: "" })}><Plus size={14} /> New product</button> : null}
+            {!groups.size ? <span className="tiny faint">Pick a product, then tick each work area it goes in and type its depth and sq ft.</span> : null}
+          </div>
+        ) : null}
+        {rest.length ? (
+          <div className="col" style={{ gap: 6 }}>
+            <span className="label">Other items (services, packages, custom)</span>
+            {rest.map(renderLine)}
+          </div>
+        ) : null}
+        {optLines.length ? (
+          <label className="field">
+            <span className="label row between" style={{ gap: 8 }}>
+              <span>Scope of work (what the customer reads)</span>
+              {opt.scope && !readOnly ? <button type="button" className="linkbtn tiny" onClick={() => setOptScope(null)}>Back to the automatic description</button> : null}
+            </span>
+            <textarea
+              className="textarea"
+              rows={Math.min(12, Math.max(3, (opt.scope ?? auto).split("\n").length + 1))}
+              maxLength={8000}
+              disabled={readOnly}
+              value={opt.scope ?? auto}
+              onChange={(e) => setOptScope(e.target.value === auto ? null : e.target.value || null)}
+            />
+            <span className="tiny faint">{opt.scope ? "You changed it, so it won't follow changes to the table. Back to the automatic description makes it follow again." : "Built from each row's wording (your Cost HUB wording by work area). It follows the table until you type in it."}</span>
+          </label>
+        ) : null}
+        {optLines.length ? (
+          <div className="ql-total">
+            <span className="col tight grow">
+              <b>Lump sum{options.length > 1 ? ` for ${opt.name}` : ""}</b>
+              <span className="tiny faint">Your cost {money(ot?.cost ?? 0)}.{readOnly ? "" : ` Click the price to type your own: the margin follows it.${anyOwn ? " Clear it to go back to your Cost HUB prices." : ""}`}</span>
+            </span>
+            {readOnly ? (
+              <span className="q-price big ro"><b>{money(ot?.price ?? 0)}</b></span>
+            ) : priceEdit === `opt:${opt.id}` ? (
+              <PriceIn value={ot?.price ?? 0} locked={anyOwn} onDone={(v) => { setPriceEdit(null); if (v !== undefined) setLumpTotal(v); }} />
+            ) : (
+              <button type="button" className={`q-price big${anyOwn ? " own" : ""}`} onClick={() => setPriceEdit(`opt:${opt.id}`)} title="Type any lump sum: the margin follows it">
+                <b>{money(ot?.price ?? 0)}</b>
+                {ot?.margin !== null && ot?.margin !== undefined ? <span className={`tiny q-m ${marginCls(ot.margin)}`}>{pct(ot.margin)} margin</span> : null}
+              </button>
+            )}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
   return (
     <div className="q-ed">
       {/* ------------------------------------------------ header */}
@@ -954,6 +1255,15 @@ export function QuoteEditor(props: {
             </div>
           </section>
 
+          <div className="q-view">
+            <span className="label" style={{ margin: 0 }}>View as</span>
+            <div className="seg sm" role="radiogroup" aria-label="View as">
+              <button type="button" role="radio" aria-checked={style === "lines"} className={style === "lines" ? "on" : ""} disabled={readOnly} onClick={() => changeStyle("lines")}>Line items</button>
+              <button type="button" role="radio" aria-checked={style === "lump"} className={style === "lump" ? "on" : ""} disabled={readOnly} onClick={() => changeStyle("lump")}>Lump sum</button>
+            </div>
+            <span className="tiny faint">{style === "lines" ? "A price on every line." : "One table, one description and one price for each option."} The PDF and Send go out the way you&apos;re viewing it.</span>
+          </div>
+
           <div className="q-tabs" role="tablist" aria-label="Options">
             {options.map((o) => (
               <button key={o.id} type="button" role="tab" aria-selected={o.id === optId} className={`q-tab${o.id === optId ? " on" : ""}`} onClick={() => setOptId(o.id)}>
@@ -986,7 +1296,7 @@ export function QuoteEditor(props: {
               </div>
             ) : opt.note ? <span className="small muted">{opt.note}</span> : null}
 
-            {optLines.length ? section(optLines) : <div className="q-empty small muted">No work in {opt.name} yet. Add a line, a package or pull in a takeoff.</div>}
+            {style === "lump" ? renderLump() : optLines.length ? section(optLines) : <div className="q-empty small muted">No work in {opt.name} yet. Add a line, a package or pull in a takeoff.</div>}
 
             {!readOnly ? (
               <div className="row wrap" style={{ gap: 8 }}>
@@ -1044,7 +1354,7 @@ export function QuoteEditor(props: {
               </div>
             ) : null}
             {addons.length ? <span className="tiny faint">Add-ons: {addons.length}, up to {money(addons.reduce((a, l) => a + (totals.addons[l.id]?.total ?? 0), 0))} more</span> : null}
-            {target === null ? <div className="alert warn small"><span>No target margin yet, so prices are $0 until you set one below (or in Settings &gt; Pricing).</span></div> : null}
+            {target === null && priced.some((l) => l.kind !== "credit" && l.kind !== "custom" && !l.price_locked && math(l).margin_used === null) ? <div className="alert warn small"><span>No target margin yet, so lines without their own margin are $0 until you set one below (or in Settings &gt; Pricing).</span></div> : null}
             {warnings.length ? (
               <div className="alert warn small">
                 <AlertTriangle size={15} style={{ flex: "none", marginTop: 1 }} />
@@ -1073,13 +1383,9 @@ export function QuoteEditor(props: {
             ) : null}
             {!signed && props.can.edit ? (
               <div className="q-send">
-                <button type="button" className="btn q-send-btn" disabled={!priced.some((l) => l.option_id) || (needsOk && !props.can.approve)} onClick={() => setSendOpen("lump")}>
+                <button type="button" className="btn q-send-btn" disabled={!priced.some((l) => l.option_id) || (needsOk && !props.can.approve)} onClick={() => setSendOpen(style)}>
                   <Send size={18} />
-                  <span className="col tight"><b>{link && q.bid_style === "lump" ? "Send lump sum bid again" : "Send lump sum bid"}</b><span className="tiny">One price per option, no line prices</span></span>
-                </button>
-                <button type="button" className="btn dark q-send-btn" disabled={!priced.some((l) => l.option_id) || (needsOk && !props.can.approve)} onClick={() => setSendOpen("lines")}>
-                  <Send size={18} />
-                  <span className="col tight"><b>{link && q.bid_style === "lines" ? "Send line-item bid again" : "Send line-item bid"}</b><span className="tiny">A price on every line</span></span>
+                  <span className="col tight"><b>{link ? "Send the quote again" : "Send the quote"}</b><span className="tiny">{style === "lump" ? "As a lump sum: one price and one description" : "As line items: a price on every line"}</span></span>
                 </button>
               </div>
             ) : null}
@@ -1088,7 +1394,7 @@ export function QuoteEditor(props: {
                 <Handshake size={15} /> Customer said yes another way
               </button>
             ) : null}
-            <a className="btn sm dark" href={`/ops/quotes/${q.id}/pdf`} target="_blank" rel="noopener noreferrer"><FileDown size={15} /> PDF</a>
+            <a className="btn sm dark" href={`/ops/quotes/${q.id}/pdf?style=${style}`} target="_blank" rel="noopener noreferrer"><FileDown size={15} /> PDF{style === "lump" ? " (lump sum)" : ""}</a>
             {props.can.order ? (
               <Link className="btn sm dark" href={`/ops/materials?quote=${q.id}&option=${signed && q.signed_option_id ? q.signed_option_id : optId}`}>
                 <ShoppingCart size={15} /> Create material order
@@ -1153,15 +1459,17 @@ export function QuoteEditor(props: {
           onClose={() => setPicker(null)}
           onNewArea={props.can.hub ? () => setNewArea({ lineId: null }) : undefined}
           onNewItem={props.can.hub && book ? (type, name) => { setNewItem({ addon: picker.addon, type, name }); setPicker(null); } : undefined}
+          cats={cats}
         />
       ) : null}
       {newArea ? <NewAreaDialog onClose={() => setNewArea(null)} onAdded={addArea} /> : null}
-      {editItem ? <ItemDialog item={editItem} type={editItem.item_type === "service" ? "service" : "product"} areas={workAreas} depths={book?.depths ?? []} onClose={() => setEditItem(null)} /> : null}
+      {editItem ? <ItemDialog item={editItem} type={editItem.item_type === "service" ? "service" : "product"} areas={workAreas} categories={cats} depths={book?.depths ?? []} onClose={() => setEditItem(null)} /> : null}
       {newItem ? (
         <ItemDialog
           item={null}
           type={newItem.type}
           areas={workAreas}
+          categories={cats}
           depths={book?.depths ?? []}
           startName={newItem.name}
           title={newItem.type === "service" ? "New service (saves to your Cost HUB)" : "New product (saves to your Cost HUB)"}
@@ -1329,7 +1637,7 @@ function HubBlownFields({ l, set, book, family }: { l: QLine; set: (p: Partial<Q
 
 type ServicePick = { svc: ServiceTemplate; area: { code: string; name: string }; product_id: string | null; depth: number | null; r: number | null; package_id: string | null; description: string };
 
-function Picker({ products, book, services, addon, areas, area, setArea, onPick, onService, onClose, onNewArea, onNewItem }: { products: QProduct[]; book: CostBook | null; services: ServiceTemplate[]; addon: boolean; areas: WorkArea[]; area: string | null; setArea: (a: string | null) => void; onPick: (kind: string, p: QProduct | null, addon: boolean, pkgId?: string) => void; onService: (pick: ServicePick, addon: boolean) => void; onClose: () => void; onNewArea?: () => void; onNewItem?: (type: "product" | "service", name: string) => void }) {
+function Picker({ products, book, services, addon, areas, area, setArea, onPick, onService, onClose, onNewArea, onNewItem, cats = [] }: { products: QProduct[]; book: CostBook | null; services: ServiceTemplate[]; addon: boolean; areas: WorkArea[]; area: string | null; setArea: (a: string | null) => void; onPick: (kind: string, p: QProduct | null, addon: boolean, pkgId?: string) => void; onService: (pick: ServicePick, addon: boolean) => void; onClose: () => void; onNewArea?: () => void; onNewItem?: (type: "product" | "service", name: string) => void; cats?: ProductCategory[] }) {
   const [q, setQ] = useState("");
   const [show, setShow] = useState<"all" | "services" | "products" | "packages">("all");
   const [svc, setSvc] = useState<ServiceTemplate | null>(null);
@@ -1364,11 +1672,17 @@ function Picker({ products, book, services, addon, areas, area, setArea, onPick,
   // Foam first, then services, then packages, then everything else (Jeremiah, Dec 4 2026).
   const foam = on.filter((p) => GROUPS[0].kinds.includes(p.kind));
   const hubServices = on.filter((p) => p.kind === "service");
-  const rest = GROUPS.slice(1).filter((g) => !g.kinds.includes("service"));
+  // The contractor's own categories get their own groups (before Supplies).
+  const base = GROUPS.slice(1).filter((g) => !g.kinds.includes("service"));
+  const supplies = base.findIndex((g) => g.kinds.includes("supply"));
+  const own = cats.map((c) => ({ title: c.label, kinds: [`cat:${c.key}`] }));
+  const rest = supplies < 0 ? [...base, ...own] : [...base.slice(0, supplies), ...own, ...base.slice(supplies)];
   // Loose fill with its own coverage chart sits with the blown-in, not with the air seal items.
   const groupKind = (p: QProduct) => {
-    const hp = p.kind === "coverage" ? book?.products.find((x) => x.id === p.id) : null;
-    return hp && looseOf(hp) ? "blown" : p.kind;
+    const hp = book?.products.find((x) => x.id === p.id);
+    if (hp && p.kind === "coverage" && looseOf(hp)) return "blown";
+    if (hp && isOwnCategory(hp.category) && !isFoamKind(p.kind) && p.kind !== "service") return `cat:${hp.category}`;
+    return p.kind;
   };
   return (
     <div className="ops-modal" role="dialog" aria-modal="true" aria-label={addon ? "Add an add-on" : "Add work"} onClick={onClose}>

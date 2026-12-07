@@ -71,7 +71,8 @@ export type QLine = {
   service_id?: string | null;
 };
 
-export type QOption = { id: string; name: string; note: string | null; sort: number };
+/** scope (0146): a lump sum option's own description; empty = built from its lines. */
+export type QOption = { id: string; name: string; note: string | null; sort: number; scope?: string | null };
 
 export type QuoteParams = {
   price_level: "retail" | "builder";

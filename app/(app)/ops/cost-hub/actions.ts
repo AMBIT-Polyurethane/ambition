@@ -160,7 +160,7 @@ export async function saveItem(input: ItemInput): Promise<Res> {
   const service = input.item_type === "service";
   const name = t(input.name, 120);
   if (!name) return { ok: false, error: "Type the item's name." };
-  const category = CATEGORIES.some((c) => c.key === input.category) ? input.category : "other";
+  const category = CATEGORIES.some((c) => c.key === input.category) || (ws.settings.product_categories ?? []).some((c) => c.key === input.category) ? input.category : "other";
   const laborUnit = t(input.labor_unit, 20) || "sqft";
   const labor = num(input.labor_rate, 0, 100000);
   const overhead = num(input.overhead, 0, 100000);
@@ -621,4 +621,41 @@ export async function saveServiceText(serviceId: string, index: number, text: st
   if (error) return { ok: false, error: needs137(error.message) };
   done();
   return { ok: true, id: serviceId, note: "Saved. New quote lines use this wording." };
+}
+
+/** A product category of the contractor's own (Cost HUB), added from the item screen. */
+export async function addCategory(label: string): Promise<Res & { key?: string; label?: string }> {
+  const { supabase, ws } = await requireOps(opsCan.manage);
+  const name = t(label, 40);
+  if (!name) return { ok: false, error: "Type the category's name (for example Radiant barrier)." };
+  const own = ws.settings.product_categories ?? [];
+  const same = [...CATEGORIES, ...own].find((c) => c.label.toLowerCase() === name.toLowerCase());
+  if (same) return { ok: true, key: same.key, label: same.label, note: `${same.label} is already a category.` };
+  if (own.length >= 60) return { ok: false, error: "That's 60 categories already. Remove one you don't use first." };
+  const base = `c_${name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30) || "cat"}`;
+  let key = base;
+  for (let i = 2; own.some((c) => c.key === key); i++) key = `${base}_${i}`;
+  const { error } = await supabase.rpc("ops_save_settings", { p_patch: { product_categories: [...own, { key, label: name }] } });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/ops", "layout");
+  return { ok: true, key, label: name, note: `Added the ${name} category.` };
+}
+
+/** Rename or remove one of the contractor's own categories. Removing moves its items to Other. */
+export async function editCategory(key: string, label: string | null): Promise<Res> {
+  const { supabase, ws } = await requireOps(opsCan.manage);
+  const own = ws.settings.product_categories ?? [];
+  if (!own.some((c) => c.key === key)) return { ok: false, error: "That category isn't yours to change." };
+  if (label === null) {
+    const { error: pe } = await supabase.from("ops_products").update({ category: "other", updated_at: new Date().toISOString() }).eq("company_id", ws.company.id).eq("category", key);
+    if (pe) return { ok: false, error: pe.message };
+  }
+  const name = label === null ? null : t(label, 40);
+  if (label !== null && !name) return { ok: false, error: "Type the category's name." };
+  const next = label === null ? own.filter((c) => c.key !== key) : own.map((c) => (c.key === key ? { ...c, label: name as string } : c));
+  const { error } = await supabase.rpc("ops_save_settings", { p_patch: { product_categories: next } });
+  if (error) return { ok: false, error: error.message };
+  done();
+  revalidatePath("/ops", "layout");
+  return { ok: true, note: label === null ? "Category removed (its items moved to Other)." : "Category renamed." };
 }

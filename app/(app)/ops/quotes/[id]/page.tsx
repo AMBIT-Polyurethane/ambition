@@ -43,7 +43,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
         products={products}
         customer={cust as never}
         lead={(lead as { id: string; number: number; title: string | null; stage: string } | null) ?? null}
-        settings={{ labor: s.labor, builder_margin: s.builder_margin, work_areas: s.work_areas, min_job: s.min_job, quote_days: s.quote_days, target_margin: s.target_margin, floor_margin: s.floor_margin }}
+        settings={{ labor: s.labor, builder_margin: s.builder_margin, work_areas: s.work_areas, min_job: s.min_job, quote_days: s.quote_days, target_margin: s.target_margin, floor_margin: s.floor_margin, product_categories: s.product_categories }}
         reps={team.filter((m) => ["owner", "office", "sales", "dispatcher"].includes(m.ops_role ?? "")).map((m) => ({ id: m.id, name: m.full_name || m.email }))}
         packages={((packages ?? []) as { id: string; name: string; lines: unknown[] }[]).map((p) => ({ id: p.id, name: p.name, lines: p.lines as never }))}
         takeoffs={(takeoffs ?? []) as { id: string; name: string; customer: string | null; updated_at: string }[]}

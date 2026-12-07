@@ -25,7 +25,7 @@ export default async function CostHubPage({ searchParams }: { searchParams: Prom
       <p className="small muted" style={{ margin: 0 }}>
         Your labor and material costs. Every takeoff and quote prices itself from here: what you pay for each product, how you stock it, what your crew costs to install it, waste and your margin. The customer sees the price, never the cost.
       </p>
-      {book.ready ? <CostHub book={book} tab={tab} base="/ops/cost-hub" canEdit={canEdit} own={own} services={services} areas={ws.settings.work_areas} supplier={ws.supplier?.short ?? null} /> : canEdit ? <CostHubStart /> : <div className="card small muted">The owner or office hasn&apos;t set up the Cost HUB yet.</div>}
+      {book.ready ? <CostHub book={book} tab={tab} base="/ops/cost-hub" canEdit={canEdit} own={own} services={services} areas={ws.settings.work_areas} supplier={ws.supplier?.short ?? null} categories={ws.settings.product_categories} /> : canEdit ? <CostHubStart /> : <div className="card small muted">The owner or office hasn&apos;t set up the Cost HUB yet.</div>}
     </main>
   );
 }

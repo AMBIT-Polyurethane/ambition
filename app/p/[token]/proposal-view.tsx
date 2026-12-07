@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, CircleCheck, Clock, Eraser, FileDown, FileText, Mail, Phone } from "lucide-react";
-import { groupByArea, isExpired, type Proposal } from "@/lib/ops/proposal";
+import { groupByArea, isExpired, isLump, scopeText, type Proposal } from "@/lib/ops/proposal";
 import { declineProposal, signProposal } from "./actions";
 
 const money = (n: number | null | undefined) => (n === null || n === undefined ? "–" : n.toLocaleString("en-US", { style: "currency", currency: "USD" }));
@@ -99,7 +99,16 @@ export function ProposalView({ p, token, logo, docs }: { p: Proposal; token: str
                 </span>
                 <b className="prop-opt-total">{money(t?.price)}</b>
               </div>
-              {groupByArea(mine, p.company.work_areas).map((g) => (
+              {isLump(p) ? (
+                <div className="prop-area">
+                  {/* Lump sum: one description for the whole option, one price. Credits still show their amount. */}
+                  <div className="prop-area-head"><span>Scope of work</span></div>
+                  <p className="prop-scope">{scopeText(o.scope, mine, p.company.work_areas)}</p>
+                  {mine.filter((l) => l.kind === "credit").map((l) => (
+                    <div key={l.id} className="prop-line"><span className="grow">{l.name}</span><span className="prop-price">{money(l.price)}</span></div>
+                  ))}
+                </div>
+              ) : groupByArea(mine, p.company.work_areas).map((g) => (
                 <div key={g.code ?? "x"} className="prop-area">
                   <div className="prop-area-head"><span>{g.name}</span>{showPrices ? <span>{money(g.total)}</span> : null}</div>
                   {g.lines.map((l) => (

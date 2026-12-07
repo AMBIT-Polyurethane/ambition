@@ -1,6 +1,6 @@
 import "server-only";
 import { Document, Font, Image, Link, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
-import { groupByArea, type Proposal } from "@/lib/ops/proposal";
+import { groupByArea, isLump, scopeText, type Proposal } from "@/lib/ops/proposal";
 
 // The contractor's proposal as a PDF: their logo and colors (not AMBIT's), the options and add-ons,
 // totals, terms, and the signature once it's signed.
@@ -92,7 +92,18 @@ function ProposalPdf({ p, logo, link }: { p: Proposal; logo: string | null; link
                 </View>
                 <Text style={s.optTotal}>{money(ot?.price)}</Text>
               </View>
-              {groupByArea(mine, p.company.work_areas).map((g) => (
+              {isLump(p) ? (
+                <>
+                  {/* Lump sum: one description for the whole option, one price. Credits still show their amount. */}
+                  <View style={s.area}><Text style={s.areaT}>SCOPE OF WORK</Text></View>
+                  {scopeText(o.scope, mine, p.company.work_areas).split("\n").filter((x) => x.trim()).map((x, i) => (
+                    <View key={i} style={s.line} wrap={false}><Text style={{ flex: 1 }}>{x}</Text></View>
+                  ))}
+                  {mine.filter((l) => l.kind === "credit").map((l) => (
+                    <View key={l.id} style={s.line} wrap={false}><Text style={{ flex: 1 }}>{l.name}</Text><Text style={s.price}>{money(l.price)}</Text></View>
+                  ))}
+                </>
+              ) : groupByArea(mine, p.company.work_areas).map((g) => (
                 <View key={g.code ?? "x"}>
                   <View style={s.area}>
                     <Text style={s.areaT}>{g.name.toUpperCase()}</Text>

@@ -126,6 +126,7 @@ async function persist(id: string, body: { fields?: Partial<QuoteFields>; option
     rep_id: body.fields && "rep_id" in body.fields ? (body.fields.rep_id && UUID.test(body.fields.rep_id) ? body.fields.rep_id : null) : cur.rep_id,
   };
   const options = (body.options ?? []).filter((o) => UUID.test(o.id)).slice(0, 6).map((o, i) => ({ id: o.id, name: String(o.name ?? "").slice(0, 60) || `Option ${i + 1}`, note: o.note ? String(o.note).slice(0, 500) : null, sort: i }));
+  const scopes = (body.options ?? []).filter((o) => UUID.test(o.id)).slice(0, 6).map((o) => ({ id: o.id, scope: o.scope ? String(o.scope).slice(0, 8000) : null }));
   if (!options.length) return { ok: false, error: "A quote needs at least one option." };
   const optIds = new Set(options.map((o) => o.id));
   const raw = (body.lines ?? []).filter((l) => UUID.test(l.id) && (l.option_id === null || optIds.has(l.option_id))).slice(0, 400);
@@ -161,6 +162,11 @@ async function persist(id: string, body: { fields?: Partial<QuoteFields>; option
     p_lines: lines,
   });
   if (error) return { ok: false, error: error.message };
+  // Lump sum (0146): each option's own scope of work (saving options replaces them, so it goes again every time).
+  if (scopes.some((o) => o.scope)) {
+    const { error: se } = await supabase.rpc("ops_quote_options_scope", { p_quote: id, p_opts: scopes });
+    if (se) return { ok: false, error: /ops_quote_options_scope|function|scope/i.test(se.message) ? "A typed lump sum description needs database update 0146 first." : se.message };
+  }
   // Cost HUB (0136): each line's package and its own margin.
   const extra = lines.filter((l) => l.package_id || (l.margin_pct !== null && l.margin_pct !== undefined) || l.description || l.sku || (l.rate !== null && l.rate !== undefined) || (l.unit_cost !== null && l.unit_cost !== undefined) || l.attach_docs || l.service_id);
   if (extra.length) {
@@ -199,6 +205,17 @@ export async function approveQuote(f: FormData) {
   if (error) go(`/ops/quotes/${id}`, "err", error.message);
   revalidatePath(`/ops/quotes/${id}`);
   go(`/ops/quotes/${id}`, "msg", "Approved. It can be sent now.");
+}
+
+/** The quote's "View as": line items (a price on every line) or a lump sum (one price and one description per
+ * option). Saved right away, so the PDF and the customer's link show it that way. */
+export async function setBidStyle(id: string, style: "lump" | "lines"): Promise<{ ok: boolean; error?: string }> {
+  const { supabase } = await requireOps(opsCan.quote);
+  if (!UUID.test(id) || (style !== "lump" && style !== "lines")) return { ok: false, error: "Quote not found." };
+  const { error } = await supabase.rpc("ops_quote_bid_style", { p_quote: id, p_style: style });
+  if (error) return { ok: false, error: /ops_quote_bid_style|function/i.test(error.message) ? "Lump sum quotes need database update 0137 first." : error.message };
+  revalidatePath(`/ops/quotes/${id}`);
+  return { ok: true };
 }
 
 /** Sends the proposal: by email if there's an address (and email works), always with a link to copy or text. */

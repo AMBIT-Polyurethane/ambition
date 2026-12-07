@@ -37,7 +37,10 @@ export type OpsSettings = {
   /** Invoices (0141): days until an invoice is due (0 = due on receipt), and the note on every invoice. */
   invoice_terms_days: number;
   invoice_note: string;
+  /** The contractor's own product categories (Cost HUB), beside the built-in ones. */
+  product_categories: ProductCategory[];
 };
+export type ProductCategory = { key: string; label: string };
 
 /** The pipeline. "won" and "lost" are always there and always last; the rest can be renamed or added. */
 export const DEFAULT_STAGES: Stage[] = [
@@ -129,12 +132,14 @@ export const DEFAULT_SETTINGS: OpsSettings = {
   labor: DEFAULT_LABOR,
   invoice_terms_days: 0,
   invoice_note: "",
+  product_categories: [],
 };
 
 const arr = <T,>(v: unknown, ok: (x: unknown) => x is T): T[] | null => (Array.isArray(v) && v.every(ok) ? (v as T[]) : null);
 const isStr = (x: unknown): x is string => typeof x === "string";
 const isStage = (x: unknown): x is Stage => !!x && typeof x === "object" && isStr((x as Stage).key) && isStr((x as Stage).name);
 const isArea = (x: unknown): x is WorkArea => !!x && typeof x === "object" && isStr((x as WorkArea).code) && isStr((x as WorkArea).name);
+const isCat = (x: unknown): x is ProductCategory => !!x && typeof x === "object" && isStr((x as ProductCategory).key) && isStr((x as ProductCategory).label);
 const isLabor = (x: unknown): x is LaborRate => !!x && typeof x === "object" && isStr((x as LaborRate).key) && isStr((x as LaborRate).name);
 const num = (v: unknown, d: number | null) => (typeof v === "number" && Number.isFinite(v) ? v : v === null ? null : d);
 
@@ -177,6 +182,7 @@ export function settingsOf(raw: unknown): OpsSettings {
     labor,
     invoice_terms_days: Math.max(0, Math.min(120, Math.round(num(r.invoice_terms_days, 0) ?? 0))),
     invoice_note: s("invoice_note"),
+    product_categories: (arr(r.product_categories, isCat) ?? []).slice(0, 60),
   };
 }
 

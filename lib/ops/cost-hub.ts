@@ -89,6 +89,13 @@ export const CATEGORIES = [
   { key: "other", label: "Other" },
 ] as const;
 
+/** The built-in categories plus the contractor's own. */
+export const allCategories = (own: { key: string; label: string }[] | null | undefined) => [...CATEGORIES.filter((c) => c.key !== "other"), ...(own ?? []), CATEGORIES.find((c) => c.key === "other")!];
+export const categoryLabel = (key: string | null | undefined, own: { key: string; label: string }[] | null | undefined) =>
+  CATEGORIES.find((c) => c.key === key)?.label ?? (own ?? []).find((c) => c.key === key)?.label ?? "Other";
+/** A contractor's own category (its key starts with "c_"). */
+export const isOwnCategory = (key: string | null | undefined) => !!key && key.startsWith("c_");
+
 export const UNITS = ["lb", "bag", "roll", "tube", "case", "can", "box", "set", "drum", "pail", "gal", "bundle", "each"] as const;
 export const LABOR_UNITS = [
   { key: "sqft", label: "per sq ft" },

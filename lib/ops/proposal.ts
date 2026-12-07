@@ -51,7 +51,7 @@ export type Proposal = {
   company: { name: string; logo_path: string | null; phone: string | null; email: string | null; website: string | null; address: string | null; license_no: string | null; color: string | null; show_line_prices: boolean; work_areas: WorkArea[] | null };
   customer: { name: string; email: string | null; phone: string | null } | null;
   property: { street: string | null; city: string | null; state: string | null; zip: string | null } | null;
-  options: { id: string; name: string; note: string | null }[];
+  options: { id: string; name: string; note: string | null; scope?: string | null }[];
   lines: PLine[];
 };
 
@@ -64,6 +64,27 @@ export function proposalOf(raw: unknown): Proposal | null {
     quote: { ...p.quote, tax_rate: num(p.quote.tax_rate), deposit_pct: num(p.quote.deposit_pct), signed_total: num(p.quote.signed_total), totals: p.quote.totals ?? {} },
     lines: (p.lines ?? []).map((l) => ({ ...l, price: Number(l.price ?? 0), sqft: num(l.sqft), lf: num(l.lf), qty: num(l.qty), bf: num(l.bf), depth_in: num(l.depth_in), r_value: num(l.r_value) })),
   };
+}
+
+/** Is this a lump sum proposal (one price and one description per option)? */
+export const isLump = (p: Pick<Proposal, "quote">) => p.quote.bid_style === "lump";
+
+type ScopeLine = { kind: string; name: string; description?: string | null; area_code: string | null; depth_in: number | null; r_value: number | null };
+const inch = (d: number) => (Number.isInteger(d) ? String(d) : String(Math.round(d * 100) / 100));
+/** One line of a lump sum scope: the line's own wording, else its name, depth or R-value and work area. */
+export function scopeLine(l: ScopeLine, areas: WorkArea[] | null): string {
+  const own = (l.description ?? "").trim();
+  if (own) return own;
+  const foam = l.kind.startsWith("foam");
+  const what = foam && l.depth_in ? `${inch(l.depth_in)}" ${l.name}` : l.r_value ? `${l.name}, R-${l.r_value}` : l.name;
+  const area = areaNameOf(areas, l.area_code);
+  return `${what}${area ? ` at the ${area.toLowerCase()}` : ""}.`;
+}
+/** A lump sum option's scope of work: its own (typed), else one line per line of work (credits are shown apart). */
+export function scopeText(scope: string | null | undefined, lines: ScopeLine[], areas: WorkArea[] | null): string {
+  const own = (scope ?? "").trim();
+  if (own) return own;
+  return lines.filter((l) => l.kind !== "credit").map((l) => scopeLine(l, areas)).join("\n");
 }
 
 export const areaNameOf = (areas: WorkArea[] | null, code: string | null) => (code ? (areas ?? DEFAULT_WORK_AREAS).find((a) => a.code === code)?.name ?? code : null);

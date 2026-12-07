@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { HUB_TABS as TABS, type CostBook, type HubTab as TabKey, type ServiceTemplate } from "@/lib/ops/cost-hub";
-import type { WorkArea } from "@/lib/ops/defaults";
+import type { ProductCategory, WorkArea } from "@/lib/ops/defaults";
 import { refreshAmbitPricing, restoreDefaultLabor, setupCostHub } from "@/app/(app)/ops/cost-hub/actions";
 import { FoamTab } from "./foam-tab";
 import { BattsTab } from "./batts-tab";
@@ -38,7 +38,7 @@ export function CostHubStart() {
   );
 }
 
-export function CostHub({ book, tab, base, canEdit, own, services = [], areas = [], supplier = null }: { book: CostBook; tab: TabKey; base: string; canEdit: boolean; own: boolean; services?: ServiceTemplate[]; areas?: WorkArea[]; supplier?: string | null }) {
+export function CostHub({ book, tab, base, canEdit, own, services = [], areas = [], supplier = null, categories = [] }: { book: CostBook; tab: TabKey; base: string; canEdit: boolean; own: boolean; services?: ServiceTemplate[]; areas?: WorkArea[]; supplier?: string | null; categories?: ProductCategory[] }) {
   const [add, setAdd] = useState(false);
   const [sure, setSure] = useState(false);
   const dl = useSave();
@@ -77,10 +77,10 @@ export function CostHub({ book, tab, base, canEdit, own, services = [], areas = 
       {tab === "batts" ? <BattsTab book={book} canEdit={canEdit} /> : null}
       {tab === "blown" ? <BlownTab book={book} canEdit={canEdit} families={["loose_fg", "loose_cell"]} /> : null}
       {tab === "netblow" ? <BlownTab book={book} canEdit={canEdit} families={["dense_fg", "dense_cell", "wet_cell"]} /> : null}
-      {tab === "items" ? <ItemsTab book={book} canEdit={canEdit} areas={areas} /> : null}
+      {tab === "items" ? <ItemsTab book={book} canEdit={canEdit} areas={areas} categories={categories} /> : null}
       {tab === "services" ? <ServicesTab book={book} canEdit={canEdit} services={services} areas={areas} /> : null}
       {tab === "packages" ? <PackagesTab book={book} canEdit={canEdit} /> : null}
-      {add ? <ItemDialog item={null} type={tab === "services" ? "service" : "product"} areas={areas} depths={book.depths} onClose={() => setAdd(false)} /> : null}
+      {add ? <ItemDialog item={null} type={tab === "services" ? "service" : "product"} areas={areas} depths={book.depths} categories={categories} onClose={() => setAdd(false)} /> : null}
     </div>
   );
 }

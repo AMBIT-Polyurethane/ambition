@@ -155,7 +155,7 @@ export async function loadQuote(supabase: SupabaseClient, id: string) {
   const { data: q } = await supabase.from("ops_quotes").select("*").eq("id", id).maybeSingle();
   if (!q) return null;
   const [{ data: options }, { data: lines }] = await Promise.all([
-    supabase.from("ops_quote_options").select("id, name, note, sort").eq("quote_id", id).order("sort"),
+    supabase.from("ops_quote_options").select("*").eq("quote_id", id).order("sort"),
     supabase.from("ops_quote_lines").select("*").eq("quote_id", id).order("sort"),
   ]);
   const quote = {
@@ -169,7 +169,7 @@ export async function loadQuote(supabase: SupabaseClient, id: string) {
   } as QuoteRow;
   return {
     quote,
-    options: ((options ?? []) as QOption[]).map((o) => ({ ...o, note: o.note ?? null })),
+    options: ((options ?? []) as QOption[]).map((o) => ({ id: o.id, name: o.name, note: o.note ?? null, sort: o.sort, scope: o.scope ?? null })),
     lines: ((lines ?? []) as Record<string, unknown>[]).map(toLine),
   };
 }

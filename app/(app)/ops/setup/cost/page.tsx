@@ -27,7 +27,7 @@ export default async function SetupCostPage({ searchParams }: { searchParams: Pr
       {sp.err ? <div className="alert err small" role="alert"><CircleAlert size={16} style={{ flex: "none" }} /><span>{sp.err}</span></div> : null}
       {book.ready ? (
         <>
-          <CostHub book={book} tab={tab} base="/ops/setup/cost" canEdit own={own} services={services} areas={ws.settings.work_areas} supplier={ws.supplier?.short ?? null} />
+          <CostHub book={book} tab={tab} base="/ops/setup/cost" canEdit own={own} services={services} areas={ws.settings.work_areas} supplier={ws.supplier?.short ?? null} categories={ws.settings.product_categories} />
           <form action={finishCostSetup} className="col setup-finish" style={{ gap: 6, alignItems: "flex-start" }}>
             <Submit className="btn" pendingText="Saving…">Save and continue <ArrowRight size={17} /></Submit>
           </form>
