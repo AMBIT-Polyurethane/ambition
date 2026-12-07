@@ -1447,10 +1447,15 @@ async function reconcilePending(
     const po = (o.ambit_po ?? "").trim();
     if (po && row.po !== po) edit(row, "po", po);
     if (edits.has(row.row)) sum.lines_updated++;
-    lineUpdates.push({
-      id: l.id,
-      patch: { sheet_row: row.row, sheet_status: final, needs_write: false, written_at: new Date().toISOString(), ...(l.prev_sku && canWrite("sku") ? { prev_sku: null } : {}) },
-    });
+    // Only a line whose row, status or flags changed is saved. Re-saving every open line every 2 minutes
+    // (about 280 writes a run, 10 million so far) was a big, steady load on the database.
+    const clearSku = !!l.prev_sku && canWrite("sku");
+    if (l.sheet_row !== row.row || l.sheet_status !== final || l.needs_write || edits.has(row.row) || clearSku) {
+      lineUpdates.push({
+        id: l.id,
+        patch: { sheet_row: row.row, sheet_status: final, needs_write: false, written_at: new Date().toISOString(), ...(clearSku ? { prev_sku: null } : {}) },
+      });
+    }
   }
 
   // ------------------------------------------------ write changed cells (one call per row)
