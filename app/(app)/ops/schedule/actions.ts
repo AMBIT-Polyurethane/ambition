@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
-import { RIG_COLORS, RIG_DOES, isDay, todayCentral } from "@/lib/ops/schedule";
+import { RIG_COLORS, RIG_DOES, isDay, todayCentral, tripLabel, type JobLine } from "@/lib/ops/schedule";
+import { LINE_COLS, toLine } from "@/lib/ops/jobs-server";
 import { bookedText } from "@/lib/ops/trip-text";
 import { prettyPhone, sendSms, smsErrorText, smsReady } from "@/lib/sms";
 import { recordSmsConsent } from "@/lib/sms-consent";
@@ -274,6 +275,64 @@ export async function saveTrip(trip: string, patch: { name?: string; notes?: str
   if (error) return fail(error);
   revalidatePath("/ops/schedule");
   return { ok: true };
+}
+
+/** All of a job's work and which trip each piece is on (the trip screen ticks what goes on a trip). */
+export async function jobWork(job: string): Promise<{ ok: true; lines: (JobLine & { trip: { id: string; seq: number; name: string; status: string; start_date: string | null; days: number } | null })[] } | { ok: false; error: string }> {
+  const { supabase } = await requireOps(opsCan.jobs);
+  if (!UUID.test(job)) return { ok: false, error: "Job not found." };
+  const { data, error } = await supabase.from("ops_job_lines").select(`${LINE_COLS}, trip:ops_trips(id, seq, name, status, start_date, days)`).eq("job_id", job).order("sort");
+  if (error) return fail(error) as { ok: false; error: string };
+  return {
+    ok: true,
+    lines: ((data ?? []) as Record<string, unknown>[]).map((r) => ({ ...toLine(r), trip: (r.trip as { id: string; seq: number; name: string; status: string; start_date: string | null; days: number } | null) ?? null })),
+  };
+}
+
+/**
+ * One step from the trip screen: the work ticked for this trip (work unticked goes back to "Not scheduled"), its name
+ * (empty = named from its work), then the rig, days and crew on the board.
+ */
+export async function planTrip(input: { trip: string; lines: string[]; name: string; rig: string | null; start: string; days: number; time?: string | null; crew?: string[] | null; notes?: string }): Promise<Done> {
+  const { supabase } = await requireOps(opsCan.dispatch);
+  if (!UUID.test(input.trip)) return { ok: false, error: "Trip not found." };
+  if (!isDay(input.start)) return { ok: false, error: "Pick the first day." };
+  const { data: tr } = await supabase.from("ops_trips").select("id, job_id, status").eq("id", input.trip).maybeSingle<{ id: string; job_id: string; status: string }>();
+  if (!tr) return { ok: false, error: "Trip not found." };
+  if (tr.status !== "unscheduled" && tr.status !== "scheduled") return { ok: false, error: "This trip is already started or done." };
+  const { data: all } = await supabase.from("ops_job_lines").select("id, trip_id, kind").eq("job_id", tr.job_id);
+  const rows = (all ?? []) as { id: string; trip_id: string | null; kind: string }[];
+  const want = new Set(input.lines.filter((id) => rows.some((r) => r.id === id)));
+  if (!want.size) return { ok: false, error: "Tick at least one item for this trip." };
+  const add = rows.filter((r) => want.has(r.id) && r.trip_id !== tr.id).map((r) => r.id);
+  const out = rows.filter((r) => r.trip_id === tr.id && !want.has(r.id)).map((r) => r.id);
+  // Add first (so the trip is never empty), then the unticked work goes to the job's other unscheduled trip, else a new one.
+  if (add.length) {
+    const { error } = await supabase.rpc("ops_lines_to_trip", { p_lines: add, p_trip: tr.id, p_name: null });
+    if (error) return fail(error);
+  }
+  if (out.length) {
+    const { data: other } = await supabase.from("ops_trips").select("id").eq("job_id", tr.job_id).eq("status", "unscheduled").neq("id", tr.id).order("seq").limit(1);
+    const { error } = await supabase.rpc("ops_lines_to_trip", { p_lines: out, p_trip: (other?.[0] as { id: string } | undefined)?.id ?? null, p_name: null });
+    if (error) return fail(error);
+  }
+  const typed = input.name.trim().slice(0, 80);
+  const kinds = rows.filter((r) => want.has(r.id)).map((r) => r.kind);
+  const { error: ne } = await supabase.from("ops_trips").update({ name: typed || tripLabel(kinds), name_auto: !typed, ...(input.notes !== undefined ? { notes: input.notes.trim().slice(0, 1000) || null } : {}) }).eq("id", tr.id);
+  if (ne) return fail(ne);
+  const time = input.time && /^\d{1,2}:\d{2}$/.test(input.time) ? input.time : null;
+  const { error } = await supabase.rpc("ops_trip_schedule", {
+    p_trip: tr.id,
+    p_rig: input.rig && UUID.test(input.rig) ? input.rig : null,
+    p_start: input.start,
+    p_days: Math.max(1, Math.min(60, Math.round(Number(input.days) || 1))),
+    p_time: time,
+    p_crew: input.crew ? input.crew.filter((c) => UUID.test(c)) : null,
+  });
+  if (error) return fail(error);
+  revalidatePath("/ops/schedule");
+  revalidatePath(`/ops/jobs/${tr.job_id}`);
+  return { ok: true, msg: out.length ? "Scheduled. The rest of the job is waiting under Not scheduled." : "Scheduled." };
 }
 
 /** Moves the picked work into another trip (null = a new trip). */

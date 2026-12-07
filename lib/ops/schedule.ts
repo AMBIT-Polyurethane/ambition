@@ -56,6 +56,8 @@ export type Trip = {
   job_id: string;
   seq: number;
   name: string;
+  /** The name follows what's in the trip (Spray foam + Blown-in) until someone types one. */
+  name_auto?: boolean;
   status: TripStatus;
   rig_id: string | null;
   start_date: string | null;
@@ -70,6 +72,14 @@ export type Trip = {
   /** Customer confirmation: none (not asked), asked (texted, no reply), yes, no. */
   confirm_state?: "none" | "asked" | "yes" | "no";
 };
+
+/** A trip's automatic name from the work in it: "Spray foam", "Spray foam + Blown-in" (the same as ops_trip_label). */
+export function tripLabel(kinds: string[]): string {
+  const group = (k: string) => (k.startsWith("foam") ? 1 : k === "blown" || k === "bibs_mesh" ? 2 : k === "batt" ? 3 : k === "coating" || k === "intumescent" ? 4 : k === "removal" ? 5 : 6);
+  const label = (k: string) => (k.startsWith("foam") ? "Spray foam" : k === "blown" || k === "bibs_mesh" ? "Blown-in" : k === "batt" ? "Batts" : k === "coating" || k === "intumescent" ? "Coating" : k === "removal" ? "Removal" : null);
+  const out = [...new Set([...kinds].sort((a, b) => group(a) - group(b)).map(label).filter(Boolean))];
+  return out.join(" + ") || "Trip";
+}
 
 /** What a rig does, in the order the settings show it. */
 export const RIG_DOES = [

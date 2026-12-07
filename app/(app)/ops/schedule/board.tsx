@@ -4,10 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { CalendarCheck, CalendarPlus, ChevronLeft, ChevronRight, Clock, ExternalLink, GripVertical, Minus, PackageCheck, Plus, Truck, Users, X } from "lucide-react";
-import { saveTrip, scheduleTrip, unscheduleTrip } from "./actions";
+import { jobWork, planTrip, scheduleTrip, unscheduleTrip } from "./actions";
 import { daysText, estimate, type RigRates } from "@/lib/ops/capacity";
 import {
-  addDays, dayParts, daySpan, lineText, rangeText, suggestDays, timeText, workText,
+  addDays, dayParts, daySpan, lineText, rangeText, suggestDays, timeText, tripLabel, workText,
   type CrewPerson, type JobLine, type Rig, type Trip,
 } from "@/lib/ops/schedule";
 
@@ -329,8 +329,23 @@ function TripPanel({
 }) {
   const [rig, setRig] = useState<string>(defaultRig ?? "");
   const rigObj = rigs.find((r) => r.id === rig) ?? null;
-  const daysFor = (id: string) => (rates[id] ? estimate(t.lines, rates[id]).days : suggestDays(t.lines, rigs.find((r) => r.id === id) ?? null));
-  const suggested = rig ? daysFor(rig) : suggestDays(t.lines, null);
+  // The whole job's work: tick what goes on this trip (the rest waits under Not scheduled).
+  type Work = JobLine & { trip: { id: string; seq: number; name: string; status: string; start_date: string | null; days: number } | null };
+  const [work, setWork] = useState<Work[] | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(t.lines.map((l) => l.id)));
+  const [name, setName] = useState(t.name_auto === false ? t.name : "");
+  useEffect(() => {
+    if (!dispatch) return;
+    let live = true;
+    void jobWork(t.job_id).then((r) => { if (live && r.ok) setWork(r.lines as Work[]); });
+    return () => { live = false; };
+  }, [dispatch, t.job_id]);
+  const lockedTrip = (w: Work) => !!w.trip && w.trip.id !== t.id && w.trip.status !== "unscheduled";
+  const chosen: JobLine[] = work ? work.filter((w) => picked.has(w.id)) : t.lines;
+  const autoName = tripLabel(chosen.map((l) => l.kind));
+  const pick = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const daysFor = (id: string) => (rates[id] ? estimate(chosen, rates[id]).days : suggestDays(chosen, rigs.find((r) => r.id === id) ?? null));
+  const suggested = rig ? daysFor(rig) : suggestDays(chosen, null);
   const [day, setDay] = useState(defaultDay);
   const [days, setDays] = useState(t.status === "unscheduled" ? suggested : t.days);
   const [time, setTime] = useState(t.start_time?.slice(0, 5) ?? "");
@@ -360,14 +375,13 @@ function TripPanel({
   const save = () =>
     start(async () => {
       setErr(null);
+      if (!chosen.length) return setErr("Tick at least one item for this trip.");
       const list = [...people];
       const ids = lead && people.has(lead) ? [lead, ...list.filter((x) => x !== lead)] : list;
-      const r = await scheduleTrip({ trip: t.id, rig: rig || null, start: day, days, time: time || null, crew: ids });
+      const r = work
+        ? await planTrip({ trip: t.id, lines: [...picked], name, rig: rig || null, start: day, days, time: time || null, crew: ids, notes })
+        : await scheduleTrip({ trip: t.id, rig: rig || null, start: day, days, time: time || null, crew: ids });
       if (!r.ok) return setErr(r.error);
-      if ((notes || "") !== (t.notes || "")) {
-        const n = await saveTrip(t.id, { notes });
-        if (!n.ok) return setErr(n.error);
-      }
       onDone();
     });
   const off = () =>
@@ -382,31 +396,69 @@ function TripPanel({
       <div className="to-modal-panel rb-panel" onClick={(e) => e.stopPropagation()}>
         <div className="row between" style={{ gap: 10, alignItems: "flex-start" }}>
           <span className="col tight" style={{ minWidth: 0 }}>
-            <span className="tiny faint">Trip {t.seq} · {t.name}</span>
+            <span className="tiny faint">{t.status === "unscheduled" ? "Schedule a trip" : `Trip ${t.seq}`}</span>
             <b style={{ fontSize: 18 }}>#{t.job_number} {t.customer}</b>
             {t.place ? <span className="small muted">{t.place}</span> : null}
           </span>
           <button type="button" className="to-x" onClick={onClose} aria-label="Close"><X size={16} /></button>
         </div>
 
-        <ul className="job-lines compact">
-          {t.lines.map((l) => (
-            <li key={l.id}>
-              {l.area_code ? <span className="q-code">{l.area_code}</span> : null}
-              <span className="grow col tight" style={{ minWidth: 0 }}>
-                <span className="small ellipsis">{l.name}</span>
-                <span className="tiny faint ellipsis">{lineText(l)}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-        <span className="tiny faint">{workText(t.lines)}</span>
+        {dispatch ? (
+          <div className="field">
+            <span className="label">1. What&apos;s on this trip</span>
+            {work ? (
+              <ul className="job-lines compact rb-pick">
+                {work.map((w) => {
+                  const locked = lockedTrip(w);
+                  return (
+                    <li key={w.id} className={picked.has(w.id) ? "on" : locked ? "off" : ""}>
+                      <label className="row grow" style={{ gap: 8, alignItems: "center", minWidth: 0, cursor: locked ? "default" : "pointer" }}>
+                        <input type="checkbox" checked={picked.has(w.id)} disabled={locked} onChange={() => pick(w.id)} aria-label={`${w.name} on this trip`} />
+                        {w.area_code ? <span className="q-code">{w.area_code}</span> : null}
+                        <span className="grow col tight" style={{ minWidth: 0 }}>
+                          <span className="small ellipsis">{w.name}</span>
+                          <span className="tiny faint ellipsis">
+                            {lineText(w)}
+                            {locked && w.trip ? ` · on ${w.trip.name}${w.trip.start_date ? `, ${rangeText(w.trip.start_date, w.trip.days)}` : ""}` : !picked.has(w.id) ? " · not scheduled yet" : ""}
+                          </span>
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <span className="small muted">Loading the job&apos;s work…</span>
+            )}
+            <span className="tiny faint">{workText(chosen)}{work && work.some((w) => !picked.has(w.id) && !lockedTrip(w)) ? ". What you leave unticked stays under Not scheduled for another trip." : ""}</span>
+          </div>
+        ) : (
+          <ul className="job-lines compact">
+            {t.lines.map((l) => (
+              <li key={l.id}>
+                {l.area_code ? <span className="q-code">{l.area_code}</span> : null}
+                <span className="grow col tight" style={{ minWidth: 0 }}>
+                  <span className="small ellipsis">{l.name}</span>
+                  <span className="tiny faint ellipsis">{lineText(l)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {dispatch ? (
+          <label className="field">
+            <span className="label">2. Trip name</span>
+            <input className="input sm" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={autoName} aria-label="Trip name" />
+            <span className="tiny faint">{name.trim() ? "Shows on the board and the crew's phones." : `Leave it empty and it's named from what's ticked: ${autoName}.`}</span>
+          </label>
+        ) : null}
         {t.status !== "unscheduled" && t.confirm_state && CONFIRM[t.confirm_state] ? (
           <span className={`pill ${t.confirm_state === "yes" ? "ok" : "warn"}`} style={{ alignSelf: "flex-start" }}>{CONFIRM[t.confirm_state]}</span>
         ) : null}
 
         {dispatch ? (
           <>
+            <span className="label" style={{ marginBottom: -4 }}>3. When and who</span>
             <div className="grid2">
               <label className="field">
                 <span className="label">Rig</span>
@@ -459,8 +511,8 @@ function TripPanel({
             </label>
             {err ? <div className="alert err small" role="alert"><span>{err}</span></div> : null}
             <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-              <button type="button" className="btn sm" disabled={busy || !day} onClick={save}>
-                <CalendarPlus size={15} /> {busy ? "Saving…" : t.status === "unscheduled" ? `Schedule ${rangeText(day, days)}` : "Save"}
+              <button type="button" className="btn sm" disabled={busy || !day || !chosen.length} onClick={save}>
+                <CalendarPlus size={15} /> {busy ? "Saving…" : t.status === "unscheduled" ? `Add to the schedule · ${rangeText(day, days)}` : "Save changes"}
               </button>
               {t.status === "scheduled" ? <button type="button" className="btn sm ghost" disabled={busy} onClick={off}>Take off the board</button> : null}
               <Link className="btn sm dark" href={`/ops/schedule/book/${t.id}`}><CalendarCheck size={15} /> {t.status === "unscheduled" ? "Book and text the customer" : "Text the customer"}</Link>

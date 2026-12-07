@@ -2265,6 +2265,10 @@ label.chip { user-select: none; gap: 6px; }
 /* The line's top row: name (opens the line), the price (click to type your own), the arrow. */
 .q-line { scroll-margin-top: 130px; scroll-margin-bottom: 16px; }
 .prop-scope { margin: 6px 0 4px; white-space: pre-line; line-height: 1.55; }
+/* The trip screen's work list: tick what goes on this trip. */
+.rb-pick { max-height: 280px; overflow-y: auto; }
+.rb-pick li.off { opacity: 0.55; }
+.rb-pick li.on { background: color-mix(in srgb, var(--ok, #16a34a) 10%, transparent); }
 /* "View as" (0146) and the lump sum table. */
 .q-view { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .ql-group { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--s2); }

@@ -6,7 +6,7 @@ import type { CrewPerson, JobLine, Rig, Trip } from "@/lib/ops/schedule";
 // sees what (sales: the jobs from their quotes; crews: nothing here, they use ops_my_trips).
 
 export const RIG_COLS = "id, name, location_id, does, color, oc_sets_day, cc_sets_day, sqft_day, proportioners, notes, active, sort";
-export const TRIP_COLS = "id, job_id, seq, name, status, rig_id, start_date, end_date, days, start_time, notes, not_before, arrive_minutes, confirm_state";
+export const TRIP_COLS = "id, job_id, seq, name, name_auto, status, rig_id, start_date, end_date, days, start_time, notes, not_before, arrive_minutes, confirm_state";
 export const LINE_COLS = "id, job_id, trip_id, sort, area_code, product_id, kind, name, detail, sqft, depth_in, r_value, units, unit, bf, price";
 
 const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
