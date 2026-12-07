@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { FOAM_COMMON, FOAM_LABOR_SET, buyCost, foamLaborSqft, itemMargin, priceAt, stockCost, type CostBook, type HubProduct } from "@/lib/ops/cost-hub";
 import { addDepth, removeDepth, saveDepthLabor, saveFoam } from "@/app/(app)/ops/cost-hub/actions";
 import { Note, NumIn, inch, int, m2, m3, num, s, useSave } from "./shared";
@@ -39,6 +39,8 @@ function FoamCard({ p, book, open, onToggle, canEdit }: { p: HubProduct; book: C
   const depths = book.depths.filter((d) => d.product_id === p.id).sort((a, b) => a.depth_in - b.depth_in);
   const [own, setOwn] = useState<Record<string, string>>(() => Object.fromEntries(depths.map((d) => [d.id, s(d.labor_sqft)])));
   const [newDepth, setNewDepth] = useState("");
+  // A depth's labor comes from the labor per set and the yield; ✎ opens a box to give one depth its own.
+  const [editing, setEditing] = useState<Record<string, boolean>>({});
   const [all, setAll] = useState(false);
 
   // Live: the product as typed (so the table moves while you type).
@@ -169,19 +171,36 @@ function FoamCard({ p, book, open, onToggle, canEdit }: { p: HubProduct; book: C
                 {shown.map((r) => (
                   <tr key={r.d.id}>
                     <td><b>{inch(r.d.depth_in)}</b></td>
-                    <td>{r.d.r_value !== null ? `R-${r.d.r_value}` : "–"}</td>
-                    <td className="r">{r.perSet ? int(r.perSet) : "–"}</td>
-                    <td className="r">
-                      {canEdit ? (
-                        <NumIn value={own[r.d.id] ?? ""} onChange={(v) => setOwn((x) => ({ ...x, [r.d.id]: v }))} label={`Labor per sq ft at ${inch(r.d.depth_in)}`} pre="$" width={78} placeholder={r.def ? r.def.toFixed(3) : "–"} />
+                    <td data-l="R-value">{r.d.r_value !== null ? `R-${r.d.r_value}` : "–"}</td>
+                    <td className="r" data-l="Sq ft per set">{r.perSet ? int(r.perSet) : "–"}</td>
+                    <td className="r" data-l={r.typed !== null ? "Labor $/sq ft (yours)" : "Labor $/sq ft"}>
+                      {canEdit && (r.typed !== null || editing[r.d.id]) ? (
+                        <span className="ch-labor">
+                          <NumIn value={own[r.d.id] ?? ""} onChange={(v) => setOwn((x) => ({ ...x, [r.d.id]: v }))} label={`Your labor per sq ft at ${inch(r.d.depth_in)}`} pre="$" width={78} placeholder={r.def ? r.def.toFixed(3) : "–"} />
+                          <button
+                            type="button"
+                            className="iconbtn"
+                            title="Use the labor per set again"
+                            aria-label={`Use the labor per set at ${inch(r.d.depth_in)}`}
+                            onClick={() => { setOwn((x) => ({ ...x, [r.d.id]: "" })); setEditing((x) => ({ ...x, [r.d.id]: false })); }}
+                          >
+                            <RotateCcw size={14} />
+                          </button>
+                        </span>
                       ) : (
-                        m3(r.labor)
+                        <span className="ch-labor">
+                          <span className="ch-auto">{r.def ? m3(r.labor) : "–"}</span>
+                          {canEdit ? (
+                            <button type="button" className="iconbtn" title="Give this depth its own labor" aria-label={`Set your own labor at ${inch(r.d.depth_in)}`} onClick={() => { setOwn((x) => ({ ...x, [r.d.id]: r.def ? r.def.toFixed(3) : "" })); setEditing((x) => ({ ...x, [r.d.id]: true })); }}>
+                              <Pencil size={13} />
+                            </button>
+                          ) : null}
+                        </span>
                       )}
-                      {r.typed !== null ? <span className="ch-own" title="Your own labor for this depth">✎</span> : null}
                     </td>
-                    <td className="r">{r.material ? m3(r.material) : "–"}</td>
-                    <td className="r">{r.cost ? m3(r.cost) : "–"}</td>
-                    <td className="r"><b>{r.cost ? m2(r.price) : "–"}</b></td>
+                    <td className="r" data-l="Material $/sq ft">{r.material ? m3(r.material) : "–"}</td>
+                    <td className="r" data-l="Cost $/sq ft">{r.cost ? m3(r.cost) : "–"}</td>
+                    <td className="r" data-l={`Price at ${live.margin}%`}><b>{r.cost ? m2(r.price) : "–"}</b></td>
                     {canEdit ? (
                       <td>
                         <button type="button" className="iconbtn" aria-label={`Remove ${inch(r.d.depth_in)}`} onClick={() => run(() => removeDepth(r.d.id), "Depth removed.")}>
@@ -194,6 +213,14 @@ function FoamCard({ p, book, open, onToggle, canEdit }: { p: HubProduct; book: C
               </tbody>
             </table>
           </div>
+          <span className="tiny faint">
+            {f.labor_unit === "sqft"
+              ? "With $ per sq ft, tap ✎ on each depth you bid and type its labor per sq ft, then Save depth labor. A depth left alone uses the old rate per set."
+              : live.y
+              ? `Labor per sq ft at each depth comes from your labor (${m2(live.rate)} a set) and yield (${int(live.y)} board ft a set): ${m2(live.rate)} × depth ÷ ${int(live.y)}. It changes as you type; Save this foam keeps it.`
+              : "Type the yield per set and the labor, and labor per sq ft fills in for every depth."}
+            {canEdit && f.labor_unit !== "sqft" ? " Tap ✎ to give one depth its own labor, ↺ to go back." : ""}
+          </span>
           <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
             {rows.length > shown.length || all ? (
               <button type="button" className="btn sm dark" onClick={() => setAll(!all)}>

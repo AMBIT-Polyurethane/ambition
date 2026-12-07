@@ -6856,3 +6856,5 @@ body:has(.adc) { background: #f4f4f2; }
   .inv-kpis .ihub-kpi b { font-size: 22px; }
 }
 @media (max-width: 900px) { .inv-grid > aside { order: -1; } }
+.ch-labor { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.ch-auto { font-variant-numeric: tabular-nums; }
