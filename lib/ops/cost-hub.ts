@@ -24,6 +24,8 @@ export type HubProduct = QProduct & {
   facing: "faced" | "unfaced" | null;
   family: Family | null;
   preset: string | null;
+  /** Proposal wording by work area code ("*" = any other) (0144). */
+  area_descriptions?: Record<string, string>;
 };
 export type HubDepth = { id: string; product_id: string; depth_in: number; r_value: number | null; labor_sqft: number | null };
 export type Family = "batt" | "loose_fg" | "loose_cell" | "dense_fg" | "dense_cell" | "wet_cell";

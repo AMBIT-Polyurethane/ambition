@@ -73,14 +73,14 @@ export function CostHub({ book, tab, base, canEdit, own, services = [], areas = 
       </div>
       <Note msg={dl.msg} />
       <Note msg={px.msg} />
-      {tab === "foam" ? <FoamTab book={book} canEdit={canEdit} /> : null}
+      {tab === "foam" ? <FoamTab book={book} canEdit={canEdit} areas={areas} /> : null}
       {tab === "batts" ? <BattsTab book={book} canEdit={canEdit} /> : null}
       {tab === "blown" ? <BlownTab book={book} canEdit={canEdit} families={["loose_fg", "loose_cell"]} /> : null}
       {tab === "netblow" ? <BlownTab book={book} canEdit={canEdit} families={["dense_fg", "dense_cell", "wet_cell"]} /> : null}
-      {tab === "items" ? <ItemsTab book={book} canEdit={canEdit} /> : null}
+      {tab === "items" ? <ItemsTab book={book} canEdit={canEdit} areas={areas} /> : null}
       {tab === "services" ? <ServicesTab book={book} canEdit={canEdit} services={services} areas={areas} /> : null}
       {tab === "packages" ? <PackagesTab book={book} canEdit={canEdit} /> : null}
-      {add ? <ItemDialog item={null} type={tab === "services" ? "service" : "product"} onClose={() => setAdd(false)} /> : null}
+      {add ? <ItemDialog item={null} type={tab === "services" ? "service" : "product"} areas={areas} onClose={() => setAdd(false)} /> : null}
     </div>
   );
 }

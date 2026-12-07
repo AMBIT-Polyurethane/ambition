@@ -4,6 +4,9 @@ import { useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { CATEGORIES, LABOR_UNITS, UNITS, buyCost, itemMargin, marginDefault, priceAt, type HubProduct } from "@/lib/ops/cost-hub";
 import { removeItem, saveItem, type ItemInput } from "@/app/(app)/ops/cost-hub/actions";
+import type { WorkArea } from "@/lib/ops/defaults";
+import type { AreaTexts } from "@/lib/ops/area-text";
+import { AreaTextFields } from "./area-texts";
 import { Note, NumIn, m2, m3, num, s, useSave } from "./shared";
 
 const BIG = ["case", "box", "bundle", "pallet", "pack"];
@@ -39,9 +42,15 @@ function fromProduct(p: HubProduct | null, type: "product" | "service"): ItemInp
   };
 }
 
-/** Add item / edit item: an installed product (bought, stocked, covers, labor) or a service (labor + overhead). */
-export function ItemDialog({ item, type, onClose }: { item: HubProduct | null; type: "product" | "service"; onClose: () => void }) {
-  const [f, setF] = useState<ItemInput>(() => fromProduct(item, type));
+/**
+ * Add item / edit item: an installed product (bought, stocked, covers, labor) or a service (labor + overhead).
+ * From a quote: `onSaved` gets the new item's id (the quote adds it as a line), `areas` shows the proposal wording.
+ */
+export function ItemDialog({ item, type, onClose, onSaved, areas, startName, title }: { item: HubProduct | null; type: "product" | "service"; onClose: () => void; onSaved?: (id: string) => void; areas?: WorkArea[]; startName?: string; title?: string }) {
+  const [f, setF] = useState<ItemInput>(() => ({ ...fromProduct(item, type), ...(startName && !item ? { name: startName } : {}) }));
+  // Proposal wording (0144): sent only when changed, so the dialog still saves before that update is run.
+  const [texts, setTexts] = useState<AreaTexts>(() => item?.area_descriptions ?? {});
+  const [textsChanged, setTextsChanged] = useState(false);
   const [customBuy, setCustomBuy] = useState(false);
   const [customStock, setCustomStock] = useState(false);
   const { pending, msg, run } = useSave();
@@ -91,7 +100,7 @@ export function ItemDialog({ item, type, onClose }: { item: HubProduct | null; t
     <div className="ops-modal" role="dialog" aria-modal="true" aria-label={item ? `Edit ${item.name}` : "Add item"} onClick={onClose}>
       <div className="ops-modal-card col ch-dialog" style={{ gap: 12 }} onClick={(e) => e.stopPropagation()}>
         <div className="row between">
-          <b>{item ? `Edit ${item.name}` : service ? "Add a service" : "Add a product"}</b>
+          <b>{item ? `Edit ${item.name}` : title ?? (service ? "Add a service" : "Add a product")}</b>
           <button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
         {!item ? (
@@ -212,10 +221,27 @@ export function ItemDialog({ item, type, onClose }: { item: HubProduct | null; t
             <div className="ch-sum">Cost <b>{m2(calc.cost ?? 0)}</b> per {LABOR_UNITS.find((u) => u.key === f.labor_unit)?.label.replace("per ", "") ?? "unit"} · price at {calc.margin}% <b>{m2(calc.price ?? 0)}</b></div>
           </>
         )}
+        {areas ? (
+          <details className="ch-at-box" open={!!onSaved || Object.keys(texts).length > 0}>
+            <summary className="small"><b>Description on proposals</b>{Object.keys(texts).length ? <span className="tiny faint"> · {Object.keys(texts).length} saved</span> : null}</summary>
+            <AreaTextFields kind={service ? "service" : foam ? f.foam_kind ?? "foam_oc" : f.category} areas={areas} value={texts} onChange={(v) => { setTexts(v); setTextsChanged(true); }} />
+          </details>
+        ) : null}
         <Note msg={msg} />
         <div className="row wrap" style={{ gap: 8 }}>
-          <button type="button" className="btn" disabled={pending} onClick={() => run(() => saveItem(f), service ? "Service saved." : "Item saved.", (r) => r.ok && onClose())}>
-            {pending ? "Saving…" : service ? "Save service" : "Save item"}
+          <button
+            type="button"
+            className="btn"
+            disabled={pending}
+            onClick={() =>
+              run(() => saveItem(textsChanged ? { ...f, area_texts: texts } : f), onSaved ? (service ? "Service saved to your Cost HUB." : "Item saved to your Cost HUB.") : service ? "Service saved." : "Item saved.", (r) => {
+                if (!r.ok) return;
+                if (onSaved && "id" in r && r.id) onSaved(r.id);
+                onClose();
+              })
+            }
+          >
+            {pending ? "Saving…" : onSaved ? (service ? "Save service and add it" : "Save item and add it") : service ? "Save service" : "Save item"}
           </button>
           {item ? (
             <button type="button" className="btn dark" disabled={pending} onClick={() => run(() => removeItem(item.id), "Removed.", (r) => r.ok && onClose())}>

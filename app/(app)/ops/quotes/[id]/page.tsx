@@ -48,7 +48,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
         packages={((packages ?? []) as { id: string; name: string; lines: unknown[] }[]).map((p) => ({ id: p.id, name: p.name, lines: p.lines as never }))}
         takeoffs={(takeoffs ?? []) as { id: string; name: string; customer: string | null; updated_at: string }[]}
         link={q.public_token ? `${origin}/p/${q.public_token}` : null}
-        can={{ edit: opsCan.quote(ws.role) && q.status !== "signed", approve: opsCan.approve(ws.role), remove: opsCan.manage(ws.role), order: opsCan.order(ws.role) }}
+        can={{ edit: opsCan.quote(ws.role) && q.status !== "signed", approve: opsCan.approve(ws.role), remove: opsCan.manage(ws.role), order: opsCan.order(ws.role), hub: opsCan.manage(ws.role) }}
         emailReady={canEmailCustomers()}
         me={profile.id}
         job={(job as { id: string; number: number } | null) ?? null}

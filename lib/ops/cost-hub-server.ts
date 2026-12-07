@@ -1,4 +1,5 @@
 import "server-only";
+import { areaTextsOf } from "@/lib/ops/area-text";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { toProduct } from "@/lib/ops/quotes";
 import { ambitPrices } from "@/lib/ops/seed";
@@ -43,6 +44,7 @@ export function toHub(r: Record<string, unknown>): HubProduct {
     facing: r.facing === "faced" || r.facing === "unfaced" ? r.facing : null,
     family: (r.family as Family | null) ?? null,
     preset: (r.preset as string | null) ?? null,
+    area_descriptions: areaTextsOf(r.area_descriptions),
   };
 }
 

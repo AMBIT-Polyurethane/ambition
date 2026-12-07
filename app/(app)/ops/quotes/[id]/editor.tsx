@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   AlertTriangle,
+  BookmarkPlus,
   CalendarPlus,
   Check,
   ChevronDown,
@@ -43,6 +45,9 @@ import {
   type QuoteParams,
 } from "@/lib/ops/quote-calc";
 import { atticRs, chartFor, wallFramings } from "@/lib/ops/coverage";
+import { ItemDialog } from "@/components/ops/cost-hub/item-dialog";
+import { addWorkArea, saveAreaText, saveServiceText } from "@/app/(app)/ops/cost-hub/actions";
+import { ANY_AREA, areaTemplate, toTemplate } from "@/lib/ops/area-text";
 import { FAMILY_LABEL, FOAM_COMMON, ccR, fillDescription, itemMargin, ocR, packageMath, perSqft, priceAt, proposalName, type CostBook, type HubProduct, type ServiceTemplate } from "@/lib/ops/cost-hub";
 import type { LaborRate, WorkArea } from "@/lib/ops/defaults";
 import { addressLine } from "@/lib/ops/crm";
@@ -54,7 +59,7 @@ import { makeJob, markSold } from "../../schedule/actions";
 type Customer = { id: string; name: string; phone: string | null; email: string | null; kind: string; price_level: string; tax_exempt: boolean; properties: { id: string; label: string | null; street: string | null; city: string | null; state: string | null; zip: string | null }[] };
 type Settings = { labor: LaborRate[]; builder_margin: number | null; work_areas: WorkArea[]; min_job: number | null; quote_days: number; target_margin: number | null; floor_margin: number | null };
 type Pkg = { id: string; name: string; lines: Partial<QLine>[] };
-type Can = { edit: boolean; approve: boolean; remove: boolean; order: boolean };
+type Can = { edit: boolean; approve: boolean; remove: boolean; order: boolean; /** Owner / office: add to the Cost HUB and the work areas from here. */ hub?: boolean };
 
 const GROUPS: { title: string; kinds: string[] }[] = [
   { title: "Spray foam", kinds: ["foam_oc", "foam_cc", "foam_roof", "foam_other"] },
@@ -200,7 +205,21 @@ export function QuoteEditor(props: {
   const priced = useMemo(() => priceLines(lines, products, st, params, book), [lines, products, st, params, book]);
   const totals = useMemo(() => quoteTotals(options, priced, params), [options, priced, params]);
   const math = (l: QLine) => lineMath(l, l.product_id ? products.get(l.product_id) ?? null : null, st, params, book);
-  const areaName = (code: string | null) => (code ? st.work_areas.find((a) => a.code === code)?.name ?? code : "No work area");
+  // Work areas: the saved list, plus any added from this quote (before the page reloads them).
+  const [moreAreas, setMoreAreas] = useState<WorkArea[]>([]);
+  const workAreas = useMemo(() => [...st.work_areas, ...moreAreas.filter((a) => !st.work_areas.some((x) => x.code === a.code))], [st.work_areas, moreAreas]);
+  const areaName = (code: string | null) => (code ? workAreas.find((a) => a.code === code)?.name ?? code : "No work area");
+  const [newArea, setNewArea] = useState<null | { lineId: string | null }>(null);
+  const [newItem, setNewItem] = useState<null | { addon: boolean; type: "product" | "service"; name: string }>(null);
+  const [pendingAdd, setPendingAdd] = useState<null | { id: string; addon: boolean }>(null);
+  const [pendingArea, setPendingArea] = useState<null | { lineId: string; code: string }>(null);
+  const [priceEdit, setPriceEdit] = useState<string | null>(null);
+  // Typed wording: ask once whether it should be the item's own wording from now on.
+  const [ask, setAsk] = useState<Record<string, boolean>>({});
+  const [askNote, setAskNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
+  const [asking, startAsk] = useTransition();
+  const lineEls = useRef<Record<string, HTMLDivElement | null>>({});
+  const router = useRouter();
 
   // ---------------------------------------------------------------- saving (a moment after each change)
   const doSave = async () => {
@@ -269,19 +288,70 @@ export function QuoteEditor(props: {
     if (!svc) return [];
     const hp = hubOf(l.product_id);
     const pkg = l.package_id && book ? book.packages.find((k) => k.id === l.package_id) : null;
-    const an = st.work_areas.find((a) => a.code === l.area_code)?.name ?? l.area_code ?? "";
+    const an = workAreas.find((a) => a.code === l.area_code)?.name ?? l.area_code ?? "";
     const v = { depth: l.depth_in, product: hp ? proposalName(hp) : null, area: an, code: l.area_code, r: l.r_value, facing: hp?.facing ?? null, pkg: pkg?.name ?? null };
     return (which === undefined ? svc.descriptions : svc.descriptions.slice(which, which + 1)).map((d) => fillDescription(d.text, v));
   };
+  /** A product line's wording for its work area: the product's own (Cost HUB), else built in for spray foam. */
+  const prodText = (l: QLine): string | null => {
+    if (l.service_id || !l.product_id) return null;
+    const hp = hubOf(l.product_id);
+    const kind = hp?.kind ?? products.get(l.product_id)?.kind ?? l.kind;
+    const tpl = areaTemplate({ kind, area_descriptions: hp?.area_descriptions ?? null }, l.area_code);
+    if (!tpl) return null;
+    const an = workAreas.find((a) => a.code === l.area_code)?.name ?? l.area_code ?? "";
+    return fillDescription(tpl, { depth: l.depth_in, product: hp ? proposalName(hp) : null, area: an, code: l.area_code, r: l.r_value, facing: hp?.facing ?? null });
+  };
+  /** What the line's description is when nobody has typed over it. */
+  const autoText = (l: QLine): string | null => (l.service_id ? svcText(l)[0] ?? null : prodText(l));
   const withDescription = (l: QLine, patch: Partial<QLine>): QLine => {
     const next = { ...l, ...patch };
-    if (!l.service_id || "description" in patch) return next;
+    if ("description" in patch) return next;
     if (!["depth_in", "area_code", "product_id", "r_value", "package_id"].some((k) => k in patch)) return next;
-    const before = svcText(l);
-    const i = before.findIndex((t) => t === (l.description ?? ""));
-    if (i < 0 && l.description) return next; // typed over: leave it
-    return { ...next, description: svcText(next, Math.max(0, i))[0] ?? next.description };
+    if (l.service_id) {
+      const before = svcText(l);
+      const i = before.findIndex((t) => t === (l.description ?? ""));
+      if (i < 0 && l.description) return next; // typed over: leave it
+      return { ...next, description: svcText(next, Math.max(0, i))[0] ?? next.description };
+    }
+    // A product line: its wording follows the work area, depth and R-value until it's typed over.
+    if (l.description && l.description !== prodText(l)) return next;
+    const t = prodText(next);
+    return t ? { ...next, description: t } : next;
   };
+  /** Done: fold the line up and keep it where the reader is. (Folding a tall line used to leave the screen on
+   * whatever came after it, often the bottom of the page.) */
+  const closeLine = (id: string) => {
+    setOpen(null);
+    setPriceEdit(null);
+    requestAnimationFrame(() => lineEls.current[id]?.scrollIntoView({ block: "nearest" }));
+  };
+  /** A typed price: the line keeps that price and the margin follows it. Empty goes back to the Cost HUB's price. */
+  const setPrice = (l: QLine, kind: string, v: number | null) => {
+    if (v === null) {
+      if (l.price_locked && kind !== "credit") setLine(l.id, { price_locked: false });
+      return;
+    }
+    const amt = Math.max(0, Math.round(v * 100) / 100);
+    if (kind === "custom") {
+      const n = l.qty && l.qty > 0 ? l.qty : 1;
+      setLine(l.id, { qty: n, rate: Math.round((amt / n) * 10000) / 10000 });
+    } else setLine(l.id, { price_locked: true, price: amt });
+  };
+  /** Save typed wording as the item's (or the quote service's) own wording. */
+  const saveWording = (l: QLine, where: "area" | "any" | "service" | "service_new") =>
+    startAsk(async () => {
+      const text = l.description ?? "";
+      const an = l.area_code ? areaName(l.area_code).replace(/\b\w/g, (c) => c.toUpperCase()) : null;
+      const r =
+        where === "service" || where === "service_new"
+          ? await saveServiceText(l.service_id!, where === "service" ? 0 : -1, toTemplate(text, { depth: l.depth_in, r: l.r_value, area: an }))
+          : await saveAreaText(l.product_id!, where === "area" ? l.area_code ?? ANY_AREA : ANY_AREA, toTemplate(text, { depth: l.depth_in, r: l.r_value, area: where === "any" ? an : null }));
+      if (!r.ok) return setAskNote({ id: l.id, ok: false, text: r.error });
+      setAsk((a) => ({ ...a, [l.id]: false }));
+      setAskNote({ id: l.id, ok: true, text: r.note ?? "Saved." });
+      router.refresh();
+    });
   const addLines = (add: QLine[]) => {
     touch();
     setLines((ls) => [...ls, ...add.map((l, i) => ({ ...l, sort: ls.length + i }))]);
@@ -341,15 +411,15 @@ export function QuoteEditor(props: {
       qty: kind === "custom" ? 1 : null,
       attach_docs: !!hp && /ambi-?(tite|seal|roof|jack)/i.test(hp.name),
     });
-    if (!st.work_areas.some((a) => a.code === x.area.code)) setLastArea(null);
+    if (!workAreas.some((a) => a.code === x.area.code)) setLastArea(null);
     else setLastArea(x.area.code);
     addLines([l]);
     setOpen(l.id);
     setPicker(null);
   };
 
-  const addFor = (kind: string, p: QProduct | null, addon: boolean, pkgId?: string) => {
-    const area = lastArea ?? st.work_areas[0]?.code ?? null;
+  const addFor = (kind: string, p: QProduct | null, addon: boolean, pkgId?: string, ownName?: boolean) => {
+    const area = lastArea ?? workAreas[0]?.code ?? null;
     if (kind === "custom") {
       const l = newLine({ id: crypto.randomUUID(), option_id: addon ? null : optId, kind: "custom", name: "", measure: "each", qty: 1, unit: "each", area_code: area });
       addLines([l]);
@@ -373,10 +443,11 @@ export function QuoteEditor(props: {
         option_id: addon ? null : optId,
         kind: hp.kind,
         product_id: hp.id,
-        name: hp.description || hp.name,
+        name: (ownName ? null : hp.description) || hp.name,
         measure: hp.item_type === "service" ? (hp.labor_unit === "lf" ? "lf" : measureFor("service", hp.labor_unit)) : hp.sqft_per_unit ? "sqft" : "each",
         area_code: area,
       });
+      l.description = prodText(l) ?? l.description;
       addLines([l]);
       setOpen(l.id);
       setPicker(null);
@@ -387,12 +458,13 @@ export function QuoteEditor(props: {
       option_id: addon ? null : optId,
       kind: p?.kind ?? kind,
       product_id: p?.id ?? null,
-      name: p?.description || (p && ["supply", "other", "coating", "bibs_mesh"].includes(p.kind) ? p.name : FRIENDLY[p?.kind ?? kind] ?? p?.name ?? "Item"),
+      name: ownName && p ? p.name : p?.description || (p && ["supply", "other", "coating", "bibs_mesh"].includes(p.kind) ? p.name : FRIENDLY[p?.kind ?? kind] ?? p?.name ?? "Item"),
       measure: measureFor(p?.kind ?? kind),
       area_code: ["supply", "other", "credit", "labor"].includes(p?.kind ?? kind) ? null : area,
       depth_in: p && isFoamKind(p.kind) ? (p.kind === "foam_cc" ? 2 : p.kind === "foam_roof" ? 1 : 5.5) : null,
       r_value: p?.kind === "blown" ? 38 : p && isFoamKind(p.kind) ? rFor(p.id, p.kind, p.kind === "foam_cc" ? 2 : p.kind === "foam_roof" ? 1 : 5.5) : null,
     });
+    l.description = prodText(l) ?? l.description;
     addLines([l]);
     setOpen(l.id);
     setPicker(null);
@@ -418,19 +490,41 @@ export function QuoteEditor(props: {
     start(async () => {
       const r = await takeoffLines(id);
       if (!r.ok || !r.lines) return alert(r.error ?? "Couldn't read the takeoff.");
-      addLines(r.lines.map((l) => ({ ...l, option_id: optId })));
+      addLines(r.lines.map((l) => { const x = { ...l, option_id: optId }; return x.description ? x : { ...x, description: prodText(x) ?? x.description }; }));
       setToOpen(false);
       if (r.skipped?.length) alert(`${r.skipped.length} item(s) have no size yet and were left out: ${r.skipped.join(", ")}`);
     });
+
+  useEffect(() => {
+    if (!pendingAdd) return;
+    const p = products.get(pendingAdd.id);
+    if (!p) return;
+    setPendingAdd(null);
+    addFor(p.kind, p, pendingAdd.addon, undefined, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingAdd, products, book]);
+  const addArea = (a: WorkArea) => {
+    setMoreAreas((m) => [...m.filter((x) => x.code !== a.code), a]);
+    setLastArea(a.code);
+    if (newArea?.lineId) setPendingArea({ lineId: newArea.lineId, code: a.code });
+    setNewArea(null);
+  };
+  // The line moves to the new work area once it's on the list (so its wording says the area's name).
+  useEffect(() => {
+    if (!pendingArea || !workAreas.some((a) => a.code === pendingArea.code)) return;
+    setPendingArea(null);
+    setLine(pendingArea.lineId, { area_code: pendingArea.code });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingArea, workAreas]);
 
   // ---------------------------------------------------------------- what's on screen
   const optLines = priced.filter((l) => l.option_id === optId);
   const addons = priced.filter((l) => l.option_id === null);
   const byArea = (list: QLine[]) => {
-    const order = [...st.work_areas.map((a) => a.code), null];
+    const order = [...workAreas.map((a) => a.code), null];
     const groups = new Map<string | null, QLine[]>();
     for (const l of list) {
-      const k = l.area_code && st.work_areas.some((a) => a.code === l.area_code) ? l.area_code : l.area_code ?? null;
+      const k = l.area_code && workAreas.some((a) => a.code === l.area_code) ? l.area_code : l.area_code ?? null;
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k)!.push(l);
     }
@@ -455,20 +549,39 @@ export function QuoteEditor(props: {
     const hp = hubOf(l.product_id);
     const pkg = kind === "package" && book ? book.packages.find((x) => x.id === l.package_id) ?? null : null;
     const lfOnly = (kind === "package" && pkg?.measure === "lf") || (kind === "service" && hp?.labor_unit === "lf");
+    const toggle = () => (isOpen ? closeLine(l.id) : setOpen(l.id));
+    const auto = autoText(l);
+    const svc = l.service_id ? props.services.find((x) => x.id === l.service_id) ?? null : null;
+    const canAsk = !!props.can.hub && !!ask[l.id] && !!l.description?.trim() && l.description !== auto && (svc ? true : !!hp);
+    const priceView = (
+      <>
+        <b>{money(m.price)}</b>
+        {m.margin !== null && kind !== "credit" ? <span className={`tiny q-m ${marginCls(m.margin)}`}>{pct(m.margin)}</span> : null}
+      </>
+    );
     return (
-      <div key={l.id} className={`q-line${isOpen ? " open" : ""}`}>
-        <button type="button" className="q-line-main" onClick={() => setOpen(isOpen ? null : l.id)} aria-expanded={isOpen}>
-          <span className="col tight grow" style={{ minWidth: 0 }}>
-            <b className="ellipsis">{l.name}</b>
-            <span className="tiny faint ellipsis">{m.detail || KIND_LABEL[kind] || ""}</span>
-          </span>
-          {m.warn ? <AlertTriangle size={15} className="warn-text" aria-label={m.warn} /> : null}
-          <span className="col tight" style={{ alignItems: "flex-end", flex: "none" }}>
-            <b>{money(m.price)}</b>
-            {m.margin !== null && kind !== "credit" ? <span className={`tiny q-m ${marginCls(m.margin)}`}>{pct(m.margin)}</span> : null}
-          </span>
-          {!readOnly ? <ChevronDown size={16} className="q-chev" /> : null}
-        </button>
+      <div key={l.id} ref={(el) => { lineEls.current[l.id] = el; }} className={`q-line${isOpen ? " open" : ""}`}>
+        <div className="q-line-top">
+          <button type="button" className="q-line-main" onClick={toggle} aria-expanded={isOpen}>
+            <span className="col tight grow" style={{ minWidth: 0 }}>
+              <b className="ellipsis">{l.name}</b>
+              <span className="tiny faint ellipsis">{m.detail || KIND_LABEL[kind] || ""}</span>
+            </span>
+            {m.warn ? <AlertTriangle size={15} className="warn-text" aria-label={m.warn} /> : null}
+          </button>
+          {readOnly ? (
+            <span className="q-price ro">{priceView}</span>
+          ) : priceEdit === l.id ? (
+            <PriceIn value={Math.abs(m.price)} locked={l.price_locked} onDone={(v) => { setPriceEdit(null); if (v !== undefined) setPrice(l, kind, v); }} />
+          ) : (
+            <button type="button" className={`q-price${l.price_locked ? " own" : ""}`} onClick={() => setPriceEdit(l.id)} title="Type any price: the margin follows it" aria-label={`Price ${money(m.price)}. Type your own price`}>
+              {priceView}
+            </button>
+          )}
+          {!readOnly ? (
+            <button type="button" className="q-chev-btn" onClick={toggle} tabIndex={-1} aria-hidden="true"><ChevronDown size={16} className="q-chev" /></button>
+          ) : null}
+        </div>
         {isOpen ? (
           <div className="q-line-edit">
             <div className="q-row">
@@ -483,12 +596,15 @@ export function QuoteEditor(props: {
                     className="select sm"
                     value={l.area_code ?? ""}
                     onChange={(e) => {
+                      if (e.target.value === "__new") return setNewArea({ lineId: l.id });
                       setLine(l.id, { area_code: e.target.value || null });
                       setLastArea(e.target.value || null);
                     }}
                   >
                     <option value="">None</option>
-                    {st.work_areas.map((a) => <option key={a.code} value={a.code}>{a.code} · {a.name}</option>)}
+                    {workAreas.map((a) => <option key={a.code} value={a.code}>{a.code} · {a.name}</option>)}
+                    {l.area_code && !workAreas.some((a) => a.code === l.area_code) ? <option value={l.area_code}>{l.area_code}</option> : null}
+                    {props.can.hub ? <option value="__new">+ Add a new work area…</option> : null}
                   </select>
                 </label>
               ) : null}
@@ -581,11 +697,52 @@ export function QuoteEditor(props: {
                   <span>Description on the proposal</span>
                   {l.service_id && svcText(l).length && !svcText(l).includes(l.description ?? "") ? (
                     <button type="button" className="linkbtn tiny" onClick={() => setLine(l.id, { description: svcText(l, 0)[0] ?? null })}>Back to the service&apos;s wording</button>
+                  ) : !l.service_id && auto && l.description !== auto ? (
+                    <button type="button" className="linkbtn tiny" onClick={() => { setLine(l.id, { description: auto }); setAsk((a) => ({ ...a, [l.id]: false })); }}>{l.description ? "Back to the standard wording" : "Use the standard wording"}</button>
                   ) : null}
                 </span>
-                <textarea className="textarea" rows={2} maxLength={2000} value={l.description ?? ""} onChange={(e) => setLine(l.id, { description: e.target.value || null })} placeholder="What the customer reads under this line (only on this quote)" />
+                <textarea
+                  className="textarea"
+                  rows={2}
+                  maxLength={2000}
+                  value={l.description ?? ""}
+                  onChange={(e) => {
+                    setLine(l.id, { description: e.target.value || null });
+                    if (!ask[l.id]) setAsk((a) => ({ ...a, [l.id]: true }));
+                    if (askNote?.id === l.id) setAskNote(null);
+                  }}
+                  placeholder={auto ?? "What the customer reads under this line"}
+                />
               </label>
             ) : null}
+            {canAsk ? (
+              <div className="q-ask" role="group" aria-label="Keep this wording">
+                <BookmarkPlus size={16} style={{ flex: "none", marginTop: 2 }} />
+                <span className="grow small">
+                  {svc ? <>Make this the wording for <b>{svc.name}</b> on new quotes?</> : <>Use this wording every time you quote <b>{hp?.name}</b>?</>}
+                  {l.depth_in ? <span className="tiny faint"> The depth fills in for each line.</span> : null}
+                </span>
+                <span className="row wrap" style={{ gap: 6 }}>
+                  {svc ? (
+                    svc.descriptions.length > 1 ? (
+                      <>
+                        <button type="button" className="btn sm" disabled={asking} onClick={() => saveWording(l, "service")}>Replace its {svc.descriptions[0]?.label || "standard"} wording</button>
+                        <button type="button" className="btn sm ghost" disabled={asking} onClick={() => saveWording(l, "service_new")}>Add as another choice</button>
+                      </>
+                    ) : (
+                      <button type="button" className="btn sm" disabled={asking} onClick={() => saveWording(l, "service")}>Save to {svc.name}</button>
+                    )
+                  ) : (
+                    <>
+                      {l.area_code ? <button type="button" className="btn sm" disabled={asking} onClick={() => saveWording(l, "area")}>Save for {areaName(l.area_code)}</button> : null}
+                      <button type="button" className={`btn sm${l.area_code ? " ghost" : ""}`} disabled={asking} onClick={() => saveWording(l, "any")}>Save for every work area</button>
+                    </>
+                  )}
+                  <button type="button" className="btn sm ghost" disabled={asking} onClick={() => setAsk((a) => ({ ...a, [l.id]: false }))}>Just this quote</button>
+                </span>
+              </div>
+            ) : null}
+            {askNote?.id === l.id ? <div className={`alert ${askNote.ok ? "ok" : "err"} small`}><span>{askNote.text}</span></div> : null}
             {l.product_id && kind !== "credit" ? (
               <label className="check small">
                 <input type="checkbox" checked={!!l.attach_docs} onChange={(e) => setLine(l.id, { attach_docs: e.target.checked })} /> Attach product documents to the quote (technical data sheet and ESR / code report)
@@ -604,7 +761,7 @@ export function QuoteEditor(props: {
                   <label className="check small" style={{ alignSelf: "flex-end", paddingBottom: 10 }}>
                     <input type="checkbox" checked={l.price_locked} onChange={(e) => setLine(l.id, { price_locked: e.target.checked, price: m.price })} /> Set my own price
                   </label>
-                  {l.price_locked ? <NumBox label="Price" value={l.price} onChange={(v) => setLine(l.id, { price: v ?? 0 })} suffix="$" width={150} /> : null}
+                  {l.price_locked ? <NumBox label="Price (margin follows it)" value={l.price} onChange={(v) => setLine(l.id, { price: v ?? 0 })} suffix="$" width={170} /> : null}
                 </>
               ) : null}
             </div>
@@ -622,7 +779,7 @@ export function QuoteEditor(props: {
             {m.warn ? <div className="alert warn small"><AlertTriangle size={15} style={{ flex: "none", marginTop: 1 }} /><span>{m.warn}</span></div> : null}
 
             <div className="row wrap" style={{ gap: 8 }}>
-              <button type="button" className="btn sm dark" onClick={() => setOpen(null)}><Check size={15} /> Done</button>
+              <button type="button" className="btn sm dark" onClick={() => closeLine(l.id)}><Check size={15} /> Done</button>
               <button type="button" className="btn sm ghost" onClick={() => { const c = { ...l, id: crypto.randomUUID() }; addLines([c]); setOpen(c.id); }}><Copy size={14} /> Duplicate</button>
               <select
                 className="select sm"
@@ -930,7 +1087,34 @@ export function QuoteEditor(props: {
       </div>
 
       {/* ------------------------------------------------ dialogs */}
-      {picker ? <Picker products={props.products} book={book} services={props.services} addon={picker.addon} areas={st.work_areas} area={lastArea} setArea={setLastArea} onPick={addFor} onService={addService} onClose={() => setPicker(null)} /> : null}
+      {picker ? (
+        <Picker
+          products={props.products}
+          book={book}
+          services={props.services}
+          addon={picker.addon}
+          areas={workAreas}
+          area={lastArea}
+          setArea={setLastArea}
+          onPick={addFor}
+          onService={addService}
+          onClose={() => setPicker(null)}
+          onNewArea={props.can.hub ? () => setNewArea({ lineId: null }) : undefined}
+          onNewItem={props.can.hub && book ? (type, name) => { setNewItem({ addon: picker.addon, type, name }); setPicker(null); } : undefined}
+        />
+      ) : null}
+      {newArea ? <NewAreaDialog onClose={() => setNewArea(null)} onAdded={addArea} /> : null}
+      {newItem ? (
+        <ItemDialog
+          item={null}
+          type={newItem.type}
+          areas={workAreas}
+          startName={newItem.name}
+          title={newItem.type === "service" ? "New service (saves to your Cost HUB)" : "New product (saves to your Cost HUB)"}
+          onClose={() => setNewItem(null)}
+          onSaved={(id) => setPendingAdd({ id, addon: newItem.addon })}
+        />
+      ) : null}
       {pkgOpen ? (
         <PackageDialog
           packages={packages}
@@ -1091,7 +1275,7 @@ function HubBlownFields({ l, set, book, family }: { l: QLine; set: (p: Partial<Q
 
 type ServicePick = { svc: ServiceTemplate; area: { code: string; name: string }; product_id: string | null; depth: number | null; r: number | null; package_id: string | null; description: string };
 
-function Picker({ products, book, services, addon, areas, area, setArea, onPick, onService, onClose }: { products: QProduct[]; book: CostBook | null; services: ServiceTemplate[]; addon: boolean; areas: WorkArea[]; area: string | null; setArea: (a: string | null) => void; onPick: (kind: string, p: QProduct | null, addon: boolean, pkgId?: string) => void; onService: (pick: ServicePick, addon: boolean) => void; onClose: () => void }) {
+function Picker({ products, book, services, addon, areas, area, setArea, onPick, onService, onClose, onNewArea, onNewItem }: { products: QProduct[]; book: CostBook | null; services: ServiceTemplate[]; addon: boolean; areas: WorkArea[]; area: string | null; setArea: (a: string | null) => void; onPick: (kind: string, p: QProduct | null, addon: boolean, pkgId?: string) => void; onService: (pick: ServicePick, addon: boolean) => void; onClose: () => void; onNewArea?: () => void; onNewItem?: (type: "product" | "service", name: string) => void }) {
   const [q, setQ] = useState("");
   const [show, setShow] = useState<"all" | "services" | "products" | "packages">("all");
   const [svc, setSvc] = useState<ServiceTemplate | null>(null);
@@ -1130,7 +1314,7 @@ function Picker({ products, book, services, addon, areas, area, setArea, onPick,
           <button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
         {svc ? (
-          <ServiceSetup svc={svc} book={book} areas={areas} area={area} onBack={() => setSvc(null)} onAdd={(pick) => onService(pick, addon)} />
+          <ServiceSetup svc={svc} book={book} areas={areas} area={area} onBack={() => setSvc(null)} onAdd={(pick) => onService(pick, addon)} onNewArea={onNewArea} />
         ) : (
           <>
             <div className="field">
@@ -1139,6 +1323,7 @@ function Picker({ products, book, services, addon, areas, area, setArea, onPick,
                 {areas.map((a) => (
                   <button key={a.code} type="button" className={`chip sm${(area ?? areas[0]?.code) === a.code ? " on" : ""}`} onClick={() => setArea(a.code)}>{a.code} · {a.name}</button>
                 ))}
+                {onNewArea ? <button type="button" className="chip sm q-new" onClick={onNewArea}><Plus size={13} /> New work area</button> : null}
               </div>
             </div>
             <input className="input sm" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={book ? "Search products, services and packages" : "Find a product"} aria-label="Find a product" />
@@ -1147,6 +1332,13 @@ function Picker({ products, book, services, addon, areas, area, setArea, onPick,
                 {(["all", "services", "products", "packages"] as const).map((k) => (
                   <button key={k} type="button" className={`chip sm${show === k ? " on" : ""}`} onClick={() => setShow(k)}>{k === "all" ? "All" : k[0].toUpperCase() + k.slice(1)}</button>
                 ))}
+              </div>
+            ) : null}
+            {onNewItem ? (
+              <div className="row wrap" style={{ gap: 6 }}>
+                <button type="button" className="btn sm dark q-new" onClick={() => onNewItem("product", q.trim())}><Plus size={14} /> New product</button>
+                <button type="button" className="btn sm dark q-new" onClick={() => onNewItem("service", q.trim())}><Plus size={14} /> New service</button>
+                <span className="tiny faint" style={{ alignSelf: "center" }}>Set its cost and labor once: it saves to your Cost HUB and goes on this quote.</span>
               </div>
             ) : null}
             <div className="q-pick-list">
@@ -1213,7 +1405,23 @@ function Picker({ products, book, services, addon, areas, area, setArea, onPick,
                   ))}
                 </div>
               ) : null}
-              {t && !on.length && !pkgs.length && !svcs.length ? <span className="small muted">Nothing matches. Add it in the Cost HUB (Settings › Cost HUB), or use Custom entry.</span> : null}
+              {t && !on.length && !pkgs.length && !svcs.length ? (
+                onNewItem ? (
+                  <div className="col" style={{ gap: 6 }}>
+                    <span className="small muted">Nothing matches &ldquo;{q.trim()}&rdquo;.</span>
+                    <button type="button" className="q-pick" onClick={() => onNewItem("product", q.trim())}>
+                      <span className="grow col tight" style={{ textAlign: "left" }}><b>Add &ldquo;{q.trim()}&rdquo; as a new product</b><span className="tiny faint">Its cost and labor save to your Cost HUB for every quote</span></span>
+                      <Plus size={16} />
+                    </button>
+                    <button type="button" className="q-pick" onClick={() => onNewItem("service", q.trim())}>
+                      <span className="grow col tight" style={{ textAlign: "left" }}><b>Add &ldquo;{q.trim()}&rdquo; as a new service</b><span className="tiny faint">Labor and overhead only (removals, prep, trip charges)</span></span>
+                      <Plus size={16} />
+                    </button>
+                  </div>
+                ) : (
+                  <span className="small muted">Nothing matches. The owner or office can add it in the Cost HUB, or use Custom entry.</span>
+                )
+              ) : null}
             </div>
           </>
         )}
@@ -1223,9 +1431,16 @@ function Picker({ products, book, services, addon, areas, area, setArea, onPick,
 }
 
 /** A service on a quote: where it goes (work area), the depth or R-value, and its description (editable after). */
-function ServiceSetup({ svc, book, areas, area, onBack, onAdd }: { svc: ServiceTemplate; book: CostBook | null; areas: WorkArea[]; area: string | null; onBack: () => void; onAdd: (pick: ServicePick) => void }) {
+function ServiceSetup({ svc, book, areas, area, onBack, onAdd, onNewArea }: { svc: ServiceTemplate; book: CostBook | null; areas: WorkArea[]; area: string | null; onBack: () => void; onAdd: (pick: ServicePick) => void; onNewArea?: () => void }) {
   const allowed = svc.areas.length ? areas.filter((a) => svc.areas.includes(a.code)) : areas;
   const [code, setCode] = useState<string>(allowed.find((a) => a.code === area)?.code ?? allowed[0]?.code ?? "");
+  // A work area just added (+ New work area) is picked for you.
+  const seen = useRef(areas.length);
+  useEffect(() => {
+    if (areas.length > seen.current && area && allowed.some((a) => a.code === area)) setCode(area);
+    seen.current = areas.length;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [areas.length, area]);
   const [other, setOther] = useState({ code: "", name: "" });
   const prods = (book?.products ?? []).filter((p) => p.active);
   const candidates =
@@ -1268,7 +1483,8 @@ function ServiceSetup({ svc, book, areas, area, onBack, onAdd }: { svc: ServiceT
           {allowed.map((x) => (
             <button key={x.code} type="button" className={`chip sm${code === x.code ? " on" : ""}`} onClick={() => setCode(x.code)}>{x.name} ({x.code})</button>
           ))}
-          <button type="button" className={`chip sm${code === "__other" ? " on" : ""}`} onClick={() => setCode("__other")}>Other…</button>
+          <button type="button" className={`chip sm${code === "__other" ? " on" : ""}`} onClick={() => setCode("__other")}>{onNewArea && !svc.areas.length ? "Just this quote…" : "Other…"}</button>
+          {onNewArea && !svc.areas.length ? <button type="button" className="chip sm q-new" onClick={onNewArea}><Plus size={13} /> New work area</button> : null}
         </div>
         {code === "__other" ? (
           <div className="row" style={{ gap: 6, marginTop: 6 }}>
@@ -1546,6 +1762,92 @@ function SoldDialog({
           <Handshake size={16} /> {busy ? "Saving…" : "Mark it sold"}
         </button>
       </div>
+    </div>
+  );
+}
+
+/** The line's price, typed: Enter or click away keeps it, Esc leaves it as it was, empty goes back to the Cost HUB's. */
+function PriceIn({ value, locked, onDone }: { value: number; locked: boolean; onDone: (v: number | null | undefined) => void }) {
+  const [t, setT] = useState(value ? String(Math.round(value * 100) / 100) : "");
+  const ref = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  const finish = (cancel = false) => {
+    if (done.current) return;
+    done.current = true;
+    if (cancel) return onDone(undefined);
+    const raw = t.replace(/[$,\s]/g, "");
+    if (raw === "") return onDone(locked ? null : undefined);
+    const n = Number(raw);
+    onDone(Number.isFinite(n) && n >= 0 ? n : undefined);
+  };
+  return (
+    <span className="q-price-in">
+      <span className="faint">$</span>
+      <input
+        ref={ref}
+        className="input sm"
+        inputMode="decimal"
+        value={t}
+        onChange={(e) => setT(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            finish();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            finish(true);
+          }
+        }}
+        onBlur={() => finish()}
+        aria-label="Your price for this line"
+        title={locked ? "Clear it to go back to the Cost HUB price" : "Type any price: the margin follows it"}
+      />
+    </span>
+  );
+}
+
+/** + New work area, from the quote: saved to the company's list (owner / office) and picked on the line. */
+function NewAreaDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (a: WorkArea) => void }) {
+  const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const auto = name.trim().split(/\s+/).map((w) => w[0] ?? "").join("").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3);
+  const save = () =>
+    start(async () => {
+      setErr(null);
+      const r = await addWorkArea(name, code || undefined);
+      if (!r.ok) return setErr(r.error);
+      if (r.code && r.name) onAdded({ code: r.code, name: r.name });
+    });
+  return (
+    <div className="ops-modal" role="dialog" aria-modal="true" aria-label="New work area" onClick={onClose}>
+      <form className="ops-modal-card col" style={{ gap: 12, maxWidth: 440 }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (name.trim()) save(); }}>
+        <div className="row between">
+          <b>New work area</b>
+          <button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </div>
+        <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
+          <label className="field grow">
+            <span className="label">Name</span>
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Bonus room walls" maxLength={60} autoFocus />
+          </label>
+          <label className="field" style={{ width: 92 }}>
+            <span className="label">Code</span>
+            <input className="input" value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder={auto || "BR"} maxLength={6} aria-label="Short code" />
+          </label>
+        </div>
+        <span className="tiny faint">It&apos;s added to your work areas for every quote (change the list any time in the Cost HUB, Services tab).</span>
+        {err ? <div className="alert err small"><span>{err}</span></div> : null}
+        <div className="row" style={{ gap: 8 }}>
+          <button type="submit" className="btn" disabled={pending || !name.trim()}>{pending ? "Adding…" : "Add work area"}</button>
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+        </div>
+      </form>
     </div>
   );
 }

@@ -2262,6 +2262,24 @@ label.chip { user-select: none; gap: 6px; }
 .q-line-main b { font-size: 14px; }
 .q-line.open .q-chev { transform: rotate(180deg); }
 .q-chev { flex: none; color: var(--text3); transition: transform 0.15s; }
+/* The line's top row: name (opens the line), the price (click to type your own), the arrow. */
+.q-line { scroll-margin-top: 130px; scroll-margin-bottom: 16px; }
+.q-line-top { display: flex; align-items: center; }
+.q-line-top .q-line-main { width: auto; flex: 1 1 auto; min-width: 0; padding-right: 6px; }
+.q-price { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; padding: 5px 8px; margin: 4px 0; border: 1px dashed transparent; border-radius: 8px; background: none; color: var(--text); font: inherit; cursor: text; }
+.q-price b { font-size: 14px; }
+button.q-price:hover, button.q-price:focus-visible { border-color: var(--line-hover); background: var(--s1); }
+.q-price.own b { text-decoration: underline dotted var(--text3); text-underline-offset: 3px; }
+.q-price.ro { cursor: default; }
+.q-price-in { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 0 4px 6px; }
+.q-price-in .input { width: 112px; text-align: right; font-weight: 600; }
+.q-chev-btn { flex: none; display: flex; align-items: center; align-self: stretch; padding: 0 12px 0 4px; border: 0; background: none; cursor: pointer; }
+.q-ask { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 10px; padding: 10px 12px; border: 1px solid var(--line-hover); border-radius: 10px; background: var(--s2); }
+.q-ask .grow { min-width: 200px; }
+.q-new { border-style: dashed; }
+.ch-at-box { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
+details.ch-at-box > summary { cursor: pointer; margin-bottom: 8px; }
+.ch-at code { font-size: 11px; padding: 0 3px; border-radius: 4px; background: var(--s2); }
 .q-line-edit { display: flex; flex-direction: column; gap: 12px; padding: 4px 12px 12px; border-top: 1px solid var(--line); padding-top: 12px; }
 .q-math { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 12px; border-radius: 10px; background: var(--s2); font-size: 12.5px; color: var(--text2); }
 .q-math b { color: var(--text); }

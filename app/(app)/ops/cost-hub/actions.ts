@@ -6,6 +6,7 @@ import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { applyDefaultLabor, fillAmbitPrices, loadCostBook, seedCostHub, seedServices } from "@/lib/ops/cost-hub-server";
 import { CATEGORIES, FAMILY_LABEL, UNITS, USES_LABEL, ccR, depthsFor, isFamily, marginDefault, ocR, type Family, type ServiceUses } from "@/lib/ops/cost-hub";
+import { ANY_AREA, areaTextsOf } from "@/lib/ops/area-text";
 
 // AMBIT-OPS Cost HUB (0136): every change to the price book. Owner and office only (the database checks too).
 
@@ -95,6 +96,9 @@ export type ItemInput = {
   overhead: string;
   waste_pct: string;
   margin_pct: string;
+  /** Proposal wording by work area code, "*" for any work area, with {depth} {r} {area} {product} (0144). Sent only
+   * when it was changed, so saving still works before 0144 is run. */
+  area_texts?: Record<string, string>;
 };
 
 export async function saveItem(input: ItemInput): Promise<Res> {
@@ -169,14 +173,15 @@ export async function saveItem(input: ItemInput): Promise<Res> {
   row = { ...row, name, sku: t(input.sku, 40) || null, margin_pct: margin ?? marginDefault(category), active: true, updated_at: new Date().toISOString() };
 
   const id = input.id && UUID.test(input.id) ? input.id : null;
+  if (input.area_texts) row.area_descriptions = cleanTexts(input.area_texts);
   if (id) {
     const { error } = await supabase.from("ops_products").update(row).eq("id", id);
-    if (error) return { ok: false, error: needs136(error.message) };
+    if (error) return { ok: false, error: /area_descriptions/.test(error.message) ? needs144(error.message) : needs136(error.message) };
     done();
     return { ok: true, id };
   }
   const { data, error } = await supabase.from("ops_products").insert({ ...row, company_id: ws.company.id, sort: 5000 }).select("id, kind").single<{ id: string; kind: string }>();
-  if (error || !data) return { ok: false, error: needs136(error?.message ?? "That item didn't save.") };
+  if (error || !data) return { ok: false, error: error && /area_descriptions/.test(error.message) ? needs144(error.message) : needs136(error?.message ?? "That item didn't save.") };
   if (data.kind === "foam_oc" || data.kind === "foam_cc" || data.kind === "foam_roof") {
     const k = data.kind === "foam_oc" ? "foam_oc" : "foam_cc";
     await supabase.from("ops_cost_depths").insert(depthsFor(k).map((d) => ({ company_id: ws.company.id, product_id: data.id, depth_in: d, r_value: k === "foam_oc" ? ocR(d) : ccR(d) })));
@@ -467,4 +472,82 @@ export async function saveWorkAreas(areas: { code: string; name: string }[]): Pr
   if (error) return { ok: false, error: error.message };
   revalidatePath("/ops", "layout");
   return { ok: true, note: "Work areas saved." };
+}
+
+const needs144 = (m: string) => (/area_descriptions/.test(m) ? "Saving wording by work area needs database update 0144 first." : m);
+
+/** One new work area, added to the list (from a quote, without leaving it). The code is made from the name. */
+export async function addWorkArea(name: string, code?: string): Promise<Res & { code?: string; name?: string }> {
+  const { supabase, ws } = await requireOps(opsCan.manage);
+  const nm = t(name, 60);
+  if (!nm) return { ok: false, error: "Type the work area's name (for example Bonus room walls)." };
+  const list = ws.settings.work_areas;
+  const same = list.find((a) => a.name.toLowerCase() === nm.toLowerCase());
+  if (same) return { ok: true, code: same.code, name: same.name, note: `${same.name} is already a work area.` };
+  const base = (t(code ?? "", 6).toUpperCase().replace(/[^A-Z0-9]/g, "") || nm.split(/\s+/).map((w) => w[0]).join("").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3) || "WA").slice(0, 6);
+  let c = base;
+  for (let i = 2; list.some((a) => a.code === c); i++) c = `${base.slice(0, 5)}${i}`.slice(0, 6);
+  if (list.length >= 40) return { ok: false, error: "That's 40 work areas already. Remove one in the Cost HUB (Services tab) first." };
+  const { error } = await supabase.rpc("ops_save_settings", { p_patch: { work_areas: [...list, { code: c, name: nm }] } });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/ops", "layout");
+  return { ok: true, code: c, name: nm, note: `Added ${nm} (${c}) to your work areas.` };
+}
+
+/** A product's proposal wording for one work area code (or "*" for any other). Empty text removes it. */
+export async function saveAreaText(productId: string, code: string, text: string): Promise<Res> {
+  const { supabase } = await requireOps(opsCan.manage);
+  if (!UUID.test(productId)) return { ok: false, error: "Item not found." };
+  const k = code === ANY_AREA ? ANY_AREA : t(code, 6).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!k) return { ok: false, error: "Pick the work area." };
+  const { data, error: re } = await supabase.from("ops_products").select("area_descriptions").eq("id", productId).maybeSingle();
+  if (re) return { ok: false, error: needs144(re.message) };
+  if (!data) return { ok: false, error: "Item not found." };
+  const texts = areaTextsOf((data as { area_descriptions?: unknown }).area_descriptions);
+  const v = t(text, 2000);
+  if (v) texts[k] = v;
+  else delete texts[k];
+  const { error } = await supabase.from("ops_products").update({ area_descriptions: texts, updated_at: new Date().toISOString() }).eq("id", productId);
+  if (error) return { ok: false, error: needs144(error.message) };
+  done();
+  return { ok: true, id: productId, note: v ? "Saved. New quote lines use this wording." : "Back to the standard wording." };
+}
+
+function cleanTexts(texts: Record<string, string>): Record<string, string> {
+  const clean: Record<string, string> = {};
+  for (const [k0, v0] of Object.entries(texts ?? {}).slice(0, 60)) {
+    const k = k0 === ANY_AREA ? ANY_AREA : t(k0, 6).toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const v = t(String(v0 ?? ""), 2000);
+    if (k && v) clean[k] = v;
+  }
+  return clean;
+}
+
+/** All of a product's wording by work area at once (the Cost HUB editor). */
+export async function saveAreaTexts(productId: string, texts: Record<string, string>): Promise<Res> {
+  const { supabase } = await requireOps(opsCan.manage);
+  if (!UUID.test(productId)) return { ok: false, error: "Item not found." };
+  const clean = cleanTexts(texts);
+  const { error } = await supabase.from("ops_products").update({ area_descriptions: clean, updated_at: new Date().toISOString() }).eq("id", productId);
+  if (error) return { ok: false, error: needs144(error.message) };
+  done();
+  return { ok: true, id: productId, note: "Wording saved." };
+}
+
+/** A quote service's wording (one of its descriptions), saved from a quote. */
+export async function saveServiceText(serviceId: string, index: number, text: string): Promise<Res> {
+  const { supabase } = await requireOps(opsCan.manage);
+  if (!UUID.test(serviceId)) return { ok: false, error: "Service not found." };
+  const v = t(text, 2000);
+  if (!v) return { ok: false, error: "Type the wording first." };
+  const { data } = await supabase.from("ops_service_templates").select("descriptions").eq("id", serviceId).maybeSingle();
+  if (!data) return { ok: false, error: "Service not found." };
+  const list = (((data as { descriptions?: unknown }).descriptions as { label: string; text: string }[] | null) ?? []).slice();
+  const i = Number.isInteger(index) && index >= 0 && index < list.length ? index : -1;
+  if (i >= 0) list[i] = { ...list[i], text: v };
+  else list.push({ label: "From a quote", text: v });
+  const { error } = await supabase.from("ops_service_templates").update({ descriptions: list.slice(0, 12), updated_at: new Date().toISOString() }).eq("id", serviceId);
+  if (error) return { ok: false, error: needs137(error.message) };
+  done();
+  return { ok: true, id: serviceId, note: "Saved. New quote lines use this wording." };
 }

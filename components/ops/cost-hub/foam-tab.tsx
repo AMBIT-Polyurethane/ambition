@@ -4,25 +4,27 @@ import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { FOAM_COMMON, FOAM_LABOR_SET, buyCost, foamLaborSqft, itemMargin, priceAt, stockCost, type CostBook, type HubProduct } from "@/lib/ops/cost-hub";
 import { addDepth, removeDepth, saveDepthLabor, saveFoam } from "@/app/(app)/ops/cost-hub/actions";
+import type { WorkArea } from "@/lib/ops/defaults";
+import { AreaTextsCard } from "./area-texts";
 import { Note, NumIn, inch, int, m2, m3, num, s, useSave } from "./shared";
 
 const KIND = { foam_oc: "OPEN CELL", foam_cc: "CLOSED CELL", foam_roof: "ROOFING" } as Record<string, string>;
 
 /** Spray foam: each master product with its cost, yield and labor, and every depth priced per sq ft. */
-export function FoamTab({ book, canEdit }: { book: CostBook; canEdit: boolean }) {
+export function FoamTab({ book, canEdit, areas = [] }: { book: CostBook; canEdit: boolean; areas?: WorkArea[] }) {
   const foams = book.products.filter((p) => p.active && p.kind.startsWith("foam_"));
   const [open, setOpen] = useState<string | null>(foams[0]?.id ?? null);
   if (!foams.length) return <div className="card small muted">No spray foam products yet. Add one with Add item (category Spray foam).</div>;
   return (
     <div className="col" style={{ gap: 14 }}>
       {foams.map((p) => (
-        <FoamCard key={p.id} p={p} book={book} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} canEdit={canEdit} />
+        <FoamCard key={p.id} p={p} book={book} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} canEdit={canEdit} areas={areas} />
       ))}
     </div>
   );
 }
 
-function FoamCard({ p, book, open, onToggle, canEdit }: { p: HubProduct; book: CostBook; open: boolean; onToggle: () => void; canEdit: boolean }) {
+function FoamCard({ p, book, open, onToggle, canEdit, areas }: { p: HubProduct; book: CostBook; open: boolean; onToggle: () => void; canEdit: boolean; areas: WorkArea[] }) {
   const { pending, msg, run } = useSave();
   const unit0 = p.labor_unit === "bf" || p.labor_unit === "sqft" ? p.labor_unit : "set";
   const setRate = p.labor_rate ?? FOAM_LABOR_SET;
@@ -241,6 +243,11 @@ function FoamCard({ p, book, open, onToggle, canEdit }: { p: HubProduct; book: C
               </>
             ) : null}
           </div>
+          {areas.length ? (
+            <div className="ch-at-box">
+              <AreaTextsCard p={p} areas={areas} canEdit={canEdit} />
+            </div>
+          ) : null}
         </>
       ) : null}
     </section>

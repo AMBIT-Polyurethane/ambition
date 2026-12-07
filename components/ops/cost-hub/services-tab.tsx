@@ -54,7 +54,7 @@ export function ServicesTab({ book, canEdit, services, areas }: { book: CostBook
         <b>Labor services</b>
         <span className="tiny faint">Labor plus overhead, per unit: removals, prep, trip charges. They price the quote services above that use them.</span>
       </div>
-      <ItemsTab book={book} canEdit={canEdit} services />
+      <ItemsTab book={book} canEdit={canEdit} services areas={areas} />
 
       {edit ? <ServiceDialog svc={edit === "new" ? null : edit} book={book} areas={areas} onClose={() => setEdit(null)} /> : null}
     </div>

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { CATEGORIES, LABOR_UNITS, itemMargin, perSqft, priceAt, stockCost, type CostBook, type HubProduct } from "@/lib/ops/cost-hub";
+import type { WorkArea } from "@/lib/ops/defaults";
 import { ItemDialog } from "./item-dialog";
 import { m2, m3, int } from "./shared";
 
@@ -10,7 +11,7 @@ import { m2, m3, int } from "./shared";
 export const isOtherItem = (p: HubProduct) => p.active && p.item_type === "product" && !p.kind.startsWith("foam") && p.family !== "batt" && p.kind !== "batt" && p.family !== "loose_fg" && p.family !== "loose_cell";
 const unitLabel = (u: string | null) => LABOR_UNITS.find((x) => x.key === u)?.label.replace("per ", "") ?? u ?? "unit";
 
-export function ItemsTab({ book, canEdit, services }: { book: CostBook; canEdit: boolean; services?: boolean }) {
+export function ItemsTab({ book, canEdit, services, areas }: { book: CostBook; canEdit: boolean; services?: boolean; areas?: WorkArea[] }) {
   const [edit, setEdit] = useState<HubProduct | null | "new">(null);
   const list = book.products.filter((p) => (services ? p.active && p.item_type === "service" : isOtherItem(p)));
   const cat = (k: string | null) => CATEGORIES.find((c) => c.key === k)?.label ?? "Other";
@@ -76,7 +77,7 @@ export function ItemsTab({ book, canEdit, services }: { book: CostBook; canEdit:
           </div>
         ) : null}
       </section>
-      {edit ? <ItemDialog item={edit === "new" ? null : edit} type={services ? "service" : "product"} onClose={() => setEdit(null)} /> : null}
+      {edit ? <ItemDialog item={edit === "new" ? null : edit} type={services ? "service" : "product"} areas={areas} onClose={() => setEdit(null)} /> : null}
     </div>
   );
 }
