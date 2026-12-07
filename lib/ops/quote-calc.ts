@@ -404,8 +404,10 @@ function hubLineMath(l: QLine, hp: HubProduct | null, book: CostBook, s: Pick<Op
     material = units !== null && cost !== null ? units * cost : 0;
     const lab = row?.labor_sqft ?? (hp.labor_unit === "sqft" ? pos(hp.labor_rate) : 0);
     if (lab) parts.push({ name: "Labor", amount: lab * area });
+    const at = row ? (row.r_value ? `R-${row.r_value}` : `${row.depth_in}"`) : "";
     if (!row) warn = warn ?? "Pick the depth or R-value from the coverage chart.";
-    else if (!cov) warn = warn ?? `${hp.name} has no coverage at ${row.depth_in}" (its coverage chart in the Cost HUB).`;
+    else if (!cov) warn = warn ?? `${hp.name} has no coverage at ${at} (its coverage chart in the Cost HUB).`;
+    else if (!lab) warn = warn ?? `${hp.name} has no labor at ${at} (its coverage chart in the Cost HUB).`;
     if (area) bits.push(sq(area));
     if (row) bits.push(`${row.r_value ? `R-${row.r_value} at ` : ""}${row.depth_in}"`);
   } else if (hp && (hp.family === "batt" || hp.kind === "batt")) {

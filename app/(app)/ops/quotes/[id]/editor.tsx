@@ -48,7 +48,7 @@ import { atticRs, chartFor, wallFramings } from "@/lib/ops/coverage";
 import { ItemDialog } from "@/components/ops/cost-hub/item-dialog";
 import { addWorkArea, saveAreaText, saveServiceText } from "@/app/(app)/ops/cost-hub/actions";
 import { ANY_AREA, areaTemplate, toTemplate } from "@/lib/ops/area-text";
-import { FAMILY_LABEL, FOAM_COMMON, ccR, chartOf, chartRow, chartStart, usesChart, fillDescription, itemMargin, ocR, packageMath, perSqft, priceAt, proposalName, type CostBook, type HubProduct, type ServiceTemplate } from "@/lib/ops/cost-hub";
+import { FAMILY_LABEL, FOAM_COMMON, ccR, chartOf, chartRow, chartStart, isFamily, stockCost, usesChart, fillDescription, itemMargin, ocR, packageMath, perSqft, priceAt, proposalName, type CostBook, type HubProduct, type ServiceTemplate } from "@/lib/ops/cost-hub";
 import type { LaborRate, WorkArea } from "@/lib/ops/defaults";
 import { addressLine } from "@/lib/ops/crm";
 import { dateShort, dateTime } from "@/lib/format";
@@ -63,13 +63,17 @@ type Can = { edit: boolean; approve: boolean; remove: boolean; order: boolean; /
 
 const GROUPS: { title: string; kinds: string[] }[] = [
   { title: "Spray foam", kinds: ["foam_oc", "foam_cc", "foam_roof", "foam_other"] },
-  { title: "Blown fiberglass", kinds: ["blown"] },
+  { title: "Blown-in", kinds: ["blown"] },
   { title: "Batts", kinds: ["batt"] },
   { title: "Coatings", kinds: ["coating", "intumescent"] },
   { title: "Air seal, mesh & poly", kinds: ["coverage"] },
   { title: "Supplies", kinds: ["supply", "bibs_mesh", "other"] },
   { title: "Services", kinds: ["service"] },
 ];
+// Loose fill with its own coverage chart (0145) is blown-in too: cellulose with the cellulose, fiberglass and rock
+// wool with the fiberglass.
+const LOOSE_CAT: Record<string, string> = { loose_cell: "cellulose", loose_fg: "fiberglass" };
+const looseOf = (p: Pick<HubProduct, "category" | "family">) => (p.family === "loose_cell" || p.category === "cellulose" ? "loose_cell" : p.family === "loose_fg" || p.category === "fiberglass" || p.category === "rock_wool" ? "loose_fg" : null);
 // Work with no product: labor only, or a credit.
 const PLAIN: { kind: string; label: string; hint: string }[] = [
   { kind: "removal", label: "Insulation removal", hint: "Labor by the sq ft" },
@@ -211,6 +215,7 @@ export function QuoteEditor(props: {
   const areaName = (code: string | null) => (code ? workAreas.find((a) => a.code === code)?.name ?? code : "No work area");
   const [newArea, setNewArea] = useState<null | { lineId: string | null }>(null);
   const [newItem, setNewItem] = useState<null | { addon: boolean; type: "product" | "service"; name: string }>(null);
+  const [editItem, setEditItem] = useState<HubProduct | null>(null);
   const [pendingAdd, setPendingAdd] = useState<null | { id: string; addon: boolean }>(null);
   const [pendingArea, setPendingArea] = useState<null | { lineId: string; code: string }>(null);
   const [priceEdit, setPriceEdit] = useState<string | null>(null);
@@ -406,7 +411,7 @@ export function QuoteEditor(props: {
       service_id: x.svc.id,
       area_code: x.area.code,
       measure: kind === "custom" ? "each" : pkg?.measure === "lf" ? "lf" : hp?.item_type === "service" ? (hp.labor_unit === "lf" ? "lf" : measureFor("service", hp.labor_unit)) : "sqft",
-      depth_in: hp && isFoamKind(hp.kind) ? x.depth : null,
+      depth_in: hp && (isFoamKind(hp.kind) || (book && usesChart(book, hp))) ? x.depth : null,
       r_value: hp && isFoamKind(hp.kind) ? book?.depths.find((d) => d.product_id === hp.id && Math.abs(d.depth_in - (x.depth ?? 0)) < 0.001)?.r_value ?? null : x.r,
       qty: kind === "custom" ? 1 : null,
       attach_docs: !!hp && /ambi-?(tite|seal|roof|jack)/i.test(hp.name),
@@ -632,11 +637,21 @@ export function QuoteEditor(props: {
                   value={l.product_id ?? ""}
                   onChange={(e) => {
                     const np = products.get(e.target.value) ?? null;
-                    setLine(l.id, { product_id: np?.id ?? null, kind: np?.kind ?? l.kind });
+                    const nh = hubOf(np?.id ?? null);
+                    // A product with its own coverage chart: start on the row with this line's R-value.
+                    const rows = nh && book && usesChart(book, nh) ? chartOf(book, nh.id) : null;
+                    const row = rows ? chartRow(rows, null, l.r_value) ?? chartStart(rows) : null;
+                    setLine(l.id, { product_id: np?.id ?? null, kind: np?.kind ?? l.kind, ...(row ? { depth_in: row.depth_in, r_value: row.r_value, framing: null } : {}) });
                   }}
                 >
                   {props.products
-                    .filter((x) => (x.active || x.id === l.product_id) && (GROUPS.find((g) => g.kinds.includes(kind))?.kinds ?? [kind]).includes(x.kind))
+                    .filter((x) => {
+                      if (!(x.active || x.id === l.product_id)) return false;
+                      if ((GROUPS.find((g) => g.kinds.includes(kind))?.kinds ?? [kind]).includes(x.kind)) return true;
+                      // Blown-in: the Blown-in tab's products and loose fill with its own chart, same material.
+                      const xh = hubOf(x.id);
+                      return !!(hp && xh && book && looseOf(hp) && looseOf(hp) === looseOf(xh) && (usesChart(book, xh) || isFamily(xh.family)) && (usesChart(book, hp) || isFamily(hp.family)));
+                    })
                     .map((x) => <option key={x.id} value={x.id}>{x.name}{x.cost === null ? " (no cost yet)" : ` · ${money(x.cost)}/${x.unit}`}</option>)}
                 </select>
               </label>
@@ -805,7 +820,15 @@ export function QuoteEditor(props: {
               {m.per_sqft ? <span>{money(m.per_sqft)}/sq ft</span> : null}
               {m.margin !== null && kind !== "credit" ? <span className={`q-m ${marginCls(m.margin)}`}>Margin <b>{pct(m.margin)}</b></span> : null}
             </div>
-            {m.warn ? <div className="alert warn small"><AlertTriangle size={15} style={{ flex: "none", marginTop: 1 }} /><span>{m.warn}</span></div> : null}
+            {m.warn ? (
+              <div className="alert warn small">
+                <AlertTriangle size={15} style={{ flex: "none", marginTop: 1 }} />
+                <span className="grow">{m.warn}</span>
+                {props.can.hub && hp && hp.item_type !== "service" && (stockCost(hp) === null || /coverage chart/.test(m.warn)) ? (
+                  <button type="button" className="btn sm" style={{ flex: "none" }} onClick={() => setEditItem(hp)}>{stockCost(hp) === null ? "Set its cost" : "Fix its chart"}</button>
+                ) : null}
+              </div>
+            ) : null}
 
             <div className="row wrap" style={{ gap: 8 }}>
               <button type="button" className="btn sm dark" onClick={() => closeLine(l.id)}><Check size={15} /> Done</button>
@@ -1133,6 +1156,7 @@ export function QuoteEditor(props: {
         />
       ) : null}
       {newArea ? <NewAreaDialog onClose={() => setNewArea(null)} onAdded={addArea} /> : null}
+      {editItem ? <ItemDialog item={editItem} type={editItem.item_type === "service" ? "service" : "product"} areas={workAreas} depths={book?.depths ?? []} onClose={() => setEditItem(null)} /> : null}
       {newItem ? (
         <ItemDialog
           item={null}
@@ -1341,6 +1365,11 @@ function Picker({ products, book, services, addon, areas, area, setArea, onPick,
   const foam = on.filter((p) => GROUPS[0].kinds.includes(p.kind));
   const hubServices = on.filter((p) => p.kind === "service");
   const rest = GROUPS.slice(1).filter((g) => !g.kinds.includes("service"));
+  // Loose fill with its own coverage chart sits with the blown-in, not with the air seal items.
+  const groupKind = (p: QProduct) => {
+    const hp = p.kind === "coverage" ? book?.products.find((x) => x.id === p.id) : null;
+    return hp && looseOf(hp) ? "blown" : p.kind;
+  };
   return (
     <div className="ops-modal" role="dialog" aria-modal="true" aria-label={addon ? "Add an add-on" : "Add work"} onClick={onClose}>
       <div className="ops-modal-card col q-picker" style={{ gap: 12 }} onClick={(e) => e.stopPropagation()}>
@@ -1416,7 +1445,7 @@ function Picker({ products, book, services, addon, areas, area, setArea, onPick,
                 </div>
               ) : null}
               {rest.map((g) => {
-                const list = on.filter((p) => g.kinds.includes(p.kind));
+                const list = on.filter((p) => g.kinds.includes(groupKind(p)));
                 if (!list.length) return null;
                 return (
                   <div key={g.title} className="col" style={{ gap: 6 }}>
@@ -1482,7 +1511,9 @@ function ServiceSetup({ svc, book, areas, area, onBack, onAdd, onNewArea }: { sv
     svc.uses === "foam_oc" || svc.uses === "foam_cc"
       ? prods.filter((p) => p.kind === svc.uses)
       : svc.uses === "loose_fg" || svc.uses === "loose_cell"
-        ? prods.filter((p) => p.family === svc.uses)
+        ? prods
+            .filter((p) => p.family === svc.uses || (book && usesChart(book, p) && looseOf(p) === svc.uses))
+            .sort((x, y) => Number(stockCost(y) !== null) - Number(stockCost(x) !== null))
         : svc.uses === "service"
           ? prods.filter((p) => p.item_type === "service")
           : svc.uses === "product"
@@ -1493,8 +1524,19 @@ function ServiceSetup({ svc, book, areas, area, onBack, onAdd, onNewArea }: { sv
   const [depth, setDepth] = useState<number | null>(svc.uses === "foam_oc" ? 5.5 : svc.uses === "foam_cc" ? 2 : null);
   const batts = svc.uses === "batt" ? prods.filter((p) => p.family === "batt" || p.kind === "batt") : [];
   const battRs = [...new Set(batts.map((b) => Number(b.r_value)).filter(Boolean))].sort((a, b) => a - b);
-  const looseRs = svc.uses === "loose_fg" || svc.uses === "loose_cell" ? (book?.rates ?? []).filter((r) => r.family === svc.uses).map((r) => r.r_value) : [];
-  const [r, setR] = useState<number | null>(svc.uses === "batt" ? battRs.find((x) => x >= 13) ?? battRs[0] ?? null : looseRs.find((x) => x >= 38) ?? looseRs[0] ?? null);
+  // R-values: a product with its own coverage chart offers its chart's rows; the others the Blown-in tab's.
+  const chartOfId = (id: string | null) => {
+    const hp = id ? prods.find((p) => p.id === id) ?? null : null;
+    return hp && book && usesChart(book, hp) ? chartOf(book, hp.id) : null;
+  };
+  const rsFor = (id: string | null) => {
+    const ch = chartOfId(id);
+    if (ch) return ch.map((x) => x.r_value).filter((x): x is number => !!x);
+    return svc.uses === "loose_fg" || svc.uses === "loose_cell" ? (book?.rates ?? []).filter((x) => x.family === svc.uses).map((x) => x.r_value) : [];
+  };
+  const looseRs = rsFor(productId);
+  const pickR = (rs: number[]) => rs.find((x) => x >= 38) ?? rs[0] ?? null;
+  const [r, setR] = useState<number | null>(svc.uses === "batt" ? battRs.find((x) => x >= 13) ?? battRs[0] ?? null : pickR(looseRs));
   const [facing, setFacing] = useState<"faced" | "unfaced">("unfaced");
   const battPick = batts.filter((b) => Number(b.r_value) === r);
   const [battId, setBattId] = useState<string | null>(null);
@@ -1506,7 +1548,8 @@ function ServiceSetup({ svc, book, areas, area, onBack, onAdd, onNewArea }: { sv
   const prod = svc.uses === "batt" ? battProduct : prods.find((p) => p.id === productId) ?? null;
   const pkg = book?.packages.find((x) => x.id === pkgId) ?? null;
   const tpl = svc.descriptions[dIdx] ?? svc.descriptions[0] ?? { label: "Standard", text: "" };
-  const auto = fillDescription(tpl.text, { depth, product: prod ? proposalName(prod) : null, area: a.name, code: a.code, r, facing: battProduct?.facing ?? facing, pkg: pkg?.name ?? null });
+  const chartDepth = svc.uses.startsWith("loose") ? chartRow(chartOfId(productId) ?? [], null, r)?.depth_in ?? null : null;
+  const auto = fillDescription(tpl.text, { depth: depth ?? chartDepth, product: prod ? proposalName(prod) : null, area: a.name, code: a.code, r, facing: battProduct?.facing ?? facing, pkg: pkg?.name ?? null });
   const text = edited ?? auto;
   const ready = !!a.code && (svc.uses.startsWith("foam") ? !!depth && !!prod : svc.uses === "batt" ? !!battProduct : svc.uses.startsWith("loose") ? !!r && !!prod : svc.uses === "package" ? !!pkg : svc.uses === "service" ? !!prod : true);
   return (
@@ -1531,8 +1574,16 @@ function ServiceSetup({ svc, book, areas, area, onBack, onAdd, onNewArea }: { sv
       {candidates.length > 1 ? (
         <label className="field">
           <span className="label">{svc.uses === "service" ? "Which one" : "Product"}</span>
-          <select className="select sm" value={productId ?? ""} onChange={(e) => setProductId(e.target.value)}>
-            {candidates.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          <select
+            className="select sm"
+            value={productId ?? ""}
+            onChange={(e) => {
+              setProductId(e.target.value);
+              const rs = rsFor(e.target.value);
+              if (svc.uses.startsWith("loose") && (r === null || !rs.includes(r))) setR(pickR(rs));
+            }}
+          >
+            {candidates.map((p) => <option key={p.id} value={p.id}>{p.name}{p.item_type !== "service" && stockCost(p) === null ? " (no cost yet)" : ""}</option>)}
           </select>
         </label>
       ) : null}
@@ -1574,7 +1625,7 @@ function ServiceSetup({ svc, book, areas, area, onBack, onAdd, onNewArea }: { sv
         <label className="field" style={{ maxWidth: 200 }}>
           <span className="label">R-value</span>
           <select className="select sm" value={r ?? ""} onChange={(e) => setR(Number(e.target.value))}>
-            {looseRs.map((x) => <option key={x} value={x}>R-{x}</option>)}
+            {looseRs.map((x) => { const row = chartRow(chartOfId(productId) ?? [], null, x); return <option key={x} value={x}>R-{x}{row ? ` (${row.depth_in}")` : ""}</option>; })}
           </select>
         </label>
       ) : null}
@@ -1598,7 +1649,7 @@ function ServiceSetup({ svc, book, areas, area, onBack, onAdd, onNewArea }: { sv
         <span className="label">Description on the quote (change it for this quote if you need to)</span>
         <textarea className="textarea" rows={3} maxLength={2000} value={text} onChange={(e) => setEdited(e.target.value)} />
       </label>
-      <button type="button" className="btn" disabled={!ready} onClick={() => onAdd({ svc, area: a, product_id: svc.uses === "batt" ? battProduct?.id ?? null : svc.uses === "package" ? null : prod?.id ?? null, depth, r, package_id: svc.uses === "package" ? pkgId : null, description: text })}>
+      <button type="button" className="btn" disabled={!ready} onClick={() => onAdd({ svc, area: a, product_id: svc.uses === "batt" ? battProduct?.id ?? null : svc.uses === "package" ? null : prod?.id ?? null, depth: depth ?? chartDepth, r, package_id: svc.uses === "package" ? pkgId : null, description: text })}>
         <Plus size={16} /> Add to the quote
       </button>
     </div>
