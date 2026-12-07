@@ -43,7 +43,7 @@ import {
   type QuoteParams,
 } from "@/lib/ops/quote-calc";
 import { atticRs, chartFor, wallFramings } from "@/lib/ops/coverage";
-import { FAMILY_LABEL, FOAM_COMMON, fillDescription, itemMargin, packageMath, perSqft, priceAt, proposalName, type CostBook, type HubProduct, type ServiceTemplate } from "@/lib/ops/cost-hub";
+import { FAMILY_LABEL, FOAM_COMMON, ccR, fillDescription, itemMargin, ocR, packageMath, perSqft, priceAt, proposalName, type CostBook, type HubProduct, type ServiceTemplate } from "@/lib/ops/cost-hub";
 import type { LaborRate, WorkArea } from "@/lib/ops/defaults";
 import { addressLine } from "@/lib/ops/crm";
 import { dateShort, dateTime } from "@/lib/format";
@@ -243,7 +243,25 @@ export function QuoteEditor(props: {
   };
   const setLine = (id: string, patch: Partial<QLine>) => {
     touch();
-    setLines((ls) => ls.map((l) => (l.id === id ? withDescription(l, patch) : l)));
+    setLines((ls) => ls.map((l) => (l.id === id ? withDescription(l, withR(l, patch)) : l)));
+  };
+  /** Spray foam's R-value at a depth: the Cost HUB's row for that product (the contractor's own numbers), else the
+   * published values for AMBI-SEAL 5.0 (open cell) and AMBI-TITE 204 HFO (closed cell). */
+  const rFor = (productId: string | null, kind: string, depth: number | null): number | null => {
+    if (!depth || depth <= 0) return null;
+    const row = productId && book ? book.depths.find((d) => d.product_id === productId && Math.abs(d.depth_in - depth) < 0.001 && d.r_value !== null) : null;
+    if (row) return row.r_value;
+    const k = (productId ? products.get(productId)?.kind : null) ?? kind;
+    return k === "foam_oc" ? ocR(depth) : k === "foam_cc" ? ccR(depth) : null;
+  };
+  /** The R-value follows the depth (and the product), unless it was typed over. */
+  const withR = (l: QLine, patch: Partial<QLine>): Partial<QLine> => {
+    if ("r_value" in patch || !("depth_in" in patch || "product_id" in patch)) return patch;
+    const next = { ...l, ...patch };
+    if (!isFoamKind((next.product_id ? products.get(next.product_id)?.kind : null) ?? next.kind)) return patch;
+    const was = rFor(l.product_id, l.kind, l.depth_in);
+    const following = l.r_value === null || l.r_value === undefined || (was !== null && Math.abs(l.r_value - was) < 0.05);
+    return following ? { ...patch, r_value: rFor(next.product_id, next.kind, next.depth_in) } : patch;
   };
   /** A service line's description follows its depth, area, product and R-value, until it's typed over. */
   const svcText = (l: QLine, which?: number) => {
@@ -373,7 +391,7 @@ export function QuoteEditor(props: {
       measure: measureFor(p?.kind ?? kind),
       area_code: ["supply", "other", "credit", "labor"].includes(p?.kind ?? kind) ? null : area,
       depth_in: p && isFoamKind(p.kind) ? (p.kind === "foam_cc" ? 2 : p.kind === "foam_roof" ? 1 : 5.5) : null,
-      r_value: p?.kind === "blown" ? 38 : null,
+      r_value: p?.kind === "blown" ? 38 : p && isFoamKind(p.kind) ? rFor(p.id, p.kind, p.kind === "foam_cc" ? 2 : p.kind === "foam_roof" ? 1 : 5.5) : null,
     });
     addLines([l]);
     setOpen(l.id);
@@ -527,7 +545,7 @@ export function QuoteEditor(props: {
                   </>
                 )}
                 {isFoamKind(kind) ? <NumBox label="Depth" value={l.depth_in} onChange={(v) => setLine(l.id, { depth_in: v })} suffix="in" width={100} /> : null}
-                {isFoamKind(kind) ? <NumBox label="R-value (optional)" value={l.r_value} onChange={(v) => setLine(l.id, { r_value: v })} width={130} /> : null}
+                {isFoamKind(kind) ? <NumBox label="R-value" value={l.r_value} onChange={(v) => setLine(l.id, { r_value: v })} placeholder={(() => { const r = rFor(l.product_id, l.kind, l.depth_in); return r !== null ? String(r) : undefined; })()} width={130} /> : null}
               </div>
             ) : null}
 
