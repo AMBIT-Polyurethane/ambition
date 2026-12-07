@@ -81,7 +81,12 @@ export async function sendDropShips(orderId: string): Promise<{ made: string[]; 
     const order = o as {
       id: string; order_no: number; company_name: string; ship_address: string | null; delivery_method: string; branch_id: string | null; ambit_po?: string | null; invoice_no?: string | null;
       notes: string | null; company_id: string | null;
+      placed_by_name?: string | null; placed_by_email?: string | null; placed_by_phone?: string | null; placed_by_role?: string | null;
     };
+    // Who put the order in (an AMBIT employee, or the customer ordering online), so the store knows who to call.
+    const who = order.placed_by_name
+      ? [order.placed_by_name, order.placed_by_role === "customer" ? `${order.company_name}, ordering online` : "AMBIT", order.placed_by_phone, order.placed_by_email].filter(Boolean).join(" · ")
+      : null;
     let shipTo = "";
     if (order.delivery_method === "pickup" || !order.ship_address) {
       const { data: b } = order.branch_id ? await db.from("branches").select("name, address, zip, phone").eq("id", order.branch_id).maybeSingle() : { data: null };
@@ -140,6 +145,7 @@ export async function sendDropShips(orderId: string): Promise<{ made: string[]; 
 <p style="margin:0 0 14px;font-size:14px;line-height:1.5;">Ship these straight to AMBIT's customer, then bill AMBIT for the parts and the shipping. Mark it shipped on your order desk with the tracking number and the shipping you're charging.</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;border-collapse:collapse;"><tr style="background:#f4f4f2;"><th align="left" style="padding:6px 8px;">Part #</th><th align="left" style="padding:6px 8px;">Item</th><th align="right" style="padding:6px 8px;">Qty</th><th align="right" style="padding:6px 8px;">Your price</th></tr>${rows}</table>
 <p style="margin:12px 0 0;font-size:14px;"><b>Parts:</b> ${usd(subtotal)}${hasQuote ? " + items to price" : ""}</p>
+<p style="margin:14px 0 0;font-size:14px;line-height:1.5;"><b>For</b> ${esc(order.company_name)}${who ? `<br><b>Put in by</b> ${esc(who)}` : ""}</p>
 <p style="margin:14px 0 0;font-size:14px;line-height:1.5;"><b>Ship to</b><br>${esc(shipTo).replace(/\n/g, "<br>")}</p>
 <p style="margin:14px 0 0;font-size:13px;color:#52525b;">AMBIT reference: ${esc(ref)} · Questions: ${esc(ORDERS_EMAIL)} · 817-677-1200</p>
 <p style="margin:18px 0 0;"><a href="${origin}/store/${partnerId}/desk/orders" style="display:inline-block;background:#0a0a0b;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 18px;border-radius:8px;">Open my order desk</a></p>`;
@@ -149,7 +155,7 @@ export async function sendDropShips(orderId: string): Promise<{ made: string[]; 
           replyTo: ORDERS_EMAIL,
           subject: `AMBIT drop-ship order ${no}: ${items.length} ${items.length === 1 ? "line" : "lines"} for ${order.company_name}`,
           html: partnerWrap(partner, origin, `Order ${no}`, inner),
-          text: `AMBIT drop-ship order ${no}. Ship to: ${shipTo.replace(/\n/g, ", ")}. ${items.map((l) => `${l.qty} x ${l.sku} ${l.name}`).join("; ")}. Parts ${usd(subtotal)}. Reference ${ref}.`,
+          text: `AMBIT drop-ship order ${no} for ${order.company_name}.${who ? ` Put in by ${who}.` : ""} Ship to: ${shipTo.replace(/\n/g, ", ")}. ${items.map((l) => `${l.qty} x ${l.sku} ${l.name}`).join("; ")}. Parts ${usd(subtotal)}. Reference ${ref}.`,
         });
         await db.from("partner_orders").update({ email_status: sent.status.slice(0, 20) }).eq("id", ins.id);
       }

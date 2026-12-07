@@ -29,9 +29,16 @@ export type DeskOrder = {
   ambit_ref: string | null;
   /** Shipping on the order: what the customer was charged, or what this store bills AMBIT for a drop ship. */
   ship_cost: number | null;
+  /** A drop ship: AMBIT's customer it's for, and who put the order in (an AMBIT employee, or the customer online). */
+  ambit_for?: string | null;
+  placed_by?: { name: string; email: string | null; phone: string | null; customer: boolean } | null;
 };
 
 const usd = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD" });
+const prettyPhone = (p: string) => {
+  const d = p.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+  return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : p;
+};
 const LABEL = { new: "New", shipped: "Shipped", done: "Done", cancelled: "Cancelled" } as const;
 
 export function DeskOrders({ slug, orders: start, readOnly }: { slug: string; orders: DeskOrder[]; readOnly: boolean }) {
@@ -104,8 +111,8 @@ function OrderCard({ slug, o, open, readOnly, onToggle, onChange }: { slug: stri
     <div className={`ptn-order${ambit || o.account?.startsWith("AMBIT") ? " ambit" : ""}`}>
       <button type="button" className="ptn-order-h ptn-order-tog" onClick={onToggle} aria-expanded={open}>
         <span>
-          <b>{o.no} · {ambit ? "AMBIT drop ship" : o.company || o.name}</b>
-          <span className="adc-muted small">{when} · {o.lines.length} {o.lines.length === 1 ? "line" : "lines"} · {usd(o.subtotal)}{o.has_quote ? " + to confirm" : ""}{o.ship_cost !== null ? ` + ${usd(o.ship_cost)} shipping` : ""}{ambit ? " · bill AMBIT" : o.account ? " · signed-in customer" : " · guest"}{o.lang === "es" ? " · Spanish" : ""}</span>
+          <b>{o.no} · {ambit ? `AMBIT drop ship${o.ambit_for ? ` for ${o.ambit_for}` : ""}` : o.company || o.name}</b>
+          <span className="adc-muted small">{when} · {o.lines.length} {o.lines.length === 1 ? "line" : "lines"} · {usd(o.subtotal)}{o.has_quote ? " + to confirm" : ""}{o.ship_cost !== null ? ` + ${usd(o.ship_cost)} shipping` : ""}{ambit ? `${o.placed_by ? ` · put in by ${o.placed_by.name}` : ""} · bill AMBIT` : o.account ? " · signed-in customer" : " · guest"}{o.lang === "es" ? " · Spanish" : ""}</span>
         </span>
         <span className={`ptn-st ${o.status}`}>{LABEL[o.status]}</span>
         <ChevronDown size={18} aria-hidden="true" className={open ? "flip" : undefined} />
@@ -113,7 +120,17 @@ function OrderCard({ slug, o, open, readOnly, onToggle, onChange }: { slug: stri
       {open ? (
         <>
           <div className="ptn-order-who">
-            <span><b>{o.name}</b>{o.company ? <span>{o.company}</span> : null}<a href={`mailto:${o.email}`}><Mail size={14} aria-hidden="true" /> {o.email}</a>{o.phone ? <a href={`tel:${o.phone.replace(/[^\d+]/g, "")}`}><Phone size={14} aria-hidden="true" /> {o.phone}</a> : null}</span>
+            {ambit && o.placed_by ? (
+              <span className="ptn-placed">
+                <i>Put in by</i>
+                <b>{o.placed_by.name}</b>
+                <span>{o.placed_by.customer ? `${o.ambit_for ?? "AMBIT's customer"}, ordering online` : "AMBIT Polyurethane"}</span>
+                {o.placed_by.email ? <a href={`mailto:${o.placed_by.email}`}><Mail size={14} aria-hidden="true" /> {o.placed_by.email}</a> : null}
+                {o.placed_by.phone ? <a href={`tel:${o.placed_by.phone.replace(/[^\d+]/g, "")}`}><Phone size={14} aria-hidden="true" /> {prettyPhone(o.placed_by.phone)}</a> : null}
+              </span>
+            ) : null}
+            {ambit && o.ambit_for ? <span className="ptn-placed"><i>For</i><b>{o.ambit_for}</b><span>AMBIT&apos;s customer</span></span> : null}
+            <span className={ambit ? "ptn-placed" : undefined}>{ambit ? <i>Bill to</i> : null}<b>{o.name}</b>{o.company ? <span>{o.company}</span> : null}<a href={`mailto:${o.email}`}><Mail size={14} aria-hidden="true" /> {o.email}</a>{o.phone ? <a href={`tel:${o.phone.replace(/[^\d+]/g, "")}`}><Phone size={14} aria-hidden="true" /> {o.phone}</a> : null}</span>
             {ambit && o.ship_to ? (
               <span className="ptn-shipto"><MapPin size={15} aria-hidden="true" /> <span><b>Ship to</b>{o.ship_to.split("\n").map((x, i) => <span key={i}>{x}</span>)}</span></span>
             ) : (

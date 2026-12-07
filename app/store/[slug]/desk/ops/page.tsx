@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getPartner, partnerMe } from "@/lib/partner-store";
 import { DeskOps, type OpsCustomer } from "@/components/partner/desk-ops";
 import type { DeskPriceItem } from "@/components/partner/desk-customers";
+import { ORDERS_EMAIL } from "@/lib/env";
 
 export const metadata = { title: "AMBIT-OPS" };
 
@@ -20,7 +21,10 @@ export default async function DeskOpsPage({ params }: { params: Promise<{ slug: 
   if (cust.error) {
     return <div className="adc-err">AMBIT-OPS requests need database update 0139. Ask AMBIT to run it.</div>;
   }
-  const customers = ((cust.data ?? []) as (Omit<OpsCustomer, "off_pct"> & { off_pct: string })[]).map((c) => ({ ...c, off_pct: Number(c.off_pct) }));
+  // AMBIT's own billing account (for drop ships) is a customer of the store, not a contractor to put on AMBIT-OPS.
+  const customers = ((cust.data ?? []) as (Omit<OpsCustomer, "off_pct"> & { off_pct: string })[])
+    .filter((c) => (c.email ?? "").toLowerCase() !== ORDERS_EMAIL.toLowerCase())
+    .map((c) => ({ ...c, off_pct: Number(c.off_pct) }));
   const ids = customers.map((c) => c.id);
   const prices: Record<string, Record<string, number>> = {};
   if (ids.length) {
