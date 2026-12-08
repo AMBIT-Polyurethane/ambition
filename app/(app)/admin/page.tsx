@@ -80,6 +80,7 @@ export default async function AdminPage() {
             { key: "inventory", href: "/admin/inventory", icon: "boxes", title: "Inventory", sub: "Spreadsheet connection" },
             { key: "status", href: "/admin/status", icon: "shield", title: "System status", sub: "Claude, database, email, texting: checked hourly" },
             { key: "check", href: "/admin/data-check", icon: "shield", title: "Data check", sub: "What needs fixing, and who" },
+            { key: "quickbooks", href: "/admin/quickbooks", icon: "link", title: "QuickBooks", sub: "Connect, and see what doesn't match" },
             { key: "expenses", href: "/admin/expenses", icon: "receipt", title: "Expense reports", sub: "Approvals and the Chase statement" },
             { key: "forms", href: "/admin/forms", icon: "form", title: "Forms hub", sub: "Credit apps, account setups" },
             { key: "ops", href: "/admin/ops", icon: "ops", title: "AMBIT-OPS", sub: "Contractor workspaces" },

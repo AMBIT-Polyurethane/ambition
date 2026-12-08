@@ -6954,3 +6954,27 @@ body:has(.adc) { background: #f4f4f2; }
 .legal-foot { text-align: center; font-size: 13px; color: var(--text3); }
 .legal-foot a { color: var(--text2); }
 @media (max-width: 560px) { .legal-card { padding: 20px 18px; } .legal-card h1 { font-size: 22px; } }
+
+/* ---------- Admin › QuickBooks (AMBIT's own, 0148) ---------- */
+.qb-a-card { gap: 12px; }
+.qb-a-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.qb-a-head .pill { display: inline-flex; align-items: center; gap: 4px; }
+.qb-a-ic { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--s2); color: var(--text); flex: none; }
+.qb-a-rules { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; color: var(--text2); }
+.qb-a-rules b { color: var(--text); }
+.qb-a-go { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
+.qb-a-acts { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+.qb-a-acts .btn { display: inline-flex; align-items: center; gap: 8px; }
+.qb-a-off summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; }
+.qb-a-off summary::-webkit-details-marker { display: none; }
+.qb-r-meta { margin: 0; }
+.qb-r-locs { gap: 10px; }
+.qb-r-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.qb-r-loc { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.qb-r-locs .btn { align-self: flex-start; }
+.qb-r-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.qb-r-tools .input { flex: 1 1 200px; min-width: 0; }
+.qb-r-tools select.input { flex: 0 1 200px; }
+.qb-r-tools .btn { display: inline-flex; align-items: center; gap: 6px; }
+.qb-r-sec { gap: 8px; }
+.qb-r-sec .tbl a { color: var(--red-text); }

@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getWorkspace } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
-import { companyInfo, exchangeCode, getLink, linked, log, qboEnv, qboReady, readState, revoke, sealTokens, type QboLink } from "@/lib/ops/qbo";
+import { AMBIT_QBO, companyInfo, exchangeCode, getLink, linked, log, qboEnv, qboReady, readState, revoke, sealTokens, type QboLink } from "@/lib/ops/qbo";
+import { ambitCallback } from "./ambit";
 import { currentOrigin } from "@/lib/origin";
 import { serviceClient, serviceReady } from "@/lib/supabase/service";
 
@@ -17,6 +18,9 @@ export async function GET(req: NextRequest) {
     res.cookies.set("ops_qbo_nonce", "", { path: "/api/ops/qbo", maxAge: 0 });
     return res;
   };
+  // AMBIT's own QuickBooks (Admin › QuickBooks) comes back here too; its state says so.
+  const mine = readState(sp.get("state"), req.cookies.get("ops_qbo_nonce")?.value ?? null);
+  if (mine?.c === AMBIT_QBO) return ambitCallback(sp, mine, origin);
   if (sp.get("error")) return go("err", sp.get("error") === "access_denied" ? "QuickBooks wasn't connected (you said no on Intuit's page)." : `Intuit said: ${sp.get("error")}`);
   const s = await getWorkspace();
   if (!s) return NextResponse.redirect(new URL("/signin", origin));

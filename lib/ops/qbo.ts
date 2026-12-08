@@ -179,23 +179,32 @@ export function sealTokens(t: Tokens) {
   };
 }
 
+/**
+ * AMBIT's own QuickBooks (0148) uses the same keys, calls and encryption as the contractors' links; its row lives in
+ * ambit_qbo_link under company_id "ambit" (contractor links are keyed by their company's uuid, so they never clash).
+ */
+export const AMBIT_QBO = "ambit";
+const linkTable = (l: Pick<QboLink, "company_id">) => (l.company_id === AMBIT_QBO ? "ambit_qbo_link" : "ops_qbo_links");
+const whereAgain = (l: Pick<QboLink, "company_id">) => (l.company_id === AMBIT_QBO ? "Admin › QuickBooks" : "Settings › Invoices & QuickBooks");
+const appName = (l: Pick<QboLink, "company_id">) => (l.company_id === AMBIT_QBO ? "AMBIT Intelligence" : "AMBIT-OPS");
+
 async function accessToken(db: SupabaseClient, link: QboLink, force = false): Promise<string> {
   const cur = unseal(link.access_enc);
   if (!force && cur && link.access_expires_at && Date.parse(link.access_expires_at) > Date.now() + 120_000) return cur;
   const refreshToken = unseal(link.refresh_enc);
-  if (!refreshToken) throw new QboError("QuickBooks isn't connected. Connect it again in Settings › Invoices & QuickBooks.", 401);
+  if (!refreshToken) throw new QboError(`QuickBooks isn't connected. Connect it again in ${whereAgain(link)}.`, 401);
   let t: Tokens;
   try {
     t = await tokenCall({ grant_type: "refresh_token", refresh_token: refreshToken });
   } catch (e) {
     if (e instanceof QboError && (e.status === 400 || e.status === 401)) {
-      await db.from("ops_qbo_links").update({ access_enc: null, refresh_enc: null, last_error: "QuickBooks signed AMBIT-OPS out. Connect it again.", last_error_at: new Date().toISOString() }).eq("company_id", link.company_id);
-      throw new QboError("QuickBooks signed AMBIT-OPS out. Connect it again in Settings › Invoices & QuickBooks.", 401);
+      await db.from(linkTable(link)).update({ access_enc: null, refresh_enc: null, last_error: `QuickBooks signed ${appName(link)} out. Connect it again.`, last_error_at: new Date().toISOString() }).eq("company_id", link.company_id);
+      throw new QboError(`QuickBooks signed ${appName(link)} out. Connect it again in ${whereAgain(link)}.`, 401);
     }
     throw e;
   }
   const sealed = sealTokens(t);
-  await db.from("ops_qbo_links").update(sealed).eq("company_id", link.company_id);
+  await db.from(linkTable(link)).update(sealed).eq("company_id", link.company_id);
   Object.assign(link, sealed);
   return t.access_token;
 }
