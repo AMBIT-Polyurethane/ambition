@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { ArrowLeftRight, BarChart3, Boxes, ClipboardList, LayoutDashboard, Layers, Lock, Send, ShoppingCart, Tags, Truck } from "lucide-react";
+import { ArrowLeftRight, BarChart3, Boxes, Camera, ClipboardList, LayoutDashboard, Layers, Lock, Send, ShoppingCart, Tags, Truck } from "lucide-react";
 import { can, type Perm } from "@/lib/access";
 import type { Profile } from "@/lib/types";
 
 // The Inventory Hub's sections. Each person sees the ones they have access to (Admin > Users).
 
-export type HubTab = "dashboard" | "stock" | "holds" | "lots" | "reorders" | "purchasing" | "receiving" | "transfers" | "counts" | "reports" | "values";
+export type HubTab = "dashboard" | "stock" | "holds" | "lots" | "reorders" | "purchasing" | "receiving" | "transfers" | "counts" | "daily" | "reports" | "values";
 
 // perms: [] = admins only.
 const TABS: { key: HubTab; label: string; href: string; perms: Perm[]; icon: typeof Boxes }[] = [
@@ -18,6 +18,7 @@ const TABS: { key: HubTab; label: string; href: string; perms: Perm[]; icon: typ
   { key: "receiving", label: "Receiving", href: "/inventory/incoming", perms: ["receiving", "inventory"], icon: Truck },
   { key: "transfers", label: "Transfers", href: "/inventory/transfers", perms: ["transfers"], icon: ArrowLeftRight },
   { key: "counts", label: "Counts", href: "/inventory/counts", perms: ["inventory"], icon: ClipboardList },
+  { key: "daily", label: "Daily walk-through", href: "/inventory/daily", perms: ["inventory"], icon: Camera },
   { key: "reports", label: "Reports", href: "/inventory/reports", perms: ["inv_reports"], icon: BarChart3 },
   { key: "values", label: "List values", href: "/inventory/values", perms: [], icon: Tags },
 ];

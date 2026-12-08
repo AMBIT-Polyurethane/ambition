@@ -27,6 +27,10 @@ type Line = {
   first_qty?: number | null;
   fixed_by_name?: string | null;
   fixed_at?: string | null;
+  count1_qty?: number | null;
+  count2_qty?: number | null;
+  count3_qty?: number | null;
+  verify_state?: string | null;
   product: { category_id: string | null } | null;
 };
 
@@ -57,7 +61,7 @@ export default async function CountPage({ params, searchParams }: { params: Prom
   const lines = (lineRows ?? []) as Line[];
   const catName = new Map(((cats ?? []) as { id: string; name: string }[]).map((c) => [c.id, c.name]));
   const spot = count.kind === "spot";
-  const title = spot ? `Spot check · ${dateShort(count.day)}` : "Inventory reconciliation";
+  const title = spot ? `Spot check · ${dateShort(count.day)}` : "Full inventory count";
   const st = STATUS[count.status] ?? STATUS.open;
   const countedLines = lines.filter((l) => l.counted_qty !== null);
   const off = countedLines.filter((l) => Number(l.counted_qty) !== Number(l.system_qty ?? 0));
@@ -85,6 +89,7 @@ export default async function CountPage({ params, searchParams }: { params: Prom
 
       {count.status === "open" && !spot ? (
         <>
+          <Link href={`/inventory/counts/${count.id}/walk`} className="btn">Count item by item (with recounts)</Link>
           <div className="card small col" style={{ gap: 6 }}>
             <b>How it works</b>
             <span>Count what&apos;s physically on the shelf for each item (spray foam lot by lot), including anything set aside for orders that haven&apos;t left yet. Each number saves as you type it, so you can stop and come back. Leave an item blank if you didn&apos;t count it; it won&apos;t change. When you&apos;re done, tap <b>Send for approval</b>: an admin checks the differences, and once approved they go into stock.</span>
@@ -154,6 +159,13 @@ export default async function CountPage({ params, searchParams }: { params: Prom
                         <div className="tiny faint">
                           {l.sku}{l.lot_no ? ` · Lot ${l.lot_no}` : ""} · {l.counted_by_name ?? ""}{l.counted_at ? `, ${dateTime(l.counted_at)}` : ""}
                         </div>
+                        {l.verify_state && l.verify_state !== "match" ? (
+                          <div className={`tiny ${l.verify_state === "confirmed" ? "warn-t" : l.verify_state === "disagree" ? "red" : "faint"}`}>
+                            Counted {n(l.count1_qty ?? null)}{l.count2_qty !== null && l.count2_qty !== undefined ? `, recount ${n(l.count2_qty)}` : ""}{l.count3_qty !== null && l.count3_qty !== undefined ? `, last count ${n(l.count3_qty)}` : ""}
+                            {" · "}
+                            {l.verify_state === "corrected" ? "recount matched A.I." : l.verify_state === "confirmed" ? "recount confirmed the difference" : l.verify_state === "disagree" ? "the counts didn't agree: check it" : "recount still needed"}
+                          </div>
+                        ) : null}
                         {l.first_qty !== null && l.first_qty !== undefined ? (
                           <div className="tiny" style={{ color: "var(--warn-text, var(--text2))" }}>
                             Counted {n(l.first_qty)}, fixed to {n(l.counted_qty)} by {l.fixed_by_name ?? "an admin"}{l.fixed_at ? `, ${dateTime(l.fixed_at)}` : ""}

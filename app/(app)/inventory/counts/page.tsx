@@ -56,14 +56,17 @@ export default async function CountsPage({ searchParams }: { searchParams: Promi
         </div>
       ) : null}
       <section className="card col" style={{ gap: 8 }}>
-        <b>Quarterly inventory reconciliation</b>
-        <span className="small muted">Count everything at {branch.name} in the app. An admin approves the differences, then they go into stock.</span>
+        <b>Full inventory count</b>
+        <span className="small muted">
+          The app walks you through every item at {branch.name}, one at a time, in shelf order. You never see what A.I. has. If a count doesn&apos;t
+          match, it asks for a recount right away. When you&apos;re done, an admin approves the differences and they go into stock.
+        </span>
         {openRec ? (
-          <Link href={`/inventory/counts/${openRec.id}`} className="btn sm" style={{ alignSelf: "flex-start" }}>Carry on counting (started {dateShort(openRec.started_at)})</Link>
+          <Link href={`/inventory/counts/${openRec.id}/walk`} className="btn" style={{ alignSelf: "flex-start" }}>Carry on counting (started {dateShort(openRec.started_at)})</Link>
         ) : (
           <form action={startReconcile}>
             <input type="hidden" name="branch" value={branch.id} />
-            <Submit className="btn sm" pendingText="Starting…">Perform Inventory Reconciliation</Submit>
+            <Submit className="btn" pendingText="Starting…">Start Inventory Count</Submit>
           </form>
         )}
       </section>
@@ -79,7 +82,7 @@ export default async function CountsPage({ searchParams }: { searchParams: Promi
               <Link key={r.id} href={`/inventory/counts/${r.id}`} className="item">
                 <div className="grow" style={{ minWidth: 0 }}>
                   <div className="row between" style={{ gap: 8 }}>
-                    <span className="t ellipsis">{r.kind === "spot" ? `Spot check · ${r.lines[0]?.sku ?? ""}` : "Reconciliation"}</span>
+                    <span className="t ellipsis">{r.kind === "spot" ? `Spot check · ${r.lines[0]?.sku ?? ""}` : "Full inventory count"}</span>
                     <span className={st.pill}>{st.label}</span>
                   </div>
                   <div className="s ellipsis">

@@ -24,6 +24,9 @@ import { GoalCardBody, TeamGoals } from "@/components/goal-views";
 import { TEAM_LABEL, monthGone, sum, teamOf, type GoalTeam } from "@/lib/sales-goals";
 import { goalBoard } from "@/lib/sales-goals-server";
 import { WeekCalendar } from "@/components/week-calendar";
+import { PHOTO_SLOTS, taskCount, weekdays } from "@/lib/warehouse-daily";
+import { dailyList, siteChecks } from "@/lib/warehouse-daily-server";
+import { addDays as addDaysDesk } from "@/lib/order-desk";
 import type { Profile } from "@/lib/types";
 
 // Home screen widgets, by job: a few cards that answer "what needs me today?" at a glance. Each card loads on its
@@ -118,6 +121,44 @@ async function SpotWidget({ db, branch, branchName }: { db: Db; branch: string; 
             <b>{s.today.lines[0]?.sku}</b> {s.today.status === "submitted" ? "counted: the difference is waiting for an admin." : "counted. Done for today."}
           </span>
         </div>
+      )}
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ warehouse: the daily walk-through (0150)
+async function DailyWalkWidget({ db, branch, branchName }: { db: Db; branch: string; branchName: string }) {
+  const today = todayCentral();
+  const [groups, checks] = await Promise.all([dailyList(db), siteChecks(db, branch, addDaysDesk(today, -7), today)]);
+  const days = weekdays(addDaysDesk(today, -7), today);
+  const c = checks.find((x) => x.day === today) ?? null;
+  const missed = days.filter((d) => d < today && !checks.some((x) => x.day === d && x.status === "done"));
+  const weekday = days.includes(today);
+  const shots = c ? Object.keys(c.photos ?? {}).length : 0;
+  const ticks = c ? Object.keys(c.tasks ?? {}).length : 0;
+  const total = taskCount(groups);
+  const href = `/inventory/daily?b=${branch}`;
+  return (
+    <Card title="Daily walk-through" href={href} link={c?.status === "done" ? "See it" : "Open"} tone={missed.length ? "warn" : undefined}>
+      {missed.length ? (
+        <Link href={href} className="wg-alert warn" role="alert">
+          <CircleAlert size={17} aria-hidden="true" />
+          <span className="grow"><b>{missed.length} missed</b> this week · {missed.slice(0, 3).map((d) => dayLabel(d).split(",")[0]).join(", ")}</span>
+          <ChevronRight size={16} />
+        </Link>
+      ) : null}
+      {c?.status === "done" ? (
+        <div className="spot-done ok"><CircleCheck size={18} /><span><b>Sent in{c.submitted_by_name ? ` by ${c.submitted_by_name}` : ""}.</b> {branchName} is done for today.</span></div>
+      ) : weekday || c ? (
+        <Link href={href} className="dw-home">
+          <span className="grow">
+            <b>{c ? "Finish today's walk-through" : "Start today's walk-through"}</b>
+            <span className="tiny faint">{shots}/{PHOTO_SLOTS.length} photos (front office, bathroom, show room, warehouse x2) · {ticks}/{total} housekeeping tasks</span>
+          </span>
+          <ChevronRight size={18} />
+        </Link>
+      ) : (
+        <p className="small muted" style={{ margin: 0 }}>No walk-through today (weekends are off).</p>
       )}
     </Card>
   );
@@ -359,7 +400,7 @@ export type BoardCard = { key: string; title: string; node: React.ReactNode };
  */
 export async function roleCards({ db, profile, known, skip }: { db: Db; profile: Profile; known: HomeKnown; skip: Set<string> }): Promise<BoardCard[]> {
   const w = widgetsFor(profile);
-  const branches = (w.spot && !skip.has("spot")) || (w.calendar && !skip.has("calendar")) ? await inventoryBranches(db, profile).catch(() => []) : [];
+  const branches = (w.spot && (!skip.has("spot") || !skip.has("walk"))) || (w.calendar && !skip.has("calendar")) ? await inventoryBranches(db, profile).catch(() => []) : [];
   const own = branches[0];
   const branch = own?.id ?? profile.branch_id ?? null;
   const branchName = own?.name ?? (branch ? branch.toUpperCase() : "");
@@ -370,6 +411,7 @@ export async function roleCards({ db, profile, known, skip }: { db: Db; profile:
   });
   const out: BoardCard[] = [];
   if (w.spot && (own || skip.has("spot"))) out.push(card("spot", "Daily spot check", () => (own ? <SpotWidget db={db} branch={own.id} branchName={own.name} /> : null)));
+  if (w.spot && (own || skip.has("walk"))) out.push(card("walk", "Daily walk-through", () => (own ? <DailyWalkWidget db={db} branch={own.id} branchName={own.name} /> : null)));
   // Daily Pulse (0068): your own, for anyone with a pulse department; the team's, for admins.
   const pw = (profile as { pulse_dept?: string | null }).pulse_dept ? await import("@/components/pulse-widgets") : null;
   if (pw) out.push(card("pulse", "Daily Pulse", () => <pw.PulseWidget db={db} profile={profile} />));

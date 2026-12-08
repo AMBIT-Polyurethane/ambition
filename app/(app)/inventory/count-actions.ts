@@ -45,6 +45,28 @@ export async function saveCountLine(lineId: number, qty: number | null, note?: s
   return { ok: true, status };
 }
 
+/**
+ * 0150: the guided count. Round 1 is the first count; a count that doesn't match A.I. asks for a recount (round 2),
+ * and if that matches neither, one last count (round 3). A.I.'s number is never sent back (the count stays blind).
+ */
+export async function walkSave(lineId: number, qty: number, round: 1 | 2 | 3): Promise<{ ok: true; next: "done" | "recount" | "third"; state: string } | { ok: false; error: string }> {
+  const s = await staff();
+  if (!s) return { ok: false, error: "You don't have access to inventory." };
+  if (!Number.isFinite(qty) || qty < 0 || qty > 1_000_000) return { ok: false, error: "Type how many are there (0 or more)." };
+  const { data, error } = await s.supabase.rpc("count_walk_save", { p_line: lineId, p_qty: qty, p_round: round });
+  if (error) return { ok: false, error: /count_walk_save|function|schema cache/i.test(error.message) ? "The guided count needs the 0150 database update. Ask Jeremiah to run it." : error.message };
+  const r = (data ?? {}) as { next?: string; state?: string };
+  return { ok: true, next: r.next === "recount" || r.next === "third" ? r.next : "done", state: String(r.state ?? "") };
+}
+
+/** 0150: take a line back to "not counted" (counted the wrong item). */
+export async function walkClear(lineId: number): Promise<{ ok: true } | { ok: false; error: string }> {
+  const s = await staff();
+  if (!s) return { ok: false, error: "You don't have access to inventory." };
+  const { error } = await s.supabase.rpc("count_walk_clear", { p_line: lineId });
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
 /** Admin: fix one counted number on a count that's waiting for approval (the "Edit count" button). */
 export async function fixCount(form: FormData) {
   const s = await getSession();
@@ -79,7 +101,8 @@ export async function startReconcile(form: FormData) {
   if (!hubAllows(s.profile, branch)) done(`/inventory/counts`, "err", HUB_LOCKED_MSG);
   const { data, error } = await s.supabase.rpc("count_start_reconcile", { p_branch: branch });
   if (error) done(`/inventory/counts?b=${branch}`, "err", error.message);
-  redirect(`/inventory/counts/${data}`);
+  // 0150: straight into the guided count (item by item, with recounts).
+  redirect(`/inventory/counts/${data}/walk`);
 }
 
 /** Send a reconciliation in for an admin to approve. */
@@ -87,6 +110,11 @@ export async function submitCount(form: FormData) {
   const s = await staff();
   if (!s) return;
   const id = Number(form.get("id"));
+  // 0150: an item waiting on its recount has to be recounted first.
+  const { data: pending, error: pe } = await s.supabase.from("inventory_count_lines").select("sku, lot_no").eq("count_id", id).in("verify_state", ["recount", "third"]).limit(20);
+  if (!pe && pending?.length) {
+    done(`/inventory/counts/${id}/walk`, "err", `${pending.length} ${pending.length === 1 ? "item still needs its" : "items still need their"} recount first: ${pending.map((p) => p.sku + (p.lot_no ? ` (lot ${p.lot_no})` : "")).join(", ")}.`);
+  }
   const { data, error } = await s.supabase.rpc("count_submit", { p_count: id });
   if (error) done(`/inventory/counts/${id}`, "err", error.message);
   const matched = data === "matched" || data === "approved";

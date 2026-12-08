@@ -7074,3 +7074,54 @@ body:has(.adc) { background: #f4f4f2; }
 .verify-row:first-of-type { border-top: 0; }
 @media (max-width: 600px) { .verify-row { grid-template-columns: 1fr 1fr; } .verify-row > :first-child { grid-column: 1 / -1; } }
 .verify-open { border-color: var(--warn); }
+
+/* ---------- Guided inventory count (0150) ---------- */
+.cw-top { display: flex; flex-direction: column; gap: 6px; position: sticky; top: 0; z-index: 4; background: var(--bg); padding: 6px 0; }
+.cw-bar { height: 8px; border-radius: 99px; background: var(--s2); overflow: hidden; }
+.cw-bar span { display: block; height: 100%; background: var(--ok); border-radius: 99px; transition: width 0.3s; }
+.cw-card { gap: 12px; border-width: 2px; }
+.cw-card.re { border-color: var(--warn); }
+.cw-card.third { border-color: var(--red); }
+.cw-item { display: flex; gap: 14px; align-items: center; }
+.cw-img { width: 72px; height: 72px; object-fit: contain; border-radius: 10px; background: #fff; flex: none; }
+.cw-sku { font-size: 26px; line-height: 1.1; letter-spacing: -0.01em; }
+.cw-name { font-size: 15px; color: var(--text2); }
+.cw-lot { align-self: flex-start; margin-top: 4px; padding: 3px 10px; border-radius: 8px; background: var(--warn-soft); color: var(--warn-text); font-weight: 800; font-size: 14px; letter-spacing: 0.04em; }
+.cw-in { display: flex; flex-direction: column; gap: 6px; }
+.cw-num { font-size: 34px; font-weight: 800; height: 68px; text-align: center; max-width: 220px; }
+.cw-flash { animation: cwIn 0.2s ease-out; }
+@keyframes cwIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.cw-sum { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; font-size: 14px; }
+.cw-sum span { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--s1); }
+.cw-sum b { font-size: 20px; display: block; }
+.cw-li { width: 100%; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.cw-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--s3); flex: none; }
+.cw-dot.ok { background: var(--ok); }
+.cw-dot.warn { background: var(--warn); }
+.cw-dot.err { background: var(--red); }
+.cw .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.cw .linkbtn { display: inline-flex; align-items: center; gap: 4px; }
+
+/* ---------- Daily walk-through (0150) ---------- */
+.dw-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.dw-shot { position: relative; display: flex; flex-direction: column; border: 1.5px dashed var(--line-hover); border-radius: 12px; overflow: hidden; background: var(--s2); color: var(--text); cursor: pointer; padding: 0; text-align: left; text-decoration: none; min-height: 150px; }
+.dw-shot.on { border-style: solid; border-color: var(--ok); }
+.dw-shot img { width: 100%; height: 110px; object-fit: cover; display: block; }
+.dw-cam { height: 110px; display: grid; place-items: center; color: var(--text3); }
+.dw-lab { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; }
+.dw-lab b { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.dw-lab b svg { color: var(--ok); }
+.dw-lab .tiny { color: var(--text3); }
+.dw-re { position: absolute; top: 8px; right: 8px; color: #fff; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
+.dw-task { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 10px; cursor: pointer; font-size: 14px; line-height: 1.4; }
+.dw-task:hover { background: var(--s2); }
+.dw-task input { width: 20px; height: 20px; margin-top: 0; accent-color: var(--ok); flex: none; }
+.dw-task.on span { color: var(--text3); text-decoration: line-through; }
+.dw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.dw-loc { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--s1); color: var(--text); text-decoration: none; }
+.dw-loc.on { border-color: var(--red); }
+.dw-text { font-family: ui-monospace, Menlo, monospace; font-size: 13px; line-height: 1.5; min-height: 260px; padding: 10px; }
+.dw-home { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--red); color: #fff; text-decoration: none; }
+.dw-home .tiny { color: rgba(255, 255, 255, 0.85); display: block; margin-top: 2px; }
+.wg-alert.warn { background: var(--warn-soft); color: var(--warn-text); }
+.wg-alert.warn > svg { color: var(--warn); flex: none; }
