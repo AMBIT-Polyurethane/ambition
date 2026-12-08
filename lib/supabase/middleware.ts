@@ -5,7 +5,8 @@ import { SUPABASE_KEY, SUPABASE_URL } from "@/lib/env";
 // /approve: customers approve orders from an emailed link without an account.
 // /api/inventory/sync, /api/tax/reminders, /api/expenses/daily, /api/inventory/holds, /api/ops/reminders and /api/health: Vercel's timers (they check CRON_SECRET themselves).
 // /lead: a contractor's public "Request a quote" form (AMBIT-OPS).
-const PUBLIC_PATHS = ["/adc", "/beta", "/pick", "/store", "/signin", "/request-access", "/forgot", "/auth", "/setup", "/approve", "/join", "/lead", "/p", "/i", "/f", "/api/forms/upload", "/api/inventory/sync", "/api/tax/reminders", "/api/expenses/daily", "/api/inventory/holds", "/api/ops/reminders", "/api/ops/qbo/webhook", "/api/ops/qbo/sync", "/api/health", "/api/twilio"];
+// /privacy, /terms, /quickbooks/disconnected: public pages Intuit's app listing links to.
+const PUBLIC_PATHS = ["/adc", "/beta", "/pick", "/store", "/signin", "/request-access", "/forgot", "/auth", "/setup", "/approve", "/join", "/lead", "/p", "/i", "/f", "/api/forms/upload", "/api/inventory/sync", "/api/tax/reminders", "/api/expenses/daily", "/api/inventory/holds", "/api/ops/reminders", "/api/ops/qbo/webhook", "/api/ops/qbo/sync", "/api/health", "/api/twilio", "/privacy", "/terms", "/quickbooks"];
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
