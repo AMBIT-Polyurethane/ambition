@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { Download, ExternalLink } from "lucide-react";
 import { requireEmployee } from "@/lib/session";
+import { canOpenOrder } from "@/lib/order-access";
 import { dateTime, orderNo } from "@/lib/format";
 import { TopBar } from "@/components/ui";
 
@@ -11,7 +12,8 @@ export const dynamic = "force-dynamic";
  *  installed app left a blank black window, so it opens here, with Back, plus links to open or download it. */
 export default async function OrderFilePage({ params }: { params: Promise<{ id: string; fileId: string }> }) {
   const { id, fileId } = await params;
-  const { supabase } = await requireEmployee();
+  const { supabase, profile } = await requireEmployee();
+  if (!(await canOpenOrder(supabase, profile, id))) notFound();
   const [{ data: f }, { data: o }] = await Promise.all([
     supabase.from("order_files").select("id, kind, name, path, uploaded_by_name, created_at").eq("id", Number(fileId)).eq("order_id", id).maybeSingle<{
       id: number; kind: "invoice" | "bol"; name: string | null; path: string; uploaded_by_name: string | null; created_at: string;

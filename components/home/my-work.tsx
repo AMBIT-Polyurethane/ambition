@@ -24,7 +24,7 @@ export async function MyWork({ db, profile }: { db: SupabaseClient; profile: Pro
   const admin = profile.role === "admin";
   const desk = can(profile, "order_desk");
   const credit = can(profile, "credit_check");
-  const warehouse = can(profile, "inventory") && (profile.job_role === "warehouse" || !desk);
+  const warehouse = can(profile, "inventory") && profile.job_role !== "sales_rep" && (profile.job_role === "warehouse" || !desk);
   const rep = deskAccess(profile) === "mine";
   const d = today();
   const cols = "id, order_no, company_name, stage, status, delivery_method, scheduled_for, branch_id, approval_sent_at, approved_at, po_at, credit_at, created_at, invoice_update_at, credit_note";

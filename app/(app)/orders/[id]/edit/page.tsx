@@ -1,6 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { CircleAlert } from "lucide-react";
 import { requireActive, isEmployee } from "@/lib/session";
+import { canOpenOrder } from "@/lib/order-access";
+import { NotYourOrder } from "@/components/not-your-order";
 import { can } from "@/lib/access";
 import { orderNo } from "@/lib/format";
 import { STAGES, stageOf } from "@/lib/order-desk";
@@ -25,6 +27,7 @@ export default async function EditOrderPage({ params, searchParams }: { params: 
   if (!staffEdit) redirect(`/orders/${id}`);
   const { data: order } = await supabase.from("orders").select("*").eq("id", id).maybeSingle<Order>();
   if (!order) notFound();
+  if (!(await canOpenOrder(supabase, profile, order))) return <NotYourOrder no={order.order_no} />;
   const closed = order.status === "completed";
   // Items and lots: open orders (admins, Ordering, the order desk); a completed one only an admin corrects (0046).
   const canItems = order.status !== "cancelled" && (closed ? admin : editable(order));

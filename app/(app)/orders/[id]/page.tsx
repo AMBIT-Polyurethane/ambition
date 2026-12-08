@@ -35,6 +35,8 @@ import { OrderReturnsCard, type ReturnLine } from "@/components/order-returns-ca
 import { canCredit, creditFor } from "@/lib/credit";
 import { requireActive, isEmployee } from "@/lib/session";
 import { TrackRecent } from "@/components/recent";
+import { canOpenOrder } from "@/lib/order-access";
+import { NotYourOrder } from "@/components/not-your-order";
 import { dateShort, dateTime, money, orderNo, qtyText } from "@/lib/format";
 import { brandOf, foamOf } from "@/lib/order-doc/loads";
 import { orderPicks, showsPicks } from "@/lib/order-doc/load";
@@ -112,6 +114,8 @@ export default async function OrderDetailPage({
 
   const { data: order } = await supabase.from("orders").select("*").eq("id", id).maybeSingle<Order>();
   if (!order) notFound();
+  // Sales reps: only their own orders and their customers' (0149 fix: not other reps' orders and prices).
+  if (!(await canOpenOrder(supabase, profile, order))) return <NotYourOrder no={orderNo(order.order_no)} />;
   const staffOpen = emp && order.company_id && order.status !== "completed" && order.status !== "cancelled";
   const [{ data: items }, { data: branch }, { data: company }, picks, { data: fileRows }, { data: varRows }, tax, { data: rep }] = await Promise.all([
     supabase.from("order_items").select("*, product:products!order_items_product_id_fkey(image_url, category_id)").eq("order_id", id).order("id"),

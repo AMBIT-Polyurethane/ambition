@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { canOpenOrder, orderWho } from "@/lib/order-access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +13,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return new NextResponse("Sign in first", { status: 401 });
+  // Sales reps: only their own orders and their customers'.
+  if (!(await canOpenOrder(supabase, await orderWho(supabase, user.id), id))) return new NextResponse("Order not found", { status: 404 });
   // Row-level security only shows these rows to active AMBIT staff.
   const { data: f } = await supabase
     .from("order_files")

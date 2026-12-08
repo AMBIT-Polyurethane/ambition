@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { CircleAlert } from "lucide-react";
 import { requireActive, isEmployee } from "@/lib/session";
+import { canOpenOrder } from "@/lib/order-access";
 import { can, hubLock } from "@/lib/access";
 import { dateShort, orderNo, qtyText } from "@/lib/format";
 import { loadOrderDoc } from "@/lib/order-doc/load";
@@ -19,6 +20,7 @@ export default async function SignSlipPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const { supabase, profile } = await requireActive();
   if (!isEmployee(profile) || !(can(profile, "order_desk") || can(profile, "inventory"))) redirect(`/orders/${id}`);
+  if (!(await canOpenOrder(supabase, profile, id))) redirect(`/orders/${id}`);
   const doc = await loadOrderDoc(supabase, id, { picks: true });
   if (!doc) notFound();
   const o = doc.order;

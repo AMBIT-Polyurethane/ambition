@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { canOpenOrder, orderWho } from "@/lib/order-access";
 import { loadOrderDoc } from "@/lib/order-doc/load";
 import { packingSlipFileName, renderPackingSlip } from "@/lib/order-doc/packing-slip";
 import { currentOrigin } from "@/lib/origin";
@@ -19,6 +20,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.redirect(new URL(`/signin?next=${encodeURIComponent(`/orders/${id}/packing-slip`)}`, req.url));
+  // Sales reps: only their own orders and their customers'.
+  if (!(await canOpenOrder(supabase, await orderWho(supabase, user.id), id))) return new NextResponse("Order not found", { status: 404 });
   const { data: me } = await supabase.from("profiles").select("role, full_name, email").eq("id", user.id).maybeSingle<{ role: string; full_name: string | null; email: string | null }>();
   if (me?.role !== "admin" && me?.role !== "employee") return new NextResponse("Packing slips are for AMBIT staff.", { status: 403 });
   // A change an admin hasn't approved yet (0075): no packing slip until an admin approves it. Before 0075 nothing waits.

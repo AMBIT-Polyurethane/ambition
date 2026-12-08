@@ -51,9 +51,13 @@ export function customerProgress(o: Order): string | null {
  * The Order Desk for staff: "all" for admins, the order desk (CRM), credit approvals and the warehouse;
  * "mine" for sales reps (the orders they placed, nothing to act on); null for everyone else.
  */
-export function deskAccess(p: Parameters<typeof can>[0] & { role: string }): "all" | "mine" | null {
+export function deskAccess(p: Parameters<typeof can>[0] & { role: string; job_role?: string | null }): "all" | "mine" | null {
   if (!p || (p.role !== "admin" && p.role !== "employee")) return null;
-  if (p.role === "admin" || can(p, "order_desk") || can(p, "credit_check") || can(p, "inventory")) return "all";
+  if (p.role === "admin" || can(p, "order_desk") || can(p, "credit_check")) return "all";
+  // Sales reps only ever see their own orders and their customers' (other reps' orders and prices stay private),
+  // even when they're also given Inventory or Receiving to help at their location.
+  if (p.job_role === "sales_rep") return can(p, "ordering") || can(p, "inventory") ? "mine" : null;
+  if (can(p, "inventory")) return "all";
   if (can(p, "ordering")) return "mine";
   return null;
 }

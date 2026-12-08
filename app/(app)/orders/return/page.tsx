@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireEmployee } from "@/lib/session";
+import { canOpenOrder } from "@/lib/order-access";
 import { can } from "@/lib/access";
 import { inventoryBranches } from "@/lib/widgets";
 import { stockItems } from "@/lib/incoming";
@@ -20,9 +21,11 @@ export default async function ReturnPage({ searchParams }: { searchParams: Promi
   if (!(can(profile, "ordering") || can(profile, "order_desk"))) redirect("/");
   const branches = await inventoryBranches(supabase, profile, { all: true });
   // From an order: its customer, location and items (with what they paid) start the form.
-  const { data: orig } = sp.order
-    ? await supabase.from("orders").select("id, order_no, company_id, company_name, branch_id, order_items(product_id, sku, name, qty, unit, unit_price)").eq("id", sp.order).maybeSingle()
+  const { data: found } = sp.order
+    ? await supabase.from("orders").select("id, order_no, company_id, company_name, branch_id, placed_by, sales_rep_id, order_items(product_id, sku, name, qty, unit, unit_price)").eq("id", sp.order).maybeSingle()
     : { data: null };
+  // Sales reps: only from their own orders and their customers'.
+  const orig = found && (await canOpenOrder(supabase, profile, found)) ? found : null;
   const branch = branches.find((b) => b.id === (sp.b ?? orig?.branch_id)) ?? branches[0];
   if (!branch) redirect("/orders");
   const [items, { data: companies }, { data: prods }] = await Promise.all([
