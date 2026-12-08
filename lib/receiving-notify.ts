@@ -72,3 +72,35 @@ export async function emailReceiverSentBack(db: SupabaseClient, id: number): Pro
   const text = [`RECEIVING REPORT SENT BACK: ${r.place} · ${r.vendor}`, `${r.sent_back_by_name ?? "An admin"}: ${r.sent_back_note ?? ""}`, "", link].join("\n");
   return sendEmail({ to, subject, html: wrapEmail("Receiving Report", inner), text });
 }
+
+/**
+ * "Verify count" (0149): tell that location's warehouse manager (or the admins, when the location has none) to hard
+ * count these items from the Receiving Report. Email and a phone notification.
+ */
+export async function notifyVerify(db: SupabaseClient, id: number, by: string): Promise<SendResult> {
+  const r = await load(db, id);
+  if (!r) return { status: "failed", error: "Report not found" };
+  const { data: asks } = await db.from("inbound_verify").select("sku, name, unit, lot_no, reported_qty").eq("delivery_id", id).eq("status", "open");
+  const list = (asks ?? []) as { sku: string; name: string | null; unit: string | null; lot_no: string | null; reported_qty: number }[];
+  if (!list.length) return { status: "failed", error: "Nothing to count" };
+  let { data: who } = await db.from("profiles").select("id, email, full_name").eq("job_role", "warehouse").eq("branch_id", r.branch_id).eq("status", "active");
+  if (!who?.length) ({ data: who } = await db.from("profiles").select("id, email, full_name").eq("role", "admin").eq("status", "active"));
+  const people = (who ?? []) as { id: string; email: string | null; full_name: string | null }[];
+  const link = `${await currentOrigin()}/inventory/incoming/${id}#verify`;
+  const subject = `Hard count needed · ${r.place} · Receiving Report #${id}`;
+  const rows = list
+    .map((l) => `<tr><td style="padding:8px 10px;border-bottom:1px solid #e4e4e7;"><b>${h(l.sku)}</b> ${h(l.name ?? "")}${l.lot_no ? `<br><span style="color:#71717a;font-size:12px;">Lot ${h(l.lot_no)}</span>` : ""}</td><td style="padding:8px 10px;border-bottom:1px solid #e4e4e7;text-align:right;">Report says <b>${h(qtyText(Number(l.reported_qty), l.unit ?? "each"))}</b></td></tr>`)
+    .join("");
+  const inner = `
+<div style="font-size:12px;font-weight:800;letter-spacing:2px;color:#E33527;">HARD COUNT NEEDED</div>
+<div style="font-size:22px;font-weight:800;margin:4px 0 12px;">${h(r.place)} · ${h(r.vendor)}</div>
+<p style="font-size:15px;margin:0 0 12px;line-height:1.5;">${h(by)} received Receiving Report #${id} and asked for these to be hard counted. Count what's really on the shelf from this delivery, then type it in and Save. Stock is corrected by the difference.</p>
+<table style="width:100%;font-size:14px;border-collapse:collapse;">${rows}</table>
+<p style="margin:20px 0 0;"><a href="${h(link)}" style="display:inline-block;background:#E33527;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:1px;padding:13px 20px;border-radius:8px;">ENTER THE COUNT</a></p>`;
+  const text = [subject, "", ...list.map((l) => `${l.sku} ${l.name ?? ""}: report says ${qtyText(Number(l.reported_qty), l.unit ?? "each")}${l.lot_no ? ` (lot ${l.lot_no})` : ""}`), "", link].join("\n");
+  const to = people.map((p) => p.email).filter((e): e is string => !!e);
+  const res = to.length ? await sendEmail({ to, subject, html: wrapEmail("Hard count needed", inner), text }) : ({ status: "failed", error: "No email for the warehouse manager" } as SendResult);
+  const { sendPush } = await import("@/lib/push");
+  await sendPush(people.map((p) => p.id), { title: `Hard count · ${r.place}`, body: `${list.length} ${list.length === 1 ? "item" : "items"} from Receiving Report #${id}`, url: `/inventory/incoming/${id}#verify`, tag: `verify-${id}` }).catch(() => 0);
+  return res;
+}

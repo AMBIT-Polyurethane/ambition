@@ -8,7 +8,7 @@ import { claudeReady, friendlyClaudeError } from "@/lib/ai/claude";
 import { paperwork, readFiles, sameBol, stockItems, type BolMatch, type ReportFile } from "@/lib/incoming";
 import { MAX_FILES, readBol, type BolRead } from "@/lib/inventory/bol";
 import { kickSync } from "@/lib/inventory/sync";
-import { emailAdminsReportWaiting, emailReceiverSentBack } from "@/lib/receiving-notify";
+import { emailAdminsReportWaiting, emailReceiverSentBack, notifyVerify } from "@/lib/receiving-notify";
 
 // Inventory Hub: Receiving Reports (with the BOL read by AI) and transfers between locations.
 
@@ -58,6 +58,11 @@ export type ReportInput = {
   newLoad?: boolean;
   /** Sent-back reports for this same truck that this report redoes: they're closed once this one is sent. */
   replaces?: number[];
+  /** 0149: what didn't come and is on back order (stays open on the PO as the rest of the order), and when it's due. */
+  backorder?: { product_id: string; qty: number }[];
+  backorderOn?: string;
+  /** 0149: items to hard count ("Verify count"): the location's warehouse manager is told. */
+  verify?: string[];
 };
 
 const KINDS = new Set(["bol", "packing", "other"]);
@@ -131,7 +136,27 @@ export async function receiveReport(input: ReportInput): Promise<{ ok: false; er
     if (!r.error) closed.push(old);
     else console.error("closing the sent-back report failed", old, r.error.message);
   }
-  const also = closed.length ? ` Report ${closed.map((n) => `#${n}`).join(", ")} (sent back for this same truck) was closed.` : "";
+  let also = closed.length ? ` Report ${closed.map((n) => `#${n}`).join(", ")} (sent back for this same truck) was closed.` : "";
+  // 0149: a report started by hand with a PO # A.I. sent belongs to that PO.
+  await s.supabase.rpc("inbound_link_po", { p_id: id }).then(() => null, () => null);
+  // On back order: what didn't come stays open as the rest of the order (on the PO, and on Receiving).
+  const UUIDV = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const back = (input.backorder ?? []).filter((b) => UUIDV.test(String(b.product_id)) && Number(b.qty) > 0).map((b) => ({ product_id: b.product_id, qty: Math.round(Number(b.qty) * 100) / 100 }));
+  if (back.length) {
+    const due = /^\d{4}-\d{2}-\d{2}$/.test(String(input.backorderOn ?? "")) ? input.backorderOn : null;
+    const r = await s.supabase.rpc("inbound_mark_partial", { p_id: id, p_expected: due, p_note: "On back order", p_lines: back });
+    also += r.error ? ` The back order wasn't saved (${r.error.message}): use "Partial receipt" below.` : ` ${back.length} ${back.length === 1 ? "item is" : "items are"} on back order and stay open on Receiving.`;
+  }
+  // Verify count: that location's warehouse manager hard counts these.
+  const verify = [...new Set((input.verify ?? []).filter((v) => UUIDV.test(String(v))))];
+  if (verify.length) {
+    const r = await s.supabase.rpc("inbound_verify_request", { p_delivery: id, p_products: verify });
+    if (r.error) also += ` The hard count request didn't save (${r.error.message}).`;
+    else if (Number(r.data) > 0) {
+      const sent = await notifyVerify(s.supabase, id, s.profile?.full_name || s.profile?.email || "Receiving").catch(() => ({ status: "failed" as const }));
+      also += ` Hard count asked for on ${Number(r.data)} ${Number(r.data) === 1 ? "item" : "items"}${sent.status === "sent" ? " (the warehouse manager was told)" : ""}.`;
+    }
+  }
   const { data: now } = await s.supabase.from("inbound_deliveries").select("status").eq("id", id).maybeSingle<{ status: string }>();
   revalidatePath("/inventory", "layout");
   revalidatePath("/");
@@ -276,4 +301,24 @@ export async function saveListValues(changes: { id: string; value: string }[]): 
   }
   revalidatePath("/inventory", "layout");
   return { ok: true, saved: set.length + clear.length };
+}
+
+/** 0149: the warehouse manager's hard count of an item from a Receiving Report ("Verify count"). */
+export async function saveVerifyCount(form: FormData) {
+  const s = await getSession();
+  const id = Number(form.get("id"));
+  const delivery = Number(form.get("delivery"));
+  const raw = String(form.get("counted") ?? "").trim().replace(/,/g, "");
+  if (!s?.profile || !Number.isFinite(id) || !Number.isFinite(delivery)) return;
+  const back = (k: "msg" | "err", text: string): never => {
+    revalidatePath("/inventory", "layout");
+    redirect(`/inventory/incoming/${delivery}?${k}=${encodeURIComponent(text)}#verify`);
+  };
+  if (!/^\d+(\.\d{1,2})?$/.test(raw)) back("err", "Type how many are really there (a number, 0 or more).");
+  const { data, error } = await s.supabase.rpc("inbound_verify_save", { p_id: id, p_counted: Number(raw), p_note: String(form.get("note") ?? "").slice(0, 300) || null });
+  if (error) back("err", error.message);
+  const { data: d } = await s.supabase.from("inbound_deliveries").select("branch_id, status").eq("id", delivery).maybeSingle<{ branch_id: string; status: string }>();
+  const diff = Number(data ?? 0);
+  if (d && diff !== 0 && d.status === "received") kickSync(d.branch_id, "hard count");
+  back("msg", diff === 0 ? "Counted: it matches the report." : d?.status === "received" ? `Counted. Stock corrected by ${diff > 0 ? "+" : ""}${diff}.` : `Counted. The report was corrected by ${diff > 0 ? "+" : ""}${diff} before it's approved.`);
 }

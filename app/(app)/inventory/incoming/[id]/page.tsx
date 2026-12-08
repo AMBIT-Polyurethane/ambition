@@ -16,7 +16,7 @@ import { ReceivingForm } from "@/components/inventory/receiving-form";
 import { PartialReceipt } from "@/components/inventory/partial-receipt";
 import { AddPaperwork } from "@/components/inventory/add-paperwork";
 import { cancelIncoming } from "@/app/(app)/inventory/count-actions";
-import { approveReceiving, closeRedone, sendBackReceiving } from "@/app/(app)/inventory/hub-actions";
+import { approveReceiving, closeRedone, saveVerifyCount, sendBackReceiving } from "@/app/(app)/inventory/hub-actions";
 
 export const metadata = { title: "Receiving Report" };
 export const dynamic = "force-dynamic";
@@ -84,6 +84,14 @@ export default async function IncomingDetailPage({ params, searchParams }: { par
   const twins = sameTruck.filter((m) => m.status !== "sent_back");
   const saidNewLoad = /^Load \d+ on BOL/.test(String(d.note ?? ""));
   const transfer = d.transfer_id as number | null;
+  // 0149: hard counts asked for on this report ("Verify count"), and the PO it came on.
+  type Verify = { id: number; sku: string; name: string | null; unit: string | null; lot_no: string | null; reported_qty: number; status: string; requested_by_name: string | null; counted_qty: number | null; counted_by_name: string | null; counted_at: string | null; adjusted: number | null; note: string | null };
+  const { data: vRows } = await supabase.from("inbound_verify").select("id, sku, name, unit, lot_no, reported_qty, status, requested_by_name, counted_qty, counted_by_name, counted_at, adjusted, note").eq("delivery_id", d.id).neq("status", "cancelled").order("id");
+  const verifies = (vRows ?? []) as Verify[];
+  const canCount = admin || (profile.job_role === "warehouse" ? profile.branch_id === d.branch_id : true);
+  const poLink = d.purchase_order_id && admin
+    ? ((await supabase.from("purchase_orders").select("id, po_no").eq("id", d.purchase_order_id).maybeSingle()).data as { id: number; po_no: string | null } | null)
+    : null;
 
   return (
     <main className="shell">
@@ -95,6 +103,50 @@ export default async function IncomingDetailPage({ params, searchParams }: { par
       />
       {sp.msg ? <div className="alert ok small" role="status"><CircleCheck size={18} style={{ flex: "none" }} /><span>{sp.msg}</span></div> : null}
       {sp.err ? <div className="alert err small" role="alert"><CircleAlert size={18} style={{ flex: "none" }} /><span>{sp.err}</span></div> : null}
+
+      {poLink ? (
+        <Link href={`/inventory/purchasing/${poLink.id}`} className="alert info small" style={{ textDecoration: "none" }}>
+          <FileText size={16} style={{ flex: "none", marginTop: 2 }} />
+          <span>On purchase order <b>PO {poLink.po_no}</b>. Open the PO</span>
+        </Link>
+      ) : null}
+
+      {verifies.length ? (
+        <section id="verify" className={`card col${verifies.some((v) => v.status === "open") ? " verify-open" : ""}`} style={{ gap: 6 }}>
+          <b>Hard count {verifies.some((v) => v.status === "open") ? "needed" : "done"}</b>
+          <span className="tiny faint">
+            {verifies.some((v) => v.status === "open")
+              ? `Count what's really there from this delivery and save it. ${d.status === "received" ? "Stock is corrected by the difference." : "The report is corrected before it's approved."}`
+              : "Counted after receiving."}
+            {verifies[0]?.requested_by_name ? ` Asked for by ${verifies[0].requested_by_name}.` : ""}
+          </span>
+          {verifies.map((v) => (
+            <div key={v.id} className="verify-row">
+              <div className="col tight" style={{ minWidth: 0 }}>
+                <span><b>{v.sku}</b> <span className="small muted">{v.name}</span></span>
+                <span className="tiny faint">
+                  Report says {Number(v.reported_qty)} {v.unit ? plural(v.unit, Number(v.reported_qty)) : ""}{v.lot_no ? ` · lot ${v.lot_no}` : ""}
+                  {v.status === "done" ? ` · counted ${Number(v.counted_qty)} by ${v.counted_by_name ?? ""} ${dateTime(v.counted_at)}${Number(v.adjusted ?? 0) ? ` (${Number(v.adjusted) > 0 ? "+" : ""}${Number(v.adjusted)})` : " (matches)"}` : ""}
+                  {v.note ? ` · ${v.note}` : ""}
+                </span>
+              </div>
+              {v.status === "open" && canCount && d.status !== "cancelled" ? (
+                <form action={saveVerifyCount} className="row" style={{ gap: 6, gridColumn: "span 2" }}>
+                  <input type="hidden" name="id" value={v.id} />
+                  <input type="hidden" name="delivery" value={d.id} />
+                  <input className="input sm" name="counted" inputMode="decimal" required placeholder="Counted" aria-label={`How many ${v.sku} are really there`} style={{ width: 110 }} />
+                  <input className="input sm grow" name="note" placeholder="Note (optional)" />
+                  <Submit className="btn sm" pendingText="Saving…">Save</Submit>
+                </form>
+              ) : v.status === "open" ? (
+                <span className="pill warn" style={{ gridColumn: "span 2", justifySelf: "end" }}>Waiting for the warehouse manager</span>
+              ) : (
+                <span className={`pill ${Number(v.adjusted ?? 0) ? "warn" : "ok"}`} style={{ gridColumn: "span 2", justifySelf: "end" }}>{Number(v.adjusted ?? 0) ? "Corrected" : "Matches"}</span>
+              )}
+            </div>
+          ))}
+        </section>
+      ) : null}
 
       {transfer ? (
         <Link href={`/inventory/transfers/${transfer}`} className="alert info small" style={{ textDecoration: "none" }}>

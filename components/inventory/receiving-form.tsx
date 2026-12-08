@@ -43,6 +43,10 @@ type Line = {
   packQty?: number | null;
   lotFrom?: Kind | null; // which document the lot / dates came from (the packing list wins)
   recvTyped?: boolean; // "Came in" was typed by hand: a later read doesn't change it
+  /** 0149: what didn't come is on back order (stays open as the rest of the order). */
+  back?: boolean;
+  /** 0149: ask the location's warehouse manager to hard count it. */
+  verify?: boolean;
 };
 
 export type ReportDelivery = {
@@ -176,6 +180,20 @@ export function ReceivingForm({
   const dupes = matches.filter((m) => !closing.some((c) => c.id === m.id));
 
   const set = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  // 0149: on back order (what didn't come stays open) and verify count (the warehouse manager hard counts it).
+  const [boDay, setBoDay] = useState("");
+  const boQty = (l: Line) => {
+    const q = num(l.qty);
+    const r = num(l.recv) ?? 0;
+    return q === null ? 0 : Math.max(0, Math.round((q - r) * 100) / 100);
+  };
+  const setBack = (l: Line, on: boolean) => {
+    if (!on) return set(l.key, { back: false });
+    // Ticked on a line that "all came in": nothing came, it's all on back order.
+    const q = num(l.qty);
+    const r = num(l.recv);
+    set(l.key, q !== null && (r === null || r >= q) ? { back: true, recv: "0", recvTyped: true } : { back: true });
+  };
   /** Mfg date typed: the expiration follows it (unless someone typed their own). */
   const setMfg = (l: Line, mfg: string) => {
     const auto = expFrom(mfg, l.item?.shelfLife);
@@ -369,8 +387,11 @@ export function ReceivingForm({
       if ((l.item.lots || l.item.track) && good > 0 && !l.lot.trim()) return setError(`Enter the lot / batch # for ${l.item.sku}.`);
       const exp = l.exp || expFrom(l.mfg, l.item.shelfLife);
       if (l.item.track && good > 0 && !exp) return setError(`Enter the expiration date for ${l.item.sku}${l.item.shelfLife ? " (or its Mfg date)" : ""}.`);
+      if (l.back && !transfer && q - r <= 0) return setError(`${l.item.sku} is marked on back order, but it all came in. Untick "On back order", or fix "Came in".`);
       out.push({ id: l.id, product_id: l.item.product_id, qty: q, received_qty: r, damaged_qty: d, lot_no: l.lot.trim().toUpperCase(), mfg: l.mfg, exp, note: l.note.trim() });
     }
+    const backorder = transfer ? [] : lines.filter((l) => l.item && l.back && boQty(l) > 0).map((l) => ({ product_id: l.item!.product_id, qty: boQty(l) }));
+    const verify = lines.filter((l) => l.item && l.verify).map((l) => l.item!.product_id);
     if (!out.length) return setError("Add at least one item.");
     if (dupes.length && !newLoad) {
       document.getElementById("bol-again")?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -388,6 +409,9 @@ export function ReceivingForm({
       lines: out,
       newLoad: dupes.length > 0 && newLoad,
       replaces: closing.map((m) => m.id),
+      backorder,
+      backorderOn: boDay,
+      verify,
     });
     setBusy(null);
     if (res && !res.ok) setError(res.error);
@@ -635,6 +659,26 @@ export function ReceivingForm({
               {off || l.note || (num(l.damaged) ?? 0) > 0 ? (
                 <input className="input sm" value={l.note} onChange={(e) => set(l.key, { note: e.target.value })} placeholder={(num(l.damaged) ?? 0) > 0 ? "What's damaged? (add a photo with the BOL)" : off ? "Why is it different? (short, refused…)" : "Note"} />
               ) : null}
+              {l.item ? (
+                <div className="recv-flags">
+                  {!transfer ? (
+                    <label className={`recv-flag${l.back ? " on" : ""}`}>
+                      <input type="checkbox" checked={Boolean(l.back)} onChange={(e) => setBack(l, e.target.checked)} />
+                      <span>
+                        <b>On back order</b>
+                        <span className="tiny">{l.back ? (boQty(l) > 0 ? `${boQty(l)} still coming: stays open on Receiving` : "Enter how many were ordered") : "Didn't all come: the rest stays open"}</span>
+                      </span>
+                    </label>
+                  ) : null}
+                  <label className={`recv-flag${l.verify ? " on" : ""}`}>
+                    <input type="checkbox" checked={Boolean(l.verify)} onChange={(e) => set(l.key, { verify: e.target.checked })} />
+                    <span>
+                      <b>Verify count</b>
+                      <span className="tiny">{l.verify ? `${branchName}'s warehouse manager is asked to hard count it` : "Have the warehouse manager hard count it"}</span>
+                    </span>
+                  </label>
+                </div>
+              ) : null}
               {(l.item?.lots || l.item?.track) && !l.fixed ? (
                 <button
                   type="button"
@@ -659,6 +703,13 @@ export function ReceivingForm({
         ) : null}
       </div>
 
+      {lines.some((l) => l.back && l.item) && !transfer ? (
+        <label className="field">
+          <span className="label">Back order expected on (optional)</span>
+          <input className="input sm" type="date" value={boDay} min={today} onChange={(e) => setBoDay(e.target.value)} />
+          <span className="tiny faint">Blank = a week from today. It shows on Receiving as the rest of the order{po ? ` (PO ${po})` : ""}.</span>
+        </label>
+      ) : null}
       <label className="field">
         <span className="label">Note (optional)</span>
         <input className="input sm" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Seal #, damage, who unloaded…" />

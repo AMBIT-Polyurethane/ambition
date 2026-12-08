@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { requireEmployee } from "@/lib/session";
@@ -87,6 +88,12 @@ export default async function ReorderPage({ params, searchParams }: { params: Pr
 
       {r.status === "open" && isBuyer ? (
         <section className="card col no-print" style={{ gap: 8 }}>
+          {profile.role === "admin" ? (
+            <>
+              <Link href={`/inventory/purchasing/new?from=${r.id}&b=${r.branch_id}`} className="btn">Make a PO from this request</Link>
+              <span className="tiny faint">Pick the vendor: this request&apos;s items from them are ticked with these quantities. When the PO is sent, this request is marked Ordered and the truck is on Receiving.</span>
+            </>
+          ) : null}
           <b>Ordered it?</b>
           <form action={setReorderStatus} className="col" style={{ gap: 8 }}>
             <input type="hidden" name="id" value={r.id} />

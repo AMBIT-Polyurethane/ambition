@@ -53,6 +53,14 @@ export default async function ReceivingPage({ searchParams }: { searchParams: Pr
   const fix = rows.filter((r) => r.status === "expected" && !r.rest_of && r.sent_back_note);
   const coming = rows.filter((r) => r.status === "expected" && !r.rest_of && !r.sent_back_note);
   const waiting = rows.filter((r) => r.status === "submitted").sort((a, b) => (a.submitted_at ?? "").localeCompare(b.submitted_at ?? ""));
+  // 0149: hard counts asked for here ("Verify count") that aren't done yet.
+  const { data: vRows } = await supabase.from("inbound_verify").select("id, delivery_id, sku, reported_qty, requested_at").eq("branch_id", branch.id).eq("status", "open").order("requested_at").limit(100);
+  const counts = new Map<number, { skus: string[]; at: string }>();
+  for (const v of (vRows ?? []) as { delivery_id: number; sku: string; requested_at: string }[]) {
+    const c = counts.get(v.delivery_id) ?? { skus: [], at: v.requested_at };
+    c.skus.push(v.sku);
+    counts.set(v.delivery_id, c);
+  }
   const got = rows.filter((r) => r.status === "received").sort((a, b) => (b.received_at ?? "").localeCompare(a.received_at ?? "")).slice(0, 40);
   const item = (r: Row) => {
     const short = r.status === "received" && r.lines.some((l) => l.received_qty !== null && Number(l.received_qty) < Number(l.qty));
@@ -109,6 +117,26 @@ export default async function ReceivingPage({ searchParams }: { searchParams: Pr
       <p className="tiny faint" style={{ margin: 0 }}>
         Truck here? If it was added as an expected delivery (or it&apos;s a transfer), open it below and receive it there. Otherwise start a New Receiving Report and snap the BOL and the packing list (both are needed).
       </p>
+      {counts.size ? (
+        <>
+          <div className="eyebrow">Hard counts to do · {[...counts.values()].reduce((t, c) => t + c.skus.length, 0)}</div>
+          <p className="tiny faint" style={{ margin: 0 }}>&ldquo;Verify count&rdquo; was ticked when these were received. Count what&apos;s really on the shelf and save it on the report.</p>
+          <div className="list">
+            {[...counts.entries()].map(([id, c]) => (
+              <Link key={id} href={`/inventory/incoming/${id}#verify`} className="item">
+                <div className="grow" style={{ minWidth: 0 }}>
+                  <div className="row between" style={{ gap: 8 }}>
+                    <span className="t ellipsis">Receiving Report #{id}</span>
+                    <span className="pill warn">Count {c.skus.length}</span>
+                  </div>
+                  <div className="s ellipsis">{c.skus.join(" · ")}</div>
+                </div>
+                <ChevronRight size={18} className="chev" />
+              </Link>
+            ))}
+          </div>
+        </>
+      ) : null}
       {waiting.length ? (
         <>
           <div className="eyebrow">Waiting for admin approval</div>
