@@ -32,6 +32,6 @@ export async function photoUrls(db: SupabaseClient, checks: SiteCheck[]): Promis
 }
 
 /** Can this person do this location's walk-through? (Same rule as the database's can_site_check.) */
-export const canWalk = (p: { role: string; job_role?: string | null; branch_id?: string | null; perms?: string[] | null; status: string }, branch: string) =>
+export const canWalk = (p: { role: string; job_role?: string | null; branch_id?: string | null; manages_branch?: string | null; perms?: string[] | null; status: string }, branch: string) =>
   p.status === "active" &&
-  (p.role === "admin" || (p.role === "employee" && (p.job_role === "warehouse" ? p.branch_id === branch : (p.perms ?? []).includes("inventory"))));
+  (p.role === "admin" || p.manages_branch === branch || (p.role === "employee" && (p.job_role === "warehouse" ? p.branch_id === branch : (p.perms ?? []).includes("inventory"))));

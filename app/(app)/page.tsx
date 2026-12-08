@@ -29,6 +29,7 @@ import { CustomizeButton, HomeBoard } from "@/components/home-board";
 import { arrangeBoard, parseHomeLayout } from "@/lib/home-board";
 import { Suspense } from "react";
 import { MyWork } from "@/components/home/my-work";
+import { AssignTaskCard } from "@/components/home/assign-task-card";
 import { Loading } from "@/components/home-widgets";
 import type { Course, DocumentRow, Order } from "@/lib/types";
 
@@ -361,6 +362,12 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           {emp ? "Here's what's moving at AMBIT today." : `${profile.company?.name ?? "Welcome to AMBIT Intelligence"}${profile.company?.account_no ? ` · ${profile.company.account_no}` : ""}`}
         </span>
       </div>
+
+      {profile.role === "admin" && profile.status === "active" ? (
+        <Suspense fallback={<Loading title="Tasks" />}>
+          <AssignTaskCard db={supabase} uid={profile.id} />
+        </Suspense>
+      ) : null}
 
       {apps.some((a) => a.key === "ask") ? (
         <Link href="/assistant" className="ask-bar">

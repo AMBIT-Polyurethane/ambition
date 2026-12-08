@@ -673,6 +673,18 @@ export async function saveBranch(form: FormData) {
   revalidatePath("/branches");
 }
 
+/** 0151: a location's warehouse manager when they aren't on the Warehouse role (Javier Rico at Arlington). */
+export async function setBranchManager(form: FormData) {
+  const { supabase } = await requireAdmin();
+  const id = s(form, "id");
+  const who = s(form, "manager");
+  if (!id) return;
+  const { error } = await supabase.rpc("branch_set_manager", { p_branch: id, p_profile: /^[0-9a-f-]{36}$/i.test(who) ? who : null });
+  revalidatePath("/admin/branches");
+  revalidatePath("/");
+  redirect(`/admin/branches?${error ? `err=${encodeURIComponent(/branch_set_manager|function|schema cache/i.test(error.message) ? "This needs the 0151 database update first." : error.message)}` : "msg=Saved."}`);
+}
+
 // ------------------------------------------------------------ product photos
 export async function setProductImages(list: { sku: string; url: string | null }[]): Promise<ImportResult> {
   const { supabase } = await requireAdmin();

@@ -45,6 +45,8 @@ export type Profile = {
   company?: (Pick<Company, "id" | "name" | "account_no" | "default_branch_id"> & { ops_enabled?: boolean }) | null;
   // Staff roles (migration 0011; missing until it's run)
   job_role?: string | null;
+  /** 0151: the location this person is warehouse manager of, when they aren't on the Warehouse role (Admin › Branches). */
+  manages_branch?: string | null;
   perms?: string[] | null;
   /** The person's own home-screen app layout (migration 0014). */
   home_apps?: unknown;

@@ -410,8 +410,15 @@ export async function roleCards({ db, profile, known, skip }: { db: Db; profile:
     node: skip.has(key) ? null : <Suspense fallback={<Loading title={title} />}>{node()}</Suspense>,
   });
   const out: BoardCard[] = [];
-  if (w.spot && (own || skip.has("spot"))) out.push(card("spot", "Daily spot check", () => (own ? <SpotWidget db={db} branch={own.id} branchName={own.name} /> : null)));
-  if (w.spot && (own || skip.has("walk"))) out.push(card("walk", "Daily walk-through", () => (own ? <DailyWalkWidget db={db} branch={own.id} branchName={own.name} /> : null)));
+  // 0151: a location's warehouse manager who isn't on the Warehouse role (an admin like Javier at Arlington) gets
+  // that location's daily cards too (Admin › Branches › Warehouse manager).
+  const managedId = !w.spot ? profile.manages_branch ?? null : null;
+  const managed = managedId
+    ? ((await db.from("branches").select("id, name").eq("id", managedId).maybeSingle<{ id: string; name: string }>()).data ?? null)
+    : null;
+  const site = w.spot ? own : managed ?? undefined;
+  if ((w.spot || managed) && (site || skip.has("spot"))) out.push(card("spot", "Daily spot check", () => (site ? <SpotWidget db={db} branch={site.id} branchName={site.name} /> : null)));
+  if ((w.spot || managed) && (site || skip.has("walk"))) out.push(card("walk", "Daily walk-through", () => (site ? <DailyWalkWidget db={db} branch={site.id} branchName={site.name} /> : null)));
   // Daily Pulse (0068): your own, for anyone with a pulse department; the team's, for admins.
   const pw = (profile as { pulse_dept?: string | null }).pulse_dept ? await import("@/components/pulse-widgets") : null;
   if (pw) out.push(card("pulse", "Daily Pulse", () => <pw.PulseWidget db={db} profile={profile} />));

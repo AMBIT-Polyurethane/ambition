@@ -83,7 +83,9 @@ export async function notifyVerify(db: SupabaseClient, id: number, by: string): 
   const { data: asks } = await db.from("inbound_verify").select("sku, name, unit, lot_no, reported_qty").eq("delivery_id", id).eq("status", "open");
   const list = (asks ?? []) as { sku: string; name: string | null; unit: string | null; lot_no: string | null; reported_qty: number }[];
   if (!list.length) return { status: "failed", error: "Nothing to count" };
-  let { data: who } = await db.from("profiles").select("id, email, full_name").eq("job_role", "warehouse").eq("branch_id", r.branch_id).eq("status", "active");
+  // The location's warehouse manager: on the Warehouse role there, or named in Admin › Branches (0151).
+  let { data: who } = await db.from("profiles").select("id, email, full_name").eq("status", "active").or(`and(job_role.eq.warehouse,branch_id.eq.${r.branch_id}),manages_branch.eq.${r.branch_id}`);
+  if (who === null) ({ data: who } = await db.from("profiles").select("id, email, full_name").eq("job_role", "warehouse").eq("branch_id", r.branch_id).eq("status", "active"));
   if (!who?.length) ({ data: who } = await db.from("profiles").select("id, email, full_name").eq("role", "admin").eq("status", "active"));
   const people = (who ?? []) as { id: string; email: string | null; full_name: string | null }[];
   const link = `${await currentOrigin()}/inventory/incoming/${id}#verify`;
