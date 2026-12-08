@@ -189,7 +189,7 @@ export function CountWalk({ countId, branchName, lines: start, submit }: { count
           </label>
           {error ? <div className="alert err small" role="alert">{error}</div> : null}
           <button type="button" className="btn block" onClick={save} disabled={busy}>
-            {busy ? <LoaderCircle size={17} className="spin" /> : <Check size={17} />} {mode.kind === "count" ? "Save and next" : "Save the recount"}
+            {busy ? <LoaderCircle size={17} className="spin" /> : <Check size={17} />} {mode.kind === "count" ? "Save and next" : mode.kind === "recount" ? "Save the recount" : "Save the last count"}
           </button>
           <div className="row between" style={{ gap: 8 }}>
             <button type="button" className="btn dark sm" onClick={() => go(i - 1)} disabled={i === 0 || busy}><ArrowLeft size={15} /> Back</button>
@@ -208,7 +208,7 @@ export function CountWalk({ countId, branchName, lines: start, submit }: { count
           <div className="cw-sum">
             <span><b>{summary.match}</b> matched A.I.</span>
             <span><b>{summary.corrected}</b> fixed on the recount</span>
-            <span className={summary.confirmed ? "warn-t" : ""}><b>{summary.confirmed}</b> real differences</span>
+            <span className={summary.confirmed ? "warn-t" : ""}><b>{summary.confirmed}</b> {summary.confirmed === 1 ? "real difference" : "real differences"}</span>
             <span className={summary.disagree ? "red" : ""}><b>{summary.disagree}</b> counts didn&apos;t agree</span>
           </div>
           {waiting.length ? (
