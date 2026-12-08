@@ -2265,6 +2265,19 @@ label.chip { user-select: none; gap: 6px; }
 /* The line's top row: name (opens the line), the price (click to type your own), the arrow. */
 .q-line { scroll-margin-top: 130px; scroll-margin-bottom: 16px; }
 .prop-scope { margin: 6px 0 4px; white-space: pre-line; line-height: 1.55; }
+/* Settings > Invoices & QuickBooks: what syncs, each way. */
+.qbo-grid { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.qbo-row { display: grid; grid-template-columns: minmax(150px, 0.9fr) 1fr 1fr; gap: 10px 14px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--line); }
+.qbo-row:first-child { border-top: 0; }
+.qbo-row.head { background: var(--s2); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text3); }
+.qbo-row.soon { opacity: 0.6; }
+.qbo-cell { align-items: flex-start; gap: 8px; margin: 0; }
+.qbo-once { padding: 12px; border: 1px dashed var(--line-hover); border-radius: 12px; }
+@media (max-width: 640px) {
+  .qbo-row { grid-template-columns: 1fr 1fr; }
+  .qbo-row > :first-child { grid-column: 1 / 3; }
+  .qbo-row.head > :first-child { display: none; }
+}
 /* The trip screen's work list: tick what goes on this trip. */
 .rb-pick { max-height: 280px; overflow-y: auto; }
 .rb-pick li.off { opacity: 0.55; }

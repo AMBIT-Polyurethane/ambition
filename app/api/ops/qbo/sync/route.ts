@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { qboReady, syncAll } from "@/lib/ops/qbo";
+import { qboReady } from "@/lib/ops/qbo";
+import { syncAll } from "@/lib/ops/qbo-sync";
 import { serviceClient, serviceReady } from "@/lib/supabase/service";
 
 // Hourly (vercel.json "crons"): for every workspace connected to QuickBooks, send whatever is waiting (an invoice

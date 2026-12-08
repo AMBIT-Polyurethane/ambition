@@ -26,11 +26,30 @@ const apiBase = (env: string) => process.env.QBO_API_URL?.trim() || (env === "sa
 const MINOR = "75";
 export const redirectUri = (origin: string) => process.env.QBO_REDIRECT_URI?.trim() || `${origin}/api/ops/qbo/callback`;
 
-export type QboSettings = { invoices: boolean; payments_out: boolean; payments_in: boolean };
-export const DEFAULT_QBO: QboSettings = { invoices: true, payments_out: true, payments_in: true };
+/**
+ * What moves, each way, each one switched on or off by the contractor (Settings > Invoices & QuickBooks):
+ *   customers_out / customers_in   customers added or changed here go there / theirs come here
+ *   invoices / invoices_in         invoices sent here go there / invoices made in QuickBooks come here
+ *   payments_out / payments_in     payments recorded here go there / payments received there come here
+ *   items_out / items_in           Cost HUB products and services go there / QuickBooks products and services come here
+ * The first three that existed (invoices, payments both ways) start on; the rest start off.
+ */
+export type QboSettings = {
+  customers_out: boolean; customers_in: boolean;
+  invoices: boolean; invoices_in: boolean;
+  payments_out: boolean; payments_in: boolean;
+  items_out: boolean; items_in: boolean;
+};
+export const QBO_KEYS = ["customers_out", "customers_in", "invoices", "invoices_in", "payments_out", "payments_in", "items_out", "items_in"] as const;
+export const DEFAULT_QBO: QboSettings = { customers_out: false, customers_in: false, invoices: true, invoices_in: false, payments_out: true, payments_in: true, items_out: false, items_in: false };
 export const qboSettingsOf = (raw: unknown): QboSettings => {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  return { invoices: r.invoices !== false, payments_out: r.payments_out !== false, payments_in: r.payments_in !== false };
+  return {
+    customers_out: r.customers_out === true, customers_in: r.customers_in === true,
+    invoices: r.invoices !== false, invoices_in: r.invoices_in === true,
+    payments_out: r.payments_out !== false, payments_in: r.payments_in !== false,
+    items_out: r.items_out === true, items_in: r.items_in === true,
+  };
 };
 
 // ------------------------------------------------------------------ encryption and the sign-in state
@@ -206,7 +225,7 @@ export async function qbo<T = Record<string, unknown>>(db: SupabaseClient, link:
   throw new QboError("QuickBooks turned the key down.", 401);
 }
 
-const q = (s: string) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+export const q = (s: string) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 export async function query<T>(db: SupabaseClient, link: QboLink, sql: string, entity: string): Promise<T[]> {
   const j = await qbo<{ QueryResponse?: Record<string, unknown> }>(db, link, "GET", "query", undefined, { query: sql });
   return ((j.QueryResponse?.[entity] as T[] | undefined) ?? []) as T[];
@@ -223,16 +242,16 @@ export async function log(db: SupabaseClient, companyId: string, kind: string, o
 
 // ------------------------------------------------------------------ matching records
 
-async function mapGet(db: SupabaseClient, companyId: string, kind: string, localId: string) {
+export async function mapGet(db: SupabaseClient, companyId: string, kind: string, localId: string) {
   const { data } = await db.from("ops_qbo_map").select("qbo_id, sync_token").eq("company_id", companyId).eq("kind", kind).eq("local_id", localId).maybeSingle<{ qbo_id: string; sync_token: string | null }>();
   return data ?? null;
 }
-async function mapSet(db: SupabaseClient, companyId: string, kind: string, localId: string, qboId: string, syncToken: string | null, name: string | null) {
+export async function mapSet(db: SupabaseClient, companyId: string, kind: string, localId: string, qboId: string, syncToken: string | null, name: string | null) {
   await db.from("ops_qbo_map").upsert({ company_id: companyId, kind, local_id: localId, qbo_id: qboId, sync_token: syncToken, name, updated_at: new Date().toISOString() }, { onConflict: "company_id,kind,local_id" });
 }
 
 type QCustomer = { Id: string; SyncToken: string; DisplayName: string };
-async function ensureCustomer(db: SupabaseClient, link: QboLink, c: { id: string; name: string; email: string | null; phone: string | null; street?: string | null; city?: string | null; state?: string | null; zip?: string | null }): Promise<string> {
+export async function ensureCustomer(db: SupabaseClient, link: QboLink, c: { id: string; name: string; email: string | null; phone: string | null; street?: string | null; city?: string | null; state?: string | null; zip?: string | null; first_name?: string | null; last_name?: string | null; company_name?: string | null }): Promise<string> {
   const have = await mapGet(db, link.company_id, "customer", c.id);
   if (have) return have.qbo_id;
   const name = (c.name || "Customer").trim().slice(0, 100);
@@ -243,6 +262,9 @@ async function ensureCustomer(db: SupabaseClient, link: QboLink, c: { id: string
   }
   const body = (display: string) => ({
     DisplayName: display,
+    ...(c.first_name ? { GivenName: c.first_name.slice(0, 100) } : {}),
+    ...(c.last_name ? { FamilyName: c.last_name.slice(0, 100) } : {}),
+    ...(c.company_name ? { CompanyName: c.company_name.slice(0, 100) } : {}),
     ...(c.email ? { PrimaryEmailAddr: { Address: c.email } } : {}),
     ...(c.phone ? { PrimaryPhone: { FreeFormNumber: c.phone } } : {}),
     ...(c.street || c.city ? { BillAddr: { Line1: c.street ?? undefined, City: c.city ?? undefined, CountrySubDivisionCode: c.state ?? undefined, PostalCode: c.zip ?? undefined } } : {}),
@@ -265,6 +287,17 @@ type QAccount = { Id: string; Name: string; AccountType: string; Active?: boolea
 export async function incomeAccounts(db: SupabaseClient, link: QboLink): Promise<QAccount[]> {
   return query<QAccount>(db, link, "select Id, Name, AccountType from Account where AccountType = 'Income' and Active = true maxresults 100", "Account");
 }
+/** The income account AMBIT-OPS sales (and items it adds) go to: the one picked in Settings, else Services or Sales. */
+export async function ensureIncomeAccount(db: SupabaseClient, link: QboLink): Promise<string> {
+  if (link.income_account) return link.income_account;
+  const list = await incomeAccounts(db, link);
+  const pick = list.find((a) => /service/i.test(a.Name)) ?? list.find((a) => /sales|income|revenue/i.test(a.Name)) ?? list[0];
+  if (!pick) throw new QboError("Your QuickBooks has no income account to put AMBIT-OPS sales in. Add one in QuickBooks, then try again.");
+  await db.from("ops_qbo_links").update({ income_account: pick.Id, income_account_name: pick.Name }).eq("company_id", link.company_id);
+  link.income_account = pick.Id;
+  link.income_account_name = pick.Name;
+  return pick.Id;
+}
 async function ensureItem(db: SupabaseClient, link: QboLink): Promise<string> {
   const have = await mapGet(db, link.company_id, "item", "default");
   if (have) return have.qbo_id;
@@ -273,14 +306,7 @@ async function ensureItem(db: SupabaseClient, link: QboLink): Promise<string> {
     await mapSet(db, link.company_id, "item", "default", found[0].Id, found[0].SyncToken, found[0].Name);
     return found[0].Id;
   }
-  let acct = link.income_account;
-  if (!acct) {
-    const list = await incomeAccounts(db, link);
-    const pick = list.find((a) => /service/i.test(a.Name)) ?? list.find((a) => /sales|income|revenue/i.test(a.Name)) ?? list[0];
-    if (!pick) throw new QboError("Your QuickBooks has no income account to put AMBIT-OPS sales in. Add one in QuickBooks, then try again.");
-    acct = pick.Id;
-    await db.from("ops_qbo_links").update({ income_account: pick.Id, income_account_name: pick.Name }).eq("company_id", link.company_id);
-  }
+  const acct = await ensureIncomeAccount(db, link);
   const made = await qbo<{ Item: { Id: string; SyncToken: string; Name: string } }>(db, link, "POST", "item", { Name: ITEM_NAME, Type: "Service", IncomeAccountRef: { value: acct } });
   await mapSet(db, link.company_id, "item", "default", made.Item.Id, made.Item.SyncToken, made.Item.Name);
   await log(db, link.company_id, "item", true, `Added the item "${ITEM_NAME}" to QuickBooks`);
@@ -296,7 +322,7 @@ type InvRow = {
   property: { street: string | null; city: string | null; state: string | null; zip: string | null } | null;
   lines: { sort: number; kind: string; name: string; detail: string | null; qty: number | null; rate: number | null; amount: number; this_period: number | null; stored: number | null }[];
 };
-const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+export const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 async function setInvoiceSync(db: SupabaseClient, id: string, patch: Record<string, unknown>) {
   await db.from("ops_invoices").update(patch).eq("id", id);
@@ -453,19 +479,14 @@ export async function deletePaymentInQbo(db: SupabaseClient, companyId: string, 
 
 // ------------------------------------------------------------------ payments coming back
 
-type QPayment = { Id: string; status?: string; TxnDate?: string; TotalAmt?: number; PaymentRefNum?: string; PaymentMethodRef?: { name?: string }; Line?: { Amount?: number; LinkedTxn?: { TxnId: string; TxnType: string }[] }[] };
+export type QPayment = { Id: string; status?: string; TxnDate?: string; TotalAmt?: number; PaymentRefNum?: string; PaymentMethodRef?: { name?: string }; Line?: { Amount?: number; LinkedTxn?: { TxnId: string; TxnType: string }[] }[] };
 const methodOf = (name?: string) => (!name ? "other" : /check/i.test(name) ? "check" : /cash/i.test(name) ? "cash" : /card|visa|master|amex|discover/i.test(name) ? "card" : /ach|bank|transfer|eft/i.test(name) ? "ach" : "other");
 
-/** Payments made, changed or deleted in QuickBooks since the last check. */
-export async function pullPayments(db: SupabaseClient, companyId: string): Promise<{ ok: boolean; added: number; changed: number; removed: number; error?: string }> {
-  const out = { ok: true, added: 0, changed: 0, removed: 0 };
-  const link = await getLink(db, companyId);
-  if (!linked(link) || !qboReady() || !qboSettingsOf(link.settings).payments_in) return out;
-  const started = new Date();
-  const since = new Date(Math.max(Date.parse(link.cdc_since ?? link.connected_at), Date.now() - 29 * 86400000) - 5 * 60000).toISOString();
-  try {
-    const j = await qbo<{ CDCResponse?: { QueryResponse?: { Payment?: QPayment[] }[] }[] }>(db, link, "GET", "cdc", undefined, { entities: "Payment", changedSince: since });
-    const pays = (j.CDCResponse?.[0]?.QueryResponse ?? []).flatMap((r) => r.Payment ?? []);
+/** QuickBooks payments (new, changed or deleted) applied to the invoices they pay here. */
+export async function applyPayments(db: SupabaseClient, companyId: string, pays: QPayment[]): Promise<{ added: number; changed: number; removed: number }> {
+  const out = { added: 0, changed: 0, removed: 0 };
+  const today = new Date().toISOString().slice(0, 10);
+  {
     for (const p of pays) {
       if (p.status === "Deleted") {
         const { data: gone } = await db.from("ops_payments").delete().eq("company_id", companyId).eq("qbo_id", p.Id).eq("source", "quickbooks").select("id");
@@ -492,13 +513,27 @@ export async function pullPayments(db: SupabaseClient, companyId: string): Promi
           if (amount <= 0) continue;
           await db.from("ops_payments").insert({
             company_id: companyId, invoice_id: inv.id, customer_id: inv.customer_id, amount, method: methodOf(p.PaymentMethodRef?.name),
-            reference: p.PaymentRefNum ?? null, received_on: p.TxnDate ?? started.toISOString().slice(0, 10), source: "quickbooks", qbo_id: p.Id, qbo_sync: "synced",
+            reference: p.PaymentRefNum ?? null, received_on: p.TxnDate ?? today, source: "quickbooks", qbo_id: p.Id, qbo_sync: "synced",
             note: "Received in QuickBooks", created_by_name: "QuickBooks",
           });
           out.added++;
         }
       }
     }
+  }
+  return out;
+}
+
+/** Payments made, changed or deleted in QuickBooks since the last check (the full sync is in qbo-sync.ts). */
+export async function pullPayments(db: SupabaseClient, companyId: string): Promise<{ ok: boolean; added: number; changed: number; removed: number; error?: string }> {
+  const link = await getLink(db, companyId);
+  if (!linked(link) || !qboReady() || !qboSettingsOf(link.settings).payments_in) return { ok: true, added: 0, changed: 0, removed: 0 };
+  const started = new Date();
+  const since = new Date(Math.max(Date.parse(link.cdc_since ?? link.connected_at), Date.now() - 29 * 86400000) - 5 * 60000).toISOString();
+  try {
+    const j = await qbo<{ CDCResponse?: { QueryResponse?: { Payment?: QPayment[] }[] }[] }>(db, link, "GET", "cdc", undefined, { entities: "Payment", changedSince: since });
+    const pays = (j.CDCResponse?.[0]?.QueryResponse ?? []).flatMap((r) => r.Payment ?? []);
+    const out = { ok: true, ...(await applyPayments(db, companyId, pays)) };
     await db.from("ops_qbo_links").update({ cdc_since: started.toISOString(), last_sync_at: started.toISOString(), last_error: null }).eq("company_id", companyId);
     if (out.added || out.changed || out.removed) await log(db, companyId, "payments_in", true, `From QuickBooks: ${out.added} new payment${out.added === 1 ? "" : "s"}${out.changed ? `, ${out.changed} changed` : ""}${out.removed ? `, ${out.removed} removed` : ""}`);
     return out;
@@ -506,17 +541,17 @@ export async function pullPayments(db: SupabaseClient, companyId: string): Promi
     const msg = e instanceof Error ? e.message : String(e);
     await db.from("ops_qbo_links").update({ last_error: msg.slice(0, 500), last_error_at: new Date().toISOString() }).eq("company_id", companyId);
     await log(db, companyId, "payments_in", false, `Checking QuickBooks for payments: ${msg}`);
-    return { ...out, ok: false, error: msg };
+    return { ok: false, added: 0, changed: 0, removed: 0, error: msg };
   }
 }
 
-/** Sends whatever is waiting (invoices sent while QuickBooks was down, payments that failed), then checks for payments. */
-export async function syncAll(db: SupabaseClient, companyId: string) {
+/** Sends whatever is waiting (invoices sent while QuickBooks was down, payments that failed). The full sync both ways
+ * (customers, products and services, invoices, payments) is syncAll in qbo-sync.ts. */
+export async function pushWaiting(db: SupabaseClient, companyId: string) {
   const { data: inv } = await db.from("ops_invoices").select("id").eq("company_id", companyId).in("status", ["sent", "partial", "paid"]).is("qbo_id", null).in("qbo_sync", ["pending", "error"]).limit(25);
   for (const i of inv ?? []) await pushInvoice(db, companyId, i.id as string);
   const { data: pays } = await db.from("ops_payments").select("id").eq("company_id", companyId).eq("source", "ops").is("qbo_id", null).in("qbo_sync", ["pending", "error"]).limit(25);
   for (const p of pays ?? []) await pushPayment(db, companyId, p.id as string);
-  return pullPayments(db, companyId);
 }
 
 /** Where AMBIT-OPS sales land in QuickBooks: the income account on the "Insulation Services" item. */

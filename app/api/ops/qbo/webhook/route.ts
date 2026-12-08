@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { after } from "next/server";
-import { pullPayments, webhookOk } from "@/lib/ops/qbo";
+import { webhookOk } from "@/lib/ops/qbo";
+import { pullAll } from "@/lib/ops/qbo-sync";
 import { serviceClient, serviceReady } from "@/lib/supabase/service";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ export async function POST(req: NextRequest) {
   let realms: string[] = [];
   try {
     const j = JSON.parse(raw) as { eventNotifications?: { realmId?: string; dataChangeEvent?: { entities?: { name?: string }[] } }[] };
-    realms = [...new Set((j.eventNotifications ?? []).filter((n) => (n.dataChangeEvent?.entities ?? []).some((e) => e.name === "Payment" || e.name === "Invoice")).map((n) => String(n.realmId ?? "")).filter((r) => /^\d+$/.test(r)))];
+    realms = [...new Set((j.eventNotifications ?? []).filter((n) => (n.dataChangeEvent?.entities ?? []).some((e) => ["Payment", "Invoice", "Customer", "Item"].includes(e.name ?? ""))).map((n) => String(n.realmId ?? "")).filter((r) => /^\d+$/.test(r)))];
   } catch {
     return NextResponse.json({ ok: true });
   }
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest) {
       const { data } = await db.from("ops_qbo_links").select("company_id").in("realm_id", realms).not("refresh_enc", "is", null);
       for (const l of data ?? []) {
         try {
-          await pullPayments(db, l.company_id as string);
+          await pullAll(db, l.company_id as string);
         } catch (e) {
           console.error("qbo webhook", e);
         }
