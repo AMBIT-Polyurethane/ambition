@@ -7,7 +7,7 @@ import { dateShort } from "@/lib/format";
 import { todayCentral } from "@/lib/sale";
 import { claudeReady } from "@/lib/ai/claude";
 import { inventoryBranches } from "@/lib/widgets";
-import { stockItems, vendorNames } from "@/lib/incoming";
+import { receivableItems, vendorNames } from "@/lib/incoming";
 import { TopBar } from "@/components/ui";
 import { ReceivingForm } from "@/components/inventory/receiving-form";
 
@@ -23,7 +23,7 @@ export default async function NewReceivingPage({ searchParams }: { searchParams:
   const branch = branches.find((b) => b.id === sp.b) ?? branches[0];
   if (!branch) redirect("/inventory");
   const [items, vendors, { data: b }, { data: back }] = await Promise.all([
-    stockItems(supabase, branch.id),
+    receivableItems(supabase, branch.id),
     vendorNames(supabase),
     supabase.from("branches").select("name, state").eq("id", branch.id).maybeSingle<{ name: string; state: string }>(),
     // Reports an admin sent back here: the truck may already have a report to fix (don't start a second one).

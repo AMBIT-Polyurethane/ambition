@@ -106,7 +106,8 @@ export const MAX_FILES = 6;
 /** A part number or SKU, compared without spaces, dashes or dots (54-4910 = 544910). */
 const partKey = (s: string | null | undefined) => String(s ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
-export async function readBol(opts: { supabase: SupabaseClient; branchName: string; items: BolItem[]; paths: string[]; kind?: "bol" | "packing" }): Promise<BolRead> {
+/** more (0154): A.I.'s other parts, not on this location's list: a line whose printed part number is exactly one of their SKUs is matched to it. */
+export async function readBol(opts: { supabase: SupabaseClient; branchName: string; items: BolItem[]; more?: BolItem[]; paths: string[]; kind?: "bol" | "packing" }): Promise<BolRead> {
   const { supabase, items } = opts;
   const settings = await loadAiSettings(supabase);
   const model = settings?.model ?? "claude-sonnet-5-5";
@@ -180,6 +181,18 @@ ${list}`,
     const hit = bySku.get(k);
     return hit !== undefined && hit >= 0 ? hit : null;
   };
+  // The rest of A.I.'s parts, for a part number that isn't on this location's list (0154).
+  const more = opts.more ?? [];
+  const moreBySku = new Map<string, number>();
+  more.forEach((p, i) => {
+    const k = partKey(p.sku);
+    if (k.length >= 3) moreBySku.set(k, moreBySku.has(k) ? -1 : i);
+  });
+  const moreMatch = (part: string): BolItem | undefined => {
+    const k = partKey(part);
+    const hit = k.length >= 3 ? moreBySku.get(k) : undefined;
+    return hit !== undefined && hit >= 0 ? more[hit] : undefined;
+  };
 
   const first = <K extends keyof Out>(k: K) => ok.map((r) => r.data[k]).find((v) => typeof v === "string" && v.trim()) as string | undefined;
   const lines: BolLine[] = ok
@@ -195,10 +208,13 @@ ${list}`,
         if (bySkuIdx !== idx) conf = "high";
         idx = bySkuIdx;
       }
-      const p = idx >= 0 ? items[idx] : undefined;
       const lot = String(it.lot_no ?? "").trim().toUpperCase().slice(0, 40);
       const part = String(it.part_no ?? "").trim();
       const raw = String(it.raw ?? "").trim();
+      const own = idx >= 0 ? items[idx] : undefined;
+      // Not one of this location's items, but its part number is a part in A.I.: that part (added here when approved).
+      const other = own ? undefined : moreMatch(part);
+      const p = own ?? other;
       return {
         raw: (part && !raw.toUpperCase().includes(part.toUpperCase()) ? `${part} ${raw}` : raw).slice(0, 300),
         product_id: p?.product_id ?? null,
@@ -206,8 +222,14 @@ ${list}`,
         lot_no: lot || null,
         mfg: ISO_DATE.test(String(it.mfg ?? "")) ? String(it.mfg) : null,
         exp: ISO_DATE.test(String(it.exp ?? "")) ? String(it.exp) : null,
-        confidence: p ? conf : "low",
-        note: it.note ? String(it.note).slice(0, 300) : p ? null : `Not on ${opts.branchName}'s item list: pick the item, or remove the line.`,
+        confidence: other ? "medium" : p ? conf : "low",
+        note: other
+          ? `matched by its part number to ${other.sku}, which isn't stocked here yet. Make sure it's the right part.`
+          : it.note
+            ? String(it.note).slice(0, 300)
+            : p
+              ? null
+              : `No part in A.I. matches this line: pick the item, or remove the line.`,
       };
     });
   const clean = (s: string | undefined, max: number) => (s ?? "").trim().slice(0, max) || null;

@@ -601,6 +601,11 @@ export function ReceivingForm({
                   ) : (
                     <ItemPick items={items} value={l.item} onPick={(it) => set(l.key, { item: it, conf: l.conf === "low" ? "medium" : l.conf })} />
                   )}
+                  {l.item?.off ? (
+                    <div className="tiny muted" style={{ marginTop: 4 }}>
+                      New at {branchName}: approving this report adds {l.item.sku} to its list and COUNT SHEET.
+                    </div>
+                  ) : null}
                   {l.raw ? <div className="tiny faint" style={{ marginTop: 4 }}>BOL says: {l.raw}</div> : null}
                   {l.rawPack ? <div className="tiny faint" style={{ marginTop: l.raw ? 0 : 4 }}>Packing list says: {l.rawPack}</div> : null}
                   {l.conf && l.conf !== "high" ? <div className="tiny warn-t" style={{ marginTop: 2 }}>Check: {l.hint || (l.item ? "make sure this is the right item" : "pick the item this line is")}</div> : null}

@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { requireActive } from "@/lib/session";
 import { canReceive } from "@/lib/access";
 import { inventoryBranches } from "@/lib/widgets";
-import { stockItems, vendorNames } from "@/lib/incoming";
+import { receivableItems, vendorNames } from "@/lib/incoming";
 import { TopBar } from "@/components/ui";
 import { IncomingForm } from "@/components/incoming-forms";
 
@@ -15,7 +15,7 @@ export default async function NewIncomingPage({ searchParams }: { searchParams: 
   const branches = await inventoryBranches(supabase, profile);
   const branch = branches.find((b) => b.id === sp.b) ?? branches[0];
   if (!branch) redirect("/inventory");
-  const [items, vendors] = await Promise.all([stockItems(supabase, branch.id), vendorNames(supabase)]);
+  const [items, vendors] = await Promise.all([receivableItems(supabase, branch.id), vendorNames(supabase)]);
   return (
     <main className="shell">
       <TopBar title="Expected delivery" back={`/inventory/incoming?b=${branch.id}`} howTo="receive-inventory" />

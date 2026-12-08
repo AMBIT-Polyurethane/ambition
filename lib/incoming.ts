@@ -24,6 +24,34 @@ export async function stockItems(db: SupabaseClient, branch: string): Promise<St
   }));
 }
 
+/**
+ * What Receiving can pick (0154): the location's items first, then every other active part in A.I., marked "off".
+ * Approving a report adds an "off" part to the location's list with what came in (its COUNT SHEET row follows).
+ */
+export async function receivableItems(db: SupabaseClient, branch: string): Promise<StockItem[]> {
+  type P = { id: string; sku: string; name: string; unit: string | null; track_lots: boolean | null; shelf_life_months: number | null };
+  const [mine, adding, all] = await Promise.all([
+    stockItems(db, branch),
+    db.from("inventory").select("product_id").eq("branch_id", branch).eq("add_to_sheet", true).range(0, 4999),
+    every<P>((x, y) => db.from("products").select("id, sku, name, unit, track_lots, shelf_life_months").eq("active", true).is("stock_of", null).order("sku").order("id").range(x, y)),
+  ]);
+  const have = new Set(mine.map((i) => i.product_id));
+  const added = new Set(((adding.data ?? []) as { product_id: string }[]).map((r) => r.product_id));
+  const rest = all
+    .filter((p) => !have.has(p.id))
+    .map((p) => ({
+      product_id: p.id,
+      sku: p.sku,
+      name: p.name,
+      unit: p.unit ?? "each",
+      lots: false,
+      track: Boolean(p.track_lots),
+      shelfLife: p.shelf_life_months ?? null,
+      off: !added.has(p.id),
+    }));
+  return [...mine, ...rest];
+}
+
 /** Vendors typed before, for the "From" suggestions. */
 export async function vendorNames(db: SupabaseClient): Promise<string[]> {
   const { data } = await db.from("inbound_deliveries").select("vendor").order("created_at", { ascending: false }).limit(200);

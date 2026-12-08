@@ -7,7 +7,7 @@ import { dateShort, dateTime, plural } from "@/lib/format";
 import { todayCentral } from "@/lib/sale";
 import { claudeReady } from "@/lib/ai/claude";
 import { inventoryBranches } from "@/lib/widgets";
-import { FILE_KIND, NO_PACKING, paperwork, readFiles, sameBol, stockItems, vendorNames } from "@/lib/incoming";
+import { FILE_KIND, NO_PACKING, paperwork, readFiles, sameBol, receivableItems, vendorNames } from "@/lib/incoming";
 import { TopBar } from "@/components/ui";
 import { Submit } from "@/components/forms";
 import { PrintButton } from "@/components/print-button";
@@ -62,7 +62,7 @@ export default async function IncomingDetailPage({ params, searchParams }: { par
   const replacedBy = d.status === "cancelled" && d.replaced_by ? Number(d.replaced_by) : null;
   // Partial receipts (0065): this report's follow-up (the rest of the PO), or the report this one is the rest of.
   const canPartial = !d.transfer_id && (d.status === "submitted" || d.status === "received") && d.partial !== undefined;
-  const [items, vendors] = expected || (waiting && admin) || canPartial ? await Promise.all([stockItems(supabase, d.branch_id), vendorNames(supabase)]) : [[], []];
+  const [items, vendors] = expected || (waiting && admin) || canPartial ? await Promise.all([receivableItems(supabase, d.branch_id), vendorNames(supabase)]) : [[], []];
   const restRow = d.rest_id
     ? (await supabase.from("inbound_deliveries").select("id, status, expected_on, lines:inbound_lines(qty, sku)").eq("id", d.rest_id).maybeSingle()).data as
         | { id: number; status: string; expected_on: string; lines: { qty: number; sku: string }[] }

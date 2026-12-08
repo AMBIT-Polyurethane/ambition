@@ -6,7 +6,8 @@ import { plural, qtyText } from "@/lib/format";
 import { receiveIncoming, saveIncoming, type IncomingInput, type ReceiveLine } from "@/app/(app)/inventory/count-actions";
 
 /** lots: spray foam counted by lot on FOAM LOTS. track: Lot / Batch # and expiration asked for (Admin > Products). */
-export type StockItem = { product_id: string; sku: string; name: string; unit: string; lots: boolean; track?: boolean; shelfLife?: number | null };
+/** off (0154): a part in A.I. that isn't on this location's list yet (Receiving adds it when the report is approved). */
+export type StockItem = { product_id: string; sku: string; name: string; unit: string; lots: boolean; track?: boolean; shelfLife?: number | null; off?: boolean };
 
 /** Pick an item: type part of the SKU or name. */
 export function ItemPick({ items, value, onPick }: { items: StockItem[]; value: StockItem | null; onPick: (i: StockItem) => void }) {
@@ -14,7 +15,13 @@ export function ItemPick({ items, value, onPick }: { items: StockItem[]; value: 
   const [open, setOpen] = useState(false);
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hits = useMemo(
-    () => (words.length ? items.filter((i) => words.every((w) => `${i.sku} ${i.name}`.toLowerCase().includes(w))).slice(0, 8) : []),
+    () => {
+      if (!words.length) return [];
+      const exact = q.trim().toLowerCase();
+      const found = items.filter((i) => words.every((w) => `${i.sku} ${i.name}`.toLowerCase().includes(w)));
+      // The part number typed exactly comes first (then the location's own items, then the rest of A.I.).
+      return [...found.filter((i) => i.sku.toLowerCase() === exact), ...found.filter((i) => i.sku.toLowerCase() !== exact)].slice(0, 8);
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [q, items],
   );
@@ -46,7 +53,7 @@ export function ItemPick({ items, value, onPick }: { items: StockItem[]; value: 
             >
               <div className="grow" style={{ minWidth: 0 }}>
                 <div className="t ellipsis">{i.sku}</div>
-                <div className="s ellipsis">{i.name}{i.lots ? " · by lot" : ""}</div>
+                <div className="s ellipsis">{i.name}{i.lots ? " · by lot" : ""}{i.off ? " · not on this location's list yet" : ""}</div>
               </div>
             </button>
           ))}

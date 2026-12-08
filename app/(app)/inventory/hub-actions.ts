@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
 import { HUB_LOCKED_MSG, can, hubAllows } from "@/lib/access";
 import { claudeReady, friendlyClaudeError } from "@/lib/ai/claude";
-import { paperwork, readFiles, sameBol, stockItems, type BolMatch, type ReportFile } from "@/lib/incoming";
+import { paperwork, readFiles, sameBol, receivableItems, type BolMatch, type ReportFile } from "@/lib/incoming";
 import { MAX_FILES, readBol, type BolRead } from "@/lib/inventory/bol";
 import { kickSync } from "@/lib/inventory/sync";
 import { emailAdminsReportWaiting, emailReceiverSentBack, notifyVerify } from "@/lib/receiving-notify";
@@ -31,9 +31,12 @@ export async function readBolAction(input: { branch: string; paths: string[]; ki
   if (!claudeReady()) return { ok: false, error: "Reading BOLs needs the Claude connection (ANTHROPIC_API_KEY in Vercel). Fill the report in by hand for now." };
   const { data: b } = await s.supabase.from("branches").select("name, state").eq("id", branch).maybeSingle<{ name: string; state: string }>();
   if (!b) return { ok: false, error: "Pick the location." };
-  const items = await stockItems(s.supabase, branch);
+  // The location's items go to Claude; the rest of A.I.'s parts only match a printed part number exactly (0154).
+  const all = await receivableItems(s.supabase, branch);
+  const items = all.filter((i) => !i.off);
+  const more = all.filter((i) => i.off);
   try {
-    const read = await readBol({ supabase: s.supabase, branchName: `${b.name}, ${b.state}`, items, paths, kind: input.kind === "packing" ? "packing" : input.kind === "bol" ? "bol" : undefined });
+    const read = await readBol({ supabase: s.supabase, branchName: `${b.name}, ${b.state}`, items, more, paths, kind: input.kind === "packing" ? "packing" : input.kind === "bol" ? "bol" : undefined });
     return { ok: true, read };
   } catch (e) {
     console.error("BOL read failed", e);
