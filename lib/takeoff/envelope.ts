@@ -1,6 +1,6 @@
 // The building envelope as taken off (0135), client-safe and shared by the takeoff screen and the bid packet:
 // - each level's footprint (from a traced outline, the slab, or the exterior and garage walls joined into a loop),
-// - the 2nd floor laid over the 1st floor (Overlay: matched at the stairwell), and the parts of the 2nd floor
+// - the 2nd floor laid over the 1st floor (Overlay: its perimeter copied and dragged into place), and the parts of the 2nd floor
 //   that sit over unconditioned space (a garage, a porch, outdoors),
 // - the conditioned volume, and a 3D (isometric) drawing of it for the bid packet.
 
@@ -17,7 +17,7 @@ export type FloorOverlay = {
   lower: string;
   /** The 2nd floor's outside perimeter, on the upper sheet. */
   outline: Pt[];
-  /** The stairwell, on the upper sheet: it's what lines the two floors up. */
+  /** The stairwell on the upper sheet (the first version asked for it; new overlays leave it null). */
   stair: Pt[] | null;
   /** Upper-sheet points to lower-sheet points: p * k + d. k evens out two different sheet scales. */
   dx: number;
@@ -38,6 +38,8 @@ export function readOverlay(v: unknown): FloorOverlay | null {
       : null;
   const outline = pts(x.outline);
   if (typeof x.upper !== "string" || typeof x.lower !== "string" || !outline) return null;
+  // Laid over its own sheet (the first version's 1st floor picker could do that): not an overlay, so it's dropped.
+  if (x.upper === x.lower) return null;
   const n = (u: unknown, d: number) => (Number.isFinite(Number(u)) ? Number(u) : d);
   return {
     v: 1,

@@ -339,7 +339,8 @@ export function TakeoffWorkspace(props: {
   // The floor overlay (0135): the 2nd floor laid over the 1st, matched at the stairwell.
   const [overlay, setOverlay] = useState<FloorOverlay | null>(() => readOverlay(t.overlay));
   const [ovl, setOvl] = useState<OvlStep | null>(null);
-  const [ovlDraft, setOvlDraft] = useState<{ upper: string; outline: Pt[] | null; stair: Pt[] | null } | null>(null);
+  // The traced 2nd floor perimeter: drawn, then copied (a clipboard until it's pasted on the 1st floor plan).
+  const [ovlDraft, setOvlDraft] = useState<{ upper: string; outline: Pt[] | null; copied?: boolean } | null>(null);
   const [showOvl, setShowOvl] = useState(true);
   const [ovlHover, setOvlHover] = useState<string | null>(null);
   const [ovlAdded, setOvlAdded] = useState<Record<string, string>>({});
@@ -894,22 +895,42 @@ export function TakeoffWorkspace(props: {
         void redo();
         return;
       }
+      // The 2nd floor overlay: Copy the traced perimeter, Paste it on the 1st floor plan.
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "c" && ovl === "copy") {
+        e.preventDefault();
+        ovlCopy();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "v" && ovlDraft?.outline && ovlDraft.copied && !overlay) {
+        e.preventDefault();
+        ovlPaste();
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (ovl === "place" && e.key.startsWith("Arrow")) {
+        e.preventDefault();
+        const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key as "ArrowUp"] ?? [0, 0];
+        ovlNudge(d[0], d[1], e.shiftKey);
+        return;
+      }
       if (e.key === "Escape") {
         if (draft.length) setDraft([]);
+        else if (ovl) ovlClose();
         else if (selMark) setSelMark(null);
         else if (solo) setSolo(null);
         else pickTool("select");
         return;
       }
       if (e.key === "Enter") {
-        finish();
+        if (ovl === "place" && !draft.length) ovlDone();
+        else finish();
         return;
       }
       if (e.key === "Backspace" || e.key === "Delete") {
         e.preventDefault();
         if (draft.length) setDraft((d) => d.slice(0, -1));
         else if (selMark) void deleteMark(selMark);
+        else if (ovl && ovl !== "outline" && ovl !== "lower") ovlDelete();
         return;
       }
       if (e.key === "+" || e.key === "=") return zoomBy(1.25);
@@ -1725,6 +1746,7 @@ export function TakeoffWorkspace(props: {
     const { error } = await supabase.from("takeoffs").update({ overlay: o }).eq("id", t.id);
     if (error) flash("err", /overlay/.test(error.message) ? "The overlay needs database update 0135 first." : error.message);
   };
+  /** The Overlay button (or a click on a purple outline): open the overlay where it stands, or start one. */
   const startOverlay = () => {
     if (overlay) {
       setOvl(overlay.placed ? "result" : "place");
@@ -1732,25 +1754,24 @@ export function TakeoffWorkspace(props: {
       pickTool("select");
       return;
     }
+    if (ovlDraft?.outline) {
+      setOvl(ovlDraft.copied ? "paste" : "copy");
+      pickTool("select");
+      return;
+    }
     if (!sheet) return;
-    setOvlDraft({ upper: sheet.id, outline: null, stair: null });
+    setOvlDraft({ upper: sheet.id, outline: null });
     setOvl("outline");
     setTool("overlay");
     setDraft([]);
     setSelMark(null);
   };
-  /** A traced outline for the overlay: the 2nd floor, its stairwell, or the 1st floor. */
+  /** A traced outline for the overlay: the 2nd floor's perimeter, or the 1st floor's outline. */
   const overlayShape = (pts: Pt[]) => {
     const r = pts.map((q) => [round2(q[0]), round2(q[1])] as Pt);
     if (ovl === "outline") {
-      setOvlDraft({ upper: sheetId!, outline: r, stair: null });
-      setOvl("stair");
-      flash("info", "Now trace all the way around the stairwell.");
-      return;
-    }
-    if (ovl === "stair") {
-      setOvlDraft((d) => (d ? { ...d, stair: r } : d));
-      setOvl("pick");
+      setOvlDraft({ upper: sheetId!, outline: r });
+      setOvl("copy");
       setTool("select");
       return;
     }
@@ -1760,16 +1781,62 @@ export function TakeoffWorkspace(props: {
       setTool("select");
     }
   };
-  const ovlPickLower = (lower: string) => {
+  /** Copy: the traced perimeter waits to be pasted on the 1st floor plan. */
+  const ovlCopy = () => {
     if (!ovlDraft?.outline) return;
+    setOvlDraft({ ...ovlDraft, copied: true });
+    setOvl("paste");
+    flash("ok", "Copied. Open the 1st floor plan, then Paste.");
+  };
+  /** Paste: the 2nd floor lands in the middle of the screen on this sheet (the 1st floor plan), ready to drag. */
+  const ovlPaste = () => {
+    if (!ovlDraft?.outline || !sheet) return;
+    if (sheet.id === ovlDraft.upper) {
+      flash("info", "This is the 2nd floor plan. Open the 1st floor plan, then paste.");
+      setOvl("paste");
+      return;
+    }
     const up = sheetMap.get(ovlDraft.upper);
-    const lo = sheetMap.get(lower);
-    const k = up?.ft_per_pt && lo?.ft_per_pt ? Number(up.ft_per_pt) / Number(lo.ft_per_pt) : 1;
-    setOverlay({ v: 1, upper: ovlDraft.upper, lower, outline: ovlDraft.outline, stair: ovlDraft.stair, dx: 0, dy: 0, k, placed: false, lowerOutline: null, at: new Date().toISOString() });
+    const scaled = Boolean(up?.ft_per_pt && sheet.ft_per_pt);
+    // Two sheets drawn at different scales: k sizes the 2nd floor to match the 1st floor plan.
+    const k = scaled ? Number(up!.ft_per_pt) / Number(sheet.ft_per_pt) : 1;
+    const xs = ovlDraft.outline.map((q) => q[0]);
+    const ys = ovlDraft.outline.map((q) => q[1]);
+    const cx = ((Math.min(...xs) + Math.max(...xs)) / 2) * k;
+    const cy = ((Math.min(...ys) + Math.max(...ys)) / 2) * k;
+    const r = vpRef.current?.getBoundingClientRect();
+    const mid: Pt = r ? toPt({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }) : [W / 2, H / 2];
+    void saveOverlay({ v: 1, upper: ovlDraft.upper, lower: sheet.id, outline: ovlDraft.outline, stair: null, dx: round2(mid[0] - cx), dy: round2(mid[1] - cy), k, placed: false, lowerOutline: null, at: new Date().toISOString() });
     setOvlDraft(null);
-    setSheetId(lower);
-    setOvl("place");
     setOvlAdded({});
+    setOvl("place");
+    pickTool("select");
+    flash(scaled ? "ok" : "info", scaled ? "Pasted. Drag it into place." : "Pasted. One of the two plans has no scale yet, so the size may not match: set the scale on both (Scale tool).");
+  };
+  /** Done dragging: it's saved where it sits. */
+  const ovlDone = () => {
+    if (!overlay) return;
+    void saveOverlay({ ...overlay, placed: true, at: new Date().toISOString() });
+    setOvl("result");
+    flash("ok", "The 2nd floor is lined up on the 1st floor.");
+  };
+  /** Delete the overlay (and anything traced or copied for it). */
+  const ovlDelete = () => {
+    const had = Boolean(overlay || ovlDraft?.outline);
+    if (overlay || savedOvl.current) void saveOverlay(null);
+    setOvlDraft(null);
+    setOvlAdded({});
+    setOvl(null);
+    setDraft([]);
+    if (tool === "overlay") setTool("select");
+    if (had) flash("ok", "Overlay deleted.");
+  };
+  /** Close the panel: the overlay stays (and where it was dragged to is kept). */
+  const ovlClose = () => {
+    setOvl(null);
+    if (tool === "overlay") pickTool("select");
+    if (!ovlDraft?.outline) setOvlDraft(null);
+    if (overlay && JSON.stringify(overlay) !== JSON.stringify(savedOvl.current)) void saveOverlay(overlay);
   };
   const startOvlDrag = (e: React.PointerEvent) => {
     if (!overlay) return;
@@ -1782,12 +1849,6 @@ export function TakeoffWorkspace(props: {
     const lo = overlay ? sheetMap.get(overlay.lower) : null;
     const step = lo?.ft_per_pt ? (fine ? 1 / 12 : 1) / Number(lo.ft_per_pt) : fine ? 1 : 12;
     setOverlay((o) => (o ? { ...o, dx: round2(o.dx + x * step), dy: round2(o.dy + y * step) } : o));
-  };
-  const ovlLock = () => {
-    if (!overlay) return;
-    void saveOverlay({ ...overlay, placed: true, at: new Date().toISOString() });
-    setOvl("result");
-    flash("ok", "The 2nd floor is lined up on the 1st floor.");
   };
   const ovlLowerFp = useMemo(() => (overlay ? footprint(overlay.lower, items, marks, sheetMap, overlay.lowerOutline) : null), [overlay, items, marks, sheetMap]);
   const ovlRegions = useMemo(() => {
@@ -1843,22 +1904,6 @@ export function TakeoffWorkspace(props: {
       flash("ok", `${num(r.sqft)} sq ft added to ${def.label} on the 2nd floor.`);
     }
   };
-  const ovlRestart = () => {
-    void saveOverlay(null);
-    setOvlAdded({});
-    setOvl(null);
-    flash("info", "Overlay cleared. Click Overlay to start again.");
-  };
-  const lowerGuess = (() => {
-    const up = ovlDraft?.upper;
-    const first = sheets.find((x) => x.id !== up && x.ai?.read.sheet_kind === "floor_plan" && /first|1st|main|ground/i.test(x.ai.read.level ?? ""));
-    if (first) return first.id;
-    const named = sheets.find((x) => x.id !== up && /(first|1st|main)\s*floor/i.test(x.name ?? ""));
-    if (named) return named.id;
-    const i = sheets.findIndex((x) => x.id === up);
-    return sheets[i - 1]?.id ?? sheets.find((x) => x.id !== up)?.id ?? null;
-  })();
-
   // ---------------------------------------------------------------- what's on screen
   const totals = useMemo(() => new Map(items.map((i) => [i.id, itemTotals(i, marks, sheetMap)])), [items, marks, sheetMap]);
   const here = useMemo(() => new Map(items.map((i) => [i.id, itemTotals(i, marks, sheetMap, sheetId ?? undefined)])), [items, marks, sheetMap, sheetId]);
@@ -2082,7 +2127,7 @@ export function TakeoffWorkspace(props: {
               </button>
             );
           })}
-          <button type="button" className={`to-tool${ovl || (overlay && showOvl) ? " on2" : ""}`} onClick={startOverlay} disabled={!sheet} title="Lay the 2nd floor over the 1st floor (matched at the stairwell) to find floors over the garage, porches or outdoors">
+          <button type="button" className={`to-tool${ovl || (overlay && showOvl) ? " on2" : ""}`} onClick={startOverlay} disabled={!sheet} title="2nd floor overlay: trace the 2nd floor's perimeter, copy it, paste it on the 1st floor plan and drag it into place (finds floors over the garage, porches or outdoors)">
             <Layers size={16} />
             <span>Overlay</span>
           </button>
@@ -2176,6 +2221,29 @@ export function TakeoffWorkspace(props: {
                         ))}
                       </g>
                       {pnt.openings.map((o, i) => <polygon key={`o${i}`} points={o.points.map((q) => q.join(",")).join(" ")} fill="none" stroke="rgba(24,24,27,.55)" strokeWidth={1 / z} />)}
+                    </g>
+                  );
+                })()}
+                {(() => {
+                  // A click on a purple overlay outline (Select tool) opens the overlay, to move or delete it. These sit
+                  // under the traced shapes, so a wall traced on the same line still gets its own click.
+                  if (tool !== "select" || ovl) return null;
+                  const hits: Pt[][] = [];
+                  if (ovlDraft?.outline && sheetId === ovlDraft.upper) hits.push(ovlDraft.outline);
+                  if (overlay && showOvl && sheetId === overlay.upper) hits.push(overlay.outline);
+                  if (overlay && showOvl && sheetId === overlay.lower) hits.push(overlay.outline.map((q) => place(overlay, q)));
+                  if (!hits.length) return null;
+                  const open = (e: React.PointerEvent) => {
+                    e.stopPropagation();
+                    startOverlay();
+                  };
+                  return (
+                    <g className="to-ovl-hit">
+                      {hits.map((h, i) => (
+                        <polygon key={i} points={h.map((q) => q.join(",")).join(" ")} fill="none" stroke="transparent" strokeWidth={14 / z} style={{ pointerEvents: "stroke", cursor: "pointer" }} onPointerDown={open}>
+                          <title>2nd floor overlay: click to move or delete it</title>
+                        </polygon>
+                      ))}
                     </g>
                   );
                 })()}
@@ -2294,9 +2362,11 @@ export function TakeoffWorkspace(props: {
                   // The floor overlay (0135): the 2nd floor's outline and stairwell, and where it sits on the 1st floor.
                   const poly = (pts: Pt[]) => pts.map((q) => q.join(",")).join(" ");
                   const out: React.ReactNode[] = [];
-                  const up = ovlDraft && sheetId === ovlDraft.upper ? ovlDraft : overlay && showOvl && sheetId === overlay.upper ? overlay : null;
+                  const up = ovlDraft?.outline && sheetId === ovlDraft.upper ? ovlDraft : overlay && showOvl && sheetId === overlay.upper ? overlay : null;
                   if (up?.outline) out.push(<polygon key="ovl-u" points={poly(up.outline)} className="to-ovl-line" strokeWidth={2.5 / z} strokeDasharray={`${10 / z} ${6 / z}`} />);
-                  if (up?.stair) out.push(<polygon key="ovl-us" points={poly(up.stair)} className="to-ovl-stair" strokeWidth={2 / z} />);
+                  // A stairwell traced with the first version of the overlay (it's not asked for any more).
+                  const upStair = !ovlDraft?.outline && overlay && showOvl && sheetId === overlay.upper ? overlay.stair : null;
+                  if (upStair) out.push(<polygon key="ovl-us" points={poly(upStair)} className="to-ovl-stair" strokeWidth={2 / z} />);
                   if (overlay && sheetId === overlay.lower && (showOvl || ovl === "place" || ovl === "result")) {
                     const placing = ovl === "place";
                     if ((ovl === "result" || !placing) && overlay.placed) {
@@ -2375,16 +2445,28 @@ export function TakeoffWorkspace(props: {
             <OverlayPanel
               step={ovl}
               sheetName={sheet?.name || (sheet ? `Page ${sheet.page}` : "")}
-              sheets={sheets.filter((x) => x.id !== (ovlDraft?.upper ?? overlay?.upper) && !isTucked(x.skip)).map((x) => ({ id: x.id, name: x.name || `Page ${x.page}` }))}
-              lowerGuess={lowerGuess}
+              onUpper={Boolean(sheet && ovlDraft && sheet.id === ovlDraft.upper)}
+              sqft={(() => {
+                const o = ovlDraft?.outline;
+                const ft = Number(sheetMap.get(ovlDraft?.upper ?? "")?.ft_per_pt ?? 0);
+                return o && ft ? polygonArea(o) * ft * ft : null;
+              })()}
               regions={ovlRegions.map((r) => ({ key: r.key, sqft: r.sqft, added: ovlAdded[r.key] ?? null }))}
               lowerFrom={ovlLowerFp?.from ?? null}
               traced={ovlTraced}
               show={showOvl}
               onShow={setShowOvl}
-              onPickLower={ovlPickLower}
+              onCopy={ovlCopy}
+              onPaste={ovlPaste}
+              onRetrace={() => {
+                if (ovlDraft?.upper && sheetMap.has(ovlDraft.upper)) setSheetId(ovlDraft.upper);
+                setOvlDraft((d) => (d ? { ...d, outline: null } : d));
+                setOvl("outline");
+                setTool("overlay");
+                setDraft([]);
+              }}
               onNudge={ovlNudge}
-              onLock={ovlLock}
+              onDone={ovlDone}
               onTraceLower={() => {
                 if (!overlay) return;
                 setSheetId(overlay.lower);
@@ -2397,16 +2479,12 @@ export function TakeoffWorkspace(props: {
                 setSheetId(overlay.lower);
                 setOverlay({ ...overlay, placed: false });
                 setOvl("place");
+                pickTool("select");
               }}
               onAdd={(k, a) => void ovlAdd(k, a)}
               onHover={setOvlHover}
-              onRestart={ovlRestart}
-              onClose={() => {
-                setOvl(null);
-                setOvlDraft(null);
-                if (tool === "overlay") pickTool("select");
-                if (overlay && !overlay.placed) setOverlay(savedOvl.current);
-              }}
+              onDelete={ovlDelete}
+              onClose={ovlClose}
             />
           ) : null}
           {dropping ? <div className="to-dropzone">Drop PDFs to add them</div> : null}

@@ -13,7 +13,8 @@ export const INSULATION = [
   { id: "other", label: "Other", material: "other" },
 ] as const;
 export type InsulationId = (typeof INSULATION)[number]["id"];
-export type InsulationPick = { type: InsulationId; other?: string };
+/** inches: the depth the estimator entered (null/missing = the default for that insulation and assembly). */
+export type InsulationPick = { type: InsulationId; other?: string; inches?: number | null };
 
 export const FOUNDATIONS = [
   { id: "slab", label: "Slab" },
@@ -46,17 +47,25 @@ export type TakeoffSetup = {
   roof_plan?: boolean | null;
   /** Roof pitch (rise per 12) when there's no roof plan. */
   pitch?: number | null;
-  sound: { on: boolean; where: string };
+  /** walls_in / floors_in: the sound walls' and sound floors' own depth (they never take the thermal walls' or floors'). */
+  sound: { on: boolean; where: string; walls_in?: number | null; floors_in?: number | null };
   at?: string;
   by?: string | null;
 };
 
 const pickIn = <T extends string>(v: unknown, list: readonly T[], d: T): T => (list.includes(v as T) ? (v as T) : d);
 const INS_IDS = INSULATION.map((x) => x.id) as InsulationId[];
+/** A depth in inches the estimator entered, or null (empty, zero or silly). */
+export const cleanInches = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 && n <= 24 ? Math.round(n * 100) / 100 : null;
+};
 const cleanPick = (v: unknown, d: InsulationId): InsulationPick => {
-  const x = (v ?? {}) as { type?: unknown; other?: unknown };
+  const x = (v ?? {}) as { type?: unknown; other?: unknown; inches?: unknown };
   const type = pickIn(x.type, INS_IDS, d);
-  return type === "other" ? { type, other: String(x.other ?? "").trim().slice(0, 80) } : { type };
+  const inches = cleanInches(x.inches);
+  return { type, ...(type === "other" ? { other: String(x.other ?? "").trim().slice(0, 80) } : {}), ...(inches !== null ? { inches } : {}) };
 };
 
 const cleanPitch = (v: unknown): number | null => {
@@ -82,7 +91,7 @@ export function readSetup(v: unknown): TakeoffSetup | null {
   if (!x.foundation || !x.attic) return null;
   const foundation = pickIn(x.foundation, FOUNDATIONS.map((f) => f.id), "slab");
   const attic = pickIn(x.attic, ["ceiling", "roof_deck"] as const, "ceiling");
-  const sound = (x.sound ?? {}) as { on?: unknown; where?: unknown };
+  const sound = (x.sound ?? {}) as { on?: unknown; where?: unknown; walls_in?: unknown; floors_in?: unknown };
   return {
     v: 1,
     foundation,
@@ -97,13 +106,21 @@ export function readSetup(v: unknown): TakeoffSetup | null {
     slab: foundation === "slab" ? cleanSlab(x.slab) : null,
     roof_plan: x.roof_plan === true ? true : x.roof_plan === false ? false : null,
     pitch: x.roof_plan === false ? cleanPitch(x.pitch) : null,
-    sound: { on: sound.on === true, where: sound.on === true ? String(sound.where ?? "").trim().slice(0, 600) : "" },
+    sound:
+      sound.on === true
+        ? { on: true, where: String(sound.where ?? "").trim().slice(0, 600), walls_in: cleanInches(sound.walls_in), floors_in: cleanInches(sound.floors_in) }
+        : { on: false, where: "" },
     at: typeof x.at === "string" ? x.at : undefined,
     by: typeof x.by === "string" ? x.by : null,
   };
 }
 
 const insLabel = (p: InsulationPick) => (p.type === "other" ? p.other || "Other" : INSULATION.find((x) => x.id === p.type)!.label);
+/** For the screen: the type, with the depth when one was entered or foam has a default (open cell 5.5", closed cell 2"). */
+const insDepth = (p: InsulationPick, q: DepthQuestion) => {
+  const n = p.inches ?? defaultInches(p.type, q);
+  return `${insLabel(p)}${n ? ` ${n}"` : ""}`;
+};
 
 /** One line per answer, for the screen. */
 export function setupLines(s: TakeoffSetup): string[] {
@@ -111,7 +128,7 @@ export function setupLines(s: TakeoffSetup): string[] {
   const lines = [
     `Foundation: ${FOUNDATIONS.find((f) => f.id === s.foundation)!.label}${slabTxt}${s.below ? (s.below === "envelope" ? " (inside the envelope)" : " (floor above it insulated)") : ""}`,
     s.attic === "roof_deck" ? "Attic: encapsulated (insulated at the roof deck)" : "Attic: vented (insulated at the ceilings)",
-    `Walls: ${insLabel(s.walls)} · Floors: ${insLabel(s.floors)} · Ceilings/roof: ${insLabel(s.ceilings)}`,
+    `Walls: ${insDepth(s.walls, "walls")} · Floors: ${insDepth(s.floors, "floors")} · Ceilings/roof: ${insDepth(s.ceilings, "ceilings")}`,
   ];
   if (s.attic === "roof_deck") {
     const a = (v: TakeoffSetup["garage_attic"], what: string) => (v === "none" ? `No ${what} attic` : v === "included" ? `${what[0].toUpperCase()}${what.slice(1)} attic sprayed with the house` : `${what[0].toUpperCase()}${what.slice(1)} attic walled off (demising wall)`);
@@ -120,7 +137,12 @@ export function setupLines(s: TakeoffSetup): string[] {
   lines.push(s.garage_walls === null ? "No attached garage" : s.garage_walls ? "Garage exterior walls insulated" : "Garage exterior walls not insulated");
   if (s.roof_plan === false) lines.push(`No roof plan · roof pitch ${s.pitch ?? "?"}/12`);
   else if (s.roof_plan === true) lines.push("Roof plan in the set");
-  if (s.sound.on) lines.push(`Sound insulation: ${s.sound.where || "yes"}`);
+  if (s.sound.on) {
+    const sw = s.sound.walls_in ?? defaultInches(s.walls.type, "walls");
+    const sf = s.sound.floors_in ?? defaultInches(s.floors.type, "floors");
+    const depth = [sw ? `walls ${sw}"` : "", sf ? `floors ${sf}"` : ""].filter(Boolean).join(", ");
+    lines.push(`Sound insulation: ${s.sound.where || "yes"}${depth ? ` (${depth})` : ""}`);
+  }
   return lines;
 }
 
@@ -143,7 +165,10 @@ export function setupPrompt(s: TakeoffSetup | null): string {
     );
   }
   if (s.attic === "roof_deck") {
-    out.push("- The attic is ENCAPSULATED (spray foam at the roof deck): trace roof_line on the roof (stop at the exterior wall line, no overhangs). Don't trace attic_ceilings: the ceilings under a sealed attic aren't insulated. Knee walls and demising walls still apply where a vented space remains.");
+    out.push("- The attic is ENCAPSULATED (spray foam at the roof deck): trace roof_line on the roof (stop at the exterior wall line, no overhangs). Don't trace attic_ceilings: the ceilings under a sealed attic aren't insulated.");
+    out.push(
+      "- NO KNEE WALLS on this job: with the foam at the roof deck, the attic is inside the foam envelope. Don't trace knee_walls anywhere: walls between a room and the attic, bonus-room walls, and the walls of two-story rooms (a two-story foyer or great room) beside attic or storage space are all INSIDE the envelope, and so are the walls where a ceiling steps from one height to another. Tray and coffered ceiling risers aren't traced either. The only attic walls that get insulated are attic_demising_walls against an attic that stays OUTSIDE the foam (a separate garage or porch attic, see below).",
+    );
     if (s.garage_attic === "included")
       out.push(
         "- The garage attic is INCLUDED in the encapsulation: on the roof plan trace garage_roof_line for every roof plane over the garage (dormer roofs too), and attic_gable_walls for the garage attic's gable ends and its dormer face and cheek walls (a line along the base, with the roof pitch). On the floor plan trace the garage_ceiling (the garage's area). There is NO demising wall between the house attic and the garage attic.",
@@ -182,6 +207,19 @@ const FLOORS: AssemblyKey[] = ["floor_over_ambient", "floor_over_garage", "sound
 const CEILINGS: AssemblyKey[] = ["attic_ceilings", "under_decking", "vaulted_ceilings", "cathedral_ceilings", "sloped_ceilings", "roof_line", "garage_roof_line", "garage_ceiling"];
 const ROOF: AssemblyKey[] = ["roof_line", "garage_roof_line", "sloped_ceilings"];
 
+/** Which depth question an assembly takes its depth from (sound walls and sound floors have their own). */
+export type DepthQuestion = "walls" | "floors" | "ceilings" | "sound_walls" | "sound_floors";
+
+/**
+ * Today's default depth for a question (what the setup form prefills): open cell 5.5" (7" at the roof deck /
+ * ceilings), closed cell 2" in walls and 3" elsewhere. Other insulation has no default depth.
+ */
+export function defaultInches(type: InsulationId, q: DepthQuestion): number | null {
+  if (type === "open_cell") return q === "ceilings" ? 7 : 5.5;
+  if (type === "closed_cell") return q === "walls" || q === "sound_walls" ? 2 : 3;
+  return null;
+}
+
 /** The material (and foam thickness) the setup gives an assembly; null = keep the assembly's own default. */
 export function setupMaterial(s: TakeoffSetup | null, a: AssemblyKey): { material: string; thickness_in: number | null } | null {
   if (!s) return null;
@@ -193,7 +231,11 @@ export function setupMaterial(s: TakeoffSetup | null, a: AssemblyKey): { materia
   // Blown-in on a sloped plane doesn't stay: keep the default (foam) there.
   if (ROOF.includes(a) && (pick.type === "blown" || pick.type === "batts")) return null;
   const material = INSULATION.find((x) => x.id === pick.type)!.material;
-  const thickness_in =
+  // The default when no depth was entered (as before the depth questions; the garage ceiling, like the other
+  // ceilings that aren't on the roof plane, gets the wall-cavity 5.5" of open cell).
+  const fallback =
     pick.type === "open_cell" ? (ROOF.includes(a) ? 7 : 5.5) : pick.type === "closed_cell" ? (WALLS.includes(a) ? 2 : 3) : null;
-  return { material, thickness_in };
+  // Sound walls and sound floors take only their own depth, never the thermal walls' or floors'.
+  const entered = a === "sound_walls" ? s.sound.walls_in : a === "sound_floors" ? s.sound.floors_in : pick.inches;
+  return { material, thickness_in: entered ?? fallback };
 }

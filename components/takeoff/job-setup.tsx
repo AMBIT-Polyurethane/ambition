@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ClipboardList, X } from "lucide-react";
-import { FOUNDATIONS, INSULATION, type InsulationPick, type TakeoffSetup } from "@/lib/takeoff/setup";
+import { FOUNDATIONS, INSULATION, cleanInches, defaultInches, type DepthQuestion, type InsulationPick, type TakeoffSetup } from "@/lib/takeoff/setup";
 
 // The job setup questionnaire (0133): asked after the plans are uploaded and before the takeoff starts. The AI
 // follows these answers on every sheet, and new items get the insulation picked here.
@@ -11,7 +11,7 @@ type Draft = Partial<Omit<TakeoffSetup, "walls" | "floors" | "ceilings" | "sound
   walls?: InsulationPick;
   floors?: InsulationPick;
   ceilings?: InsulationPick;
-  sound?: { on?: boolean; where?: string };
+  sound?: { on?: boolean; where?: string; walls_in?: number | null; floors_in?: number | null };
 };
 
 function Choice<T extends string | boolean | null>({ label, value, options, onPick }: { label: string; value: T | undefined; options: { v: T; l: string; d?: string }[]; onPick: (v: T) => void }) {
@@ -30,19 +30,52 @@ function Choice<T extends string | boolean | null>({ label, value, options, onPi
   );
 }
 
-function Insulation({ label, value, onPick }: { label: string; value: InsulationPick | undefined; onPick: (v: InsulationPick) => void }) {
+/**
+ * A depth in inches. It starts filled with today's default for that insulation; only a number the estimator types
+ * is saved (left alone, the takeoff keeps using the default, so the garage ceiling and the other ceilings still get
+ * their own defaults).
+ */
+function Depth({ label, value, fallback, onChange }: { label: string; value: number | null | undefined; fallback: number | null; onChange: (v: number | null) => void }) {
+  const [text, setText] = useState<string | null>(value !== null && value !== undefined ? String(value) : null);
+  const shown = text ?? (fallback !== null ? String(fallback) : "");
+  const entered = text !== null && text.trim() !== "";
+  return (
+    <label className="js-depth">
+      <span className="small">{label}</span>
+      <input
+        className="input sm"
+        inputMode="decimal"
+        value={shown}
+        onChange={(e) => {
+          const raw = e.target.value.replace(/[^\d.]/g, "");
+          setText(raw);
+          onChange(cleanInches(raw));
+        }}
+        placeholder={fallback !== null ? String(fallback) : "inches"}
+        aria-label={`${label}, inches`}
+      />
+      <span className="tiny faint">in.{entered ? "" : fallback !== null ? " (default)" : " (optional)"}</span>
+    </label>
+  );
+}
+
+function Insulation({ label, q, value, onPick }: { label: string; q: DepthQuestion; value: InsulationPick | undefined; onPick: (v: InsulationPick) => void }) {
   return (
     <fieldset className="js-q">
       <legend>{label}</legend>
       <div className="js-opts tight">
         {INSULATION.map((o) => (
-          <button key={o.id} type="button" className={`js-opt${value?.type === o.id ? " on" : ""}`} aria-pressed={value?.type === o.id} onClick={() => onPick({ type: o.id, other: o.id === "other" ? value?.other ?? "" : undefined })}>
+          <button key={o.id} type="button" className={`js-opt${value?.type === o.id ? " on" : ""}`} aria-pressed={value?.type === o.id} onClick={() => onPick({ type: o.id, other: o.id === "other" ? value?.other ?? "" : undefined, inches: o.id === value?.type ? value?.inches ?? null : null })}>
             <b>{o.label}</b>
           </button>
         ))}
       </div>
       {value?.type === "other" ? (
-        <input className="input sm" value={value.other ?? ""} onChange={(e) => onPick({ type: "other", other: e.target.value })} placeholder="What insulation?" maxLength={80} autoFocus aria-label={`${label}: other`} />
+        <input className="input sm" value={value.other ?? ""} onChange={(e) => onPick({ type: "other", other: e.target.value, inches: value.inches ?? null })} placeholder="What insulation?" maxLength={80} autoFocus aria-label={`${label}: other`} />
+      ) : null}
+      {value ? (
+        // A new insulation type starts again from its own default depth.
+        <Depth key={value.type} label="Depth" value={value.inches} fallback={defaultInches(value.type, q)} onChange={(n) => onPick({ ...value, inches: n })} />
       ) : null}
     </fieldset>
   );
@@ -92,7 +125,9 @@ export function JobSetupDialog({ initial, onSave, onClose, saving, roofHint }: {
       slab: slab ? { insulated: Boolean(d.slab?.insulated), foam: Boolean(d.slab?.insulated && d.slab?.foam), inches: d.slab?.insulated && d.slab?.foam ? Number(d.slab.inches) : null } : null,
       roof_plan: d.roof_plan ?? null,
       pitch: d.roof_plan === false && pitchOk ? Math.round(pitchN * 100) / 100 : null,
-      sound: { on: Boolean(d.sound?.on), where: d.sound?.on ? (d.sound.where ?? "").trim() : "" },
+      sound: d.sound?.on
+        ? { on: true, where: (d.sound.where ?? "").trim(), walls_in: d.sound.walls_in ?? null, floors_in: d.sound.floors_in ?? null }
+        : { on: false, where: "" },
     });
   };
 
@@ -186,9 +221,9 @@ export function JobSetupDialog({ initial, onSave, onClose, saving, roofHint }: {
             <input className="input sm" inputMode="decimal" style={{ maxWidth: 160 }} value={pitchText} onChange={(e) => setPitchText(e.target.value.replace(/[^\d.]/g, ""))} placeholder="Other: rise per 12" aria-label="Roof pitch, rise per 12" />
           </fieldset>
         ) : null}
-        <Insulation label="Walls" value={d.walls} onPick={(v) => set({ walls: v })} />
-        <Insulation label="Floors" value={d.floors} onPick={(v) => set({ floors: v })} />
-        <Insulation label="Ceilings / roof" value={d.ceilings} onPick={(v) => set({ ceilings: v })} />
+        <Insulation label="Walls" q="walls" value={d.walls} onPick={(v) => set({ walls: v })} />
+        <Insulation label="Floors" q="floors" value={d.floors} onPick={(v) => set({ floors: v })} />
+        <Insulation label={foam ? "Roof deck / ceilings" : "Ceilings / roof"} q="ceilings" value={d.ceilings} onPick={(v) => set({ ceilings: v })} />
         {foam ? (
           <>
             <Choice
@@ -226,7 +261,7 @@ export function JobSetupDialog({ initial, onSave, onClose, saving, roofHint }: {
         <Choice
           label="Any sound insulation at interior partitions (between floors, interior walls)?"
           value={d.sound?.on}
-          onPick={(v) => set({ sound: { on: v ?? false, where: d.sound?.where ?? "" } })}
+          onPick={(v) => set({ sound: { ...d.sound, on: v ?? false, where: d.sound?.where ?? "" } })}
           options={[
             { v: true, l: "Yes" },
             { v: false, l: "No" },
@@ -235,9 +270,29 @@ export function JobSetupDialog({ initial, onSave, onClose, saving, roofHint }: {
         {d.sound?.on ? (
           <label className="field">
             <span className="label">Where? Describe it for the AI</span>
-            <textarea className="input" rows={3} value={d.sound.where ?? ""} onChange={(e) => set({ sound: { on: true, where: e.target.value } })} maxLength={600}
+            <textarea className="input" rows={3} value={d.sound.where ?? ""} onChange={(e) => set({ sound: { ...d.sound, on: true, where: e.target.value } })} maxLength={600}
               placeholder="Around all bathroom walls, between the master bedroom and the living room, between floors…" />
           </label>
+        ) : null}
+        {d.sound?.on ? (
+          <fieldset className="js-q">
+            <legend>How deep is the sound insulation?</legend>
+            <span className="tiny faint">Its own depth: sound walls and floors never take the depth of the exterior walls or floors above.</span>
+            <Depth
+              key={`sw-${d.walls?.type ?? ""}`}
+              label="Sound walls"
+              value={d.sound.walls_in}
+              fallback={d.walls ? defaultInches(d.walls.type, "sound_walls") : null}
+              onChange={(n) => set({ sound: { ...d.sound, on: true, walls_in: n } })}
+            />
+            <Depth
+              key={`sf-${d.floors?.type ?? ""}`}
+              label="Sound floors"
+              value={d.sound.floors_in}
+              fallback={d.floors ? defaultInches(d.floors.type, "sound_floors") : null}
+              onChange={(n) => set({ sound: { ...d.sound, on: true, floors_in: n } })}
+            />
+          </fieldset>
         ) : null}
 
         <div className="row" style={{ gap: 10, alignItems: "center", flexWrap: "wrap" }}>

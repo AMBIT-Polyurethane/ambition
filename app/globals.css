@@ -6425,6 +6425,8 @@ body:has(.adc) { background: #f4f4f2; }
 .js-q legend { font-size: 13.5px; font-weight: 800; margin-bottom: 8px; padding: 0; }
 .js-opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .js-opts.tight { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.js-depth { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.js-depth .input { width: 84px; flex: none; }
 .js-opt { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--s2); color: var(--text); text-align: left; cursor: pointer; min-width: 0; }
 .js-opt b { font-size: 13.5px; }
 .js-opt span { font-size: 11.5px; color: var(--text3); line-height: 1.3; }
