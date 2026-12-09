@@ -339,7 +339,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
         .map((l) => ({ product_id: String(l.product_id), lot_id: Number(l.lot_id), qty: Math.min(Number(l.qty), 100000) }))
     : [];
 
-  const { data: id, error } = await s.supabase.rpc("place_order", {
+  const args: Record<string, unknown> = {
     p_items: items,
     p_delivery_method: input.delivery,
     // Deliveries to the contractor ship from a branch too. Staff drop ships keep the location that sold them (0125).
@@ -351,7 +351,16 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
     p_company_id: emp && UUID.test(input.companyId) ? input.companyId : null,
     p_customer_name: emp && input.companyId === "__other" ? input.customerName : null,
     ...(lots.length ? { p_lots: lots } : {}),
-  });
+    // 0156: Submit Drop Ship Order: every line goes to CFS, even what the location has in stock.
+    ...(dropShip ? { p_drop_ship: true } : {}),
+  };
+  let { data: id, error } = await s.supabase.rpc("place_order", args);
+  // Before update 0156 runs, place_order has no p_drop_ship (and drop-ship parts never come from stock anyway).
+  if (error && dropShip && /p_drop_ship|place_order/i.test(error.message)) {
+    const { p_drop_ship: _skip, ...rest } = args;
+    void _skip;
+    ({ data: id, error } = await s.supabase.rpc("place_order", rest));
+  }
   if (error || !id) return { ok: false, error: error?.message ?? "Something went wrong. Please try again." };
 
   const orderId = id as string;

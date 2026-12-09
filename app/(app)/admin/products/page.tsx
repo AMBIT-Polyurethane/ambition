@@ -65,7 +65,7 @@ function ProductFields({ p, cats }: { p?: Product; cats: Category[] }) {
         <span className="label">Vendor</span>
         <input className="input sm" name="vendor_name" defaultValue={p?.vendor_name ?? ""} placeholder="Who we buy it from" />
       </label>
-      <label className="field" title="Drop shipped: never comes off AMBIT's shelf. Every location sells it, it shows on Submit Drop Ship Order, and it goes to CFS when the order desk releases the order.">
+      <label className="field" title="Drop shipped: every location sells it and it shows on Submit Drop Ship Order. A location that has enough in stock for the line sells it from its own shelf; otherwise it goes to CFS when the order desk releases the order.">
         <span className="label">Drop shipped by</span>
         <select className="select sm" name="drop_ship_partner" defaultValue={(p as { drop_ship_partner?: string | null } | undefined)?.drop_ship_partner ?? ""}>
           <option value="">No (AMBIT stocks it)</option>

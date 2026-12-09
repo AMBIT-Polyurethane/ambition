@@ -1,4 +1,5 @@
 import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { serviceClient, serviceReady } from "@/lib/supabase/service";
 import { sendEmail } from "@/lib/email";
 import { ORDERS_EMAIL, siteUrl } from "@/lib/env";
@@ -9,8 +10,11 @@ import { partnerWrap } from "@/lib/partner-email";
 // product has a drop_ship_partner go to that partner as an order "from AMBIT" on their own order desk. They ship to
 // AMBIT's customer and bill AMBIT for the parts (their price to AMBIT, products.vendor_cost) and the shipping.
 // AMBIT's staff can't read a partner's side, so this runs on the server with the service key.
+// 0156: a drop-ship part the order's location has in stock is held from that shelf like any other item
+// (inventory_pick). Those lines have a stock hold (an inventory_lines row that isn't cancelled) and never go to CFS.
 
-export type DropLine = { item_id: number; product_id: string; sku: string; name: string; unit: string; qty: number; cost: number | null; partner: string };
+/** stocked (0156): the order's location holds it from its own stock, so it isn't sent to the partner. */
+export type DropLine = { item_id: number; product_id: string; sku: string; name: string; unit: string; qty: number; cost: number | null; partner: string; stocked: boolean };
 export type DropSent = {
   partner: string;
   partnerName: string;
@@ -26,8 +30,11 @@ export type DropSent = {
 const usd = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD" });
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-/** The order's drop-ship lines (any partner). */
-export async function dropShipLines(orderId: string): Promise<DropLine[]> {
+/**
+ * The order's drop-ship lines (any partner) that go to the partner. Lines the location holds from its own stock
+ * (0156) are left out, unless withStocked is set (then they come back marked stocked, for the order page).
+ */
+export async function dropShipLines(orderId: string, opts?: { withStocked?: boolean }): Promise<DropLine[]> {
   if (!serviceReady()) return [];
   const db = serviceClient();
   const { data } = await db
@@ -37,16 +44,80 @@ export async function dropShipLines(orderId: string): Promise<DropLine[]> {
     .order("id");
   type Row = { id: number; product_id: string | null; sku: string; name: string; unit: string | null; qty: number; product: { drop_ship_partner: string | null; vendor_cost: number | null } | null };
   const rows = ((data ?? []) as unknown as Row[]).filter((r) => r.product_id && r.product?.drop_ship_partner && Number(r.qty) > 0);
+  // Held from the location's stock (a live stock hold on the line): it comes from our shelf, not the partner.
+  const held = new Set<number>();
+  if (rows.length) {
+    const { data: live } = await db.from("inventory_lines").select("order_item_id").eq("order_id", orderId).neq("state", "cancelled").in("order_item_id", rows.map((r) => r.id));
+    for (const l of (live ?? []) as { order_item_id: number | null }[]) if (l.order_item_id !== null) held.add(Number(l.order_item_id));
+  }
   // The partner's price to AMBIT lives in vendor_costs (admins only, 0114); before that update it was on the product.
   const cost = new Map<string, number>();
   if (rows.length) {
     const { data: vc, error } = await db.from("vendor_costs").select("product_id, cost").in("product_id", rows.map((r) => r.product_id!));
     if (!error) for (const v of (vc ?? []) as { product_id: string; cost: number }[]) cost.set(v.product_id, Number(v.cost));
   }
-  return rows.map((r) => ({
-    item_id: r.id, product_id: r.product_id!, sku: r.sku, name: r.name, unit: r.unit ?? "each", qty: Number(r.qty),
-    cost: cost.get(r.product_id!) ?? (r.product!.vendor_cost === null ? null : Number(r.product!.vendor_cost)), partner: r.product!.drop_ship_partner!,
-  }));
+  return rows
+    .map((r) => ({
+      item_id: r.id, product_id: r.product_id!, sku: r.sku, name: r.name, unit: r.unit ?? "each", qty: Number(r.qty),
+      cost: cost.get(r.product_id!) ?? (r.product!.vendor_cost === null ? null : Number(r.product!.vendor_cost)), partner: r.product!.drop_ship_partner!,
+      stocked: held.has(r.id),
+    }))
+    .filter((l) => opts?.withStocked || !l.stocked);
+}
+
+/**
+ * Free stock (0156) at each location for each product: on hand, minus pending pickup, minus what's held for orders
+ * (by lot for items counted by lot, expired lots left out). Keyed "branch:product_id". The same numbers inventory_pick
+ * uses to decide if a drop-ship part comes from our shelf. Needs a client that can read stock (staff, or the service key).
+ */
+export async function freeStock(db: SupabaseClient, branches: string[], productIds: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const bs = [...new Set(branches.filter(Boolean))];
+  const ps = [...new Set(productIds.filter(Boolean))].slice(0, 500);
+  if (!bs.length || !ps.length) return out;
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+  const [inv, lots, held] = await Promise.all([
+    db.from("inventory").select("branch_id, product_id, on_hand, sheet_pending").in("branch_id", bs).in("product_id", ps).eq("on_sheet", true),
+    db.from("inventory_lots").select("id, branch_id, product_id, remaining, sheet_pending, use_by").in("branch_id", bs).in("product_id", ps).eq("on_sheet", true),
+    db.from("inventory_lines").select("branch_id, product_id, lot_id, qty").in("branch_id", bs).in("product_id", ps).eq("state", "reserved"),
+  ]);
+  type Inv = { branch_id: string; product_id: string; on_hand: number | null; sheet_pending: number | null };
+  type Lot = { id: number; branch_id: string; product_id: string; remaining: number; sheet_pending: number | null; use_by: string | null };
+  type Hold = { branch_id: string; product_id: string; lot_id: number | null; qty: number };
+  const holds = (held.data ?? []) as Hold[];
+  const byLot = new Map<number, number>();
+  const byItem = new Map<string, number>();
+  for (const h of holds) {
+    if (h.lot_id !== null) byLot.set(h.lot_id, (byLot.get(h.lot_id) ?? 0) + Number(h.qty));
+    const k = `${h.branch_id}:${h.product_id}`;
+    byItem.set(k, (byItem.get(k) ?? 0) + Number(h.qty));
+  }
+  const lotted = new Set<string>();
+  for (const l of (lots.data ?? []) as Lot[]) {
+    const k = `${l.branch_id}:${l.product_id}`;
+    lotted.add(k);
+    if (l.use_by && l.use_by < today) continue;
+    const free = Number(l.remaining) - Number(l.sheet_pending ?? 0) - (byLot.get(l.id) ?? 0);
+    out.set(k, (out.get(k) ?? 0) + Math.max(0, free));
+  }
+  for (const r of (inv.data ?? []) as Inv[]) {
+    const k = `${r.branch_id}:${r.product_id}`;
+    if (lotted.has(k)) continue;
+    out.set(k, Number(r.on_hand ?? 0) - Number(r.sheet_pending ?? 0) - (byItem.get(k) ?? 0));
+  }
+  return out;
+}
+
+type Strategy = { best: string | null; options: { key: string; shipments: { from: string; kind: string; weight: number }[] }[] } | null;
+
+/** The AMBIT location a web order goes out from: the pickup location, or the one sending the most weight in its Best Strategy. */
+export function webOrderBranch(o: { delivery: string; pickup_branch: string | null; strategy?: Strategy }): string | null {
+  if (o.delivery === "pickup") return o.pickup_branch;
+  const best = o.strategy?.options?.find((x) => x.key === o.strategy?.best);
+  if (!best) return null;
+  const byWeight = new Map<string, number>();
+  for (const s of best.shipments) if (s.kind !== "vendor" && s.from && s.from !== "vendor") byWeight.set(s.from, (byWeight.get(s.from) ?? 0) + Number(s.weight));
+  return [...byWeight.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
 /** What's been sent to partners for this order so far. */

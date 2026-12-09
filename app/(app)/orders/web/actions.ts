@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireActive } from "@/lib/session";
 import { can } from "@/lib/access";
+import { freeStock, webOrderBranch } from "@/lib/drop-ship";
 
 /** Staff: move an ADC web order along (working on it, done, cancelled) with a note. */
 export async function setAdcOrderStatus(f: FormData) {
@@ -124,23 +125,28 @@ export async function acceptAdcOrder(f: FormData) {
   if (!o) return;
 
   // Where it ships from: the pickup location, or the location sending the most weight in the Best Strategy.
-  let branch: string | null = o.delivery === "pickup" ? o.pickup_branch : null;
+  const branch = webOrderBranch(o);
   const best = o.strategy?.options.find((x) => x.key === o.strategy?.best);
-  if (!branch && best) {
-    const byWeight = new Map<string, number>();
-    for (const s of best.shipments) if (s.kind !== "vendor" && s.from && s.from !== "vendor") byWeight.set(s.from, (byWeight.get(s.from) ?? 0) + Number(s.weight));
-    branch = [...byWeight.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-  }
 
-  // Items: the web lines, plus one ISO (A-side) drum for every spray foam set. Gun parts are drop shipped (0104).
+  // Items: the web lines, plus one ISO (A-side) drum for every spray foam set. Gun parts are drop shipped (0104),
+  // unless that location has enough in stock for the line (0156): then they're picked from our shelf.
   const pids = o.items.map((l) => l.product_id).filter((x): x is string => Boolean(x));
   const { data: ds } = pids.length ? await supabase.from("products").select("id, drop_ship_partner, vendor_name").in("id", pids) : { data: [] };
   const dropShip = new Map(((ds ?? []) as { id: string; drop_ship_partner?: string | null; vendor_name: string | null }[]).filter((x) => x.drop_ship_partner).map((x) => [x.id, x.vendor_name ?? "the vendor"]));
+  const free = branch && dropShip.size ? await freeStock(supabase, [branch], [...dropShip.keys()]) : new Map<string, number>();
+  const { data: bRow } = branch ? await supabase.from("branches").select("name").eq("id", branch).maybeSingle<{ name: string }>() : { data: null };
+  const stocked = (l: Item) => Boolean(branch && l.product_id && (free.get(`${branch}:${l.product_id}`) ?? 0) >= Number(l.qty));
   const items: { raw: string; product_id: string | null; qty: number; confidence: number; note: string | null }[] = o.items.map((l) => ({
     raw: `${l.sku} ${l.name}`, product_id: l.product_id ?? null, qty: Number(l.qty), confidence: l.product_id ? 1 : 0,
     note:
       [
-        !l.product_id ? "Not in the catalog: price and add by hand" : dropShip.has(l.product_id) ? `Drop ship from ${dropShip.get(l.product_id)}: don't pick. It goes to them when credit is released.` : "",
+        !l.product_id
+          ? "Not in the catalog: price and add by hand"
+          : dropShip.has(l.product_id)
+            ? stocked(l)
+              ? `From our stock: ${bRow?.name ?? "this location"} has it on the shelf, so pick it like any other item (it isn't drop shipped).`
+              : `Drop ship from ${dropShip.get(l.product_id)}: don't pick. It goes to them when credit is released.`
+            : "",
         // The price the customer saw on their web order (their price, a sale price): charge this on the invoice.
         l.promo && l.price !== null && l.price !== undefined ? `Web order price $${Number(l.price).toFixed(2)} each (${l.promo}): use it on the invoice.` : "",
       ]

@@ -6,22 +6,37 @@ import { Submit } from "@/components/forms";
 const usd = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD" });
 const LABEL = { new: "New: they're getting it ready", shipped: "Shipped", done: "Done (delivered and billed)", cancelled: "Cancelled by them" } as const;
 
-/** Staff only: the order's gun parts that Contractors Foam Supply drop ships, and where that order stands on their side. */
+/**
+ * Staff only: the order's gun parts that Contractors Foam Supply drop ships, and where that order stands on their side.
+ * 0156: a part the location has in stock is held from our shelf instead ("From our stock") and never goes to them.
+ */
 export async function DropShipCard({ orderId, canSend, open }: { orderId: string; canSend: boolean; open: boolean }) {
-  const [lines, sent] = await Promise.all([dropShipLines(orderId), dropShipsSent(orderId)]);
-  if (!lines.length && !sent.length) return null;
+  const [all, sent] = await Promise.all([dropShipLines(orderId, { withStocked: true }), dropShipsSent(orderId)]);
+  if (!all.length && !sent.length) return null;
+  const lines = all.filter((l) => !l.stocked);
+  const ours = all.filter((l) => l.stocked);
   const cost = lines.reduce((s, l) => s + (l.cost ?? 0) * l.qty, 0);
   return (
     <section className="card2" aria-label="Drop ship">
       <div className="card2-h">
         <b style={{ whiteSpace: "nowrap" }}><Truck size={17} aria-hidden="true" style={{ verticalAlign: "-3px" }} /> Drop ship</b>
-        <span className="up2-sub">Contractors Foam Supply ships these straight to the customer and bills AMBIT for the parts and the shipping. They never come out of our stock.</span>
+        <span className="up2-sub">
+          {lines.length || sent.length
+            ? "Contractors Foam Supply ships gun parts we don't have on the shelf straight to the customer and bills AMBIT for the parts and the shipping."
+            : "This location has these gun parts in stock, so they're picked from our shelf like any other item. Nothing goes to Contractors Foam Supply."}
+        </span>
       </div>
       <div className="col" style={{ gap: 8, padding: "4px 16px 16px" }}>
         {lines.map((l) => (
           <span key={l.item_id} className="row between small" style={{ gap: 10 }}>
-            <span><span className="mono muted">{l.sku}</span> {l.qty} × {l.name}</span>
+            <span><span className="mono muted">{l.sku}</span> {l.qty} × {l.name} <span className="pill2 info sm">Drop ship: CFS</span></span>
             <span className="muted">{l.cost === null ? "price to confirm" : `${usd(l.cost)} ea to us`}</span>
+          </span>
+        ))}
+        {ours.map((l) => (
+          <span key={l.item_id} className="row between small" style={{ gap: 10 }}>
+            <span><span className="mono muted">{l.sku}</span> {l.qty} × {l.name} <span className="pill2 ok sm">From our stock</span></span>
+            <span className="muted">held at this location</span>
           </span>
         ))}
         {lines.length ? <span className="small"><b>Our cost:</b> {usd(cost)}{lines.some((l) => l.cost === null) ? " + parts to price" : ""}, plus their shipping</span> : null}
@@ -37,7 +52,7 @@ export async function DropShipCard({ orderId, canSend, open }: { orderId: string
             </span>
           </div>
         ))
-      ) : open ? (
+      ) : open && lines.length ? (
         <div className="row between" style={{ gap: 10, flexWrap: "wrap" }}>
           <span className="small muted">Not sent yet. These go to Contractors Foam Supply automatically when the order is released at the credit check.</span>
           {canSend ? (

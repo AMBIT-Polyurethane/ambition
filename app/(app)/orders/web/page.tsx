@@ -5,6 +5,7 @@ import { requireActive, isEmployee } from "@/lib/session";
 import { can } from "@/lib/access";
 import { monthDay, money } from "@/lib/format";
 import { Empty } from "@/components/ui";
+import { freeStock, webOrderBranch } from "@/lib/drop-ship";
 import { acceptAdcOrder, setAdcOrderStatus, setAdcTest } from "./actions";
 import { DeleteWebOrder } from "./delete-order";
 import { WebPay } from "./pay";
@@ -22,6 +23,7 @@ type WebOrder = {
   points_earned?: number | null; bucks_used?: number | null; is_test?: boolean | null;
   match?: string | null; ship_est?: number | null; alerts?: string[] | null; company_id?: string | null;
   sms_opt_in?: boolean | null;
+  strategy?: Parameters<typeof webOrderBranch>[0]["strategy"];
 };
 const MATCH: Record<string, [string, string]> = {
   verified: ["AMBIT customer (by name)", "pill2 ok sm"],
@@ -43,10 +45,19 @@ export default async function AdcOrdersPage({ searchParams }: { searchParams: Pr
   const orders = (data ?? []) as WebOrder[];
   const { data: br } = await supabase.from("branches").select("id, name");
   const bname = new Map(((br ?? []) as { id: string; name: string }[]).map((b) => [b.id, b.name]));
-  // Gun parts are drop shipped by Contractors Foam Supply (0104): marked on each line.
+  // Gun parts are drop shipped by Contractors Foam Supply (0104), unless the location it goes out from has enough in
+  // stock for the line (0156): then it's "From our stock". Marked on each line.
   const skus = [...new Set(orders.flatMap((o) => o.items.map((l) => l.sku)).filter(Boolean))];
-  const { data: dsRows } = skus.length ? await supabase.from("products").select("sku, drop_ship_partner").in("sku", skus.slice(0, 900)).not("drop_ship_partner", "is", null) : { data: [] };
-  const dropShip = new Set(((dsRows ?? []) as { sku: string }[]).map((x) => x.sku.toUpperCase()));
+  const { data: dsRows } = skus.length ? await supabase.from("products").select("id, sku, drop_ship_partner").in("sku", skus.slice(0, 900)).not("drop_ship_partner", "is", null) : { data: [] };
+  const dsId = new Map(((dsRows ?? []) as { id: string; sku: string }[]).map((x) => [x.sku.toUpperCase(), x.id]));
+  const dropShip = new Set(dsId.keys());
+  const fromBranch = new Map(orders.map((o) => [o.id, webOrderBranch(o)]));
+  const free = dsId.size ? await freeStock(supabase, [...fromBranch.values()].filter((b): b is string => Boolean(b)), [...dsId.values()]) : new Map<string, number>();
+  const ourStock = (o: WebOrder, l: Line) => {
+    const b = fromBranch.get(o.id);
+    const id = dsId.get(l.sku.toUpperCase());
+    return Boolean(b && id && (free.get(`${b}:${id}`) ?? 0) >= Number(l.qty));
+  };
   const canEdit = profile.role === "admin" || can(profile, "order_desk");
   const isAdmin = profile.role === "admin";
   const where = (o: WebOrder) =>
@@ -142,7 +153,7 @@ export default async function AdcOrdersPage({ searchParams }: { searchParams: Pr
                         {o.items.map((l, k) => (
                           <tr key={k}>
                             <td className="sku">{l.sku}</td>
-                            <td>{l.name}{l.set ? <span className="pill2 sm" style={{ marginLeft: 6 }}>Set: 1 A + 1 B</span> : null}{l.ship === "pickup" ? <span className="pill2 warn sm" style={{ marginLeft: 6 }}>Pick up only</span> : l.ship === "truckload" ? <span className="pill2 warn sm" style={{ marginLeft: 6 }}>Truckload</span> : l.ship === "freight" ? <span className="pill2 sm" style={{ marginLeft: 6 }}>Freight</span> : null}{l.on_sale ? <span className="pill2 err sm" style={{ marginLeft: 6 }}>Sale</span> : null}{dropShip.has(l.sku.toUpperCase()) ? <span className="pill2 info sm" style={{ marginLeft: 6 }} title="Contractors Foam Supply ships it straight to the customer after the credit check">Drop ship: CFS</span> : null}{l.promo ? <div className="tiny red">{l.promo}</div> : null}</td>
+                            <td>{l.name}{l.set ? <span className="pill2 sm" style={{ marginLeft: 6 }}>Set: 1 A + 1 B</span> : null}{l.ship === "pickup" ? <span className="pill2 warn sm" style={{ marginLeft: 6 }}>Pick up only</span> : l.ship === "truckload" ? <span className="pill2 warn sm" style={{ marginLeft: 6 }}>Truckload</span> : l.ship === "freight" ? <span className="pill2 sm" style={{ marginLeft: 6 }}>Freight</span> : null}{l.on_sale ? <span className="pill2 err sm" style={{ marginLeft: 6 }}>Sale</span> : null}{dropShip.has(l.sku.toUpperCase()) ? (ourStock(o, l) ? <span className="pill2 ok sm" style={{ marginLeft: 6 }} title={`${bname.get(fromBranch.get(o.id) ?? "") ?? "The location"} has it in stock, so it's picked from our shelf`}>From our stock</span> : <span className="pill2 info sm" style={{ marginLeft: 6 }} title="Contractors Foam Supply ships it straight to the customer after the credit check">Drop ship: CFS</span>) : null}{l.promo ? <div className="tiny red">{l.promo}</div> : null}</td>
                             <td className="n">{l.qty}</td>
                             <td className="n">{l.price === null ? <span className="faint">To price</span> : money(l.price)}</td>
                             <td className="n">{l.price === null ? "-" : money(l.price * l.qty)}</td>
