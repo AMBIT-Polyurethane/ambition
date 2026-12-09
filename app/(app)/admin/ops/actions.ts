@@ -199,6 +199,46 @@ export async function openWorkspace(form: FormData) {
   redirect("/ops");
 }
 
+/**
+ * 0157: View as contractor. Opens the workspace right away when AMBIT may already be in (a demo, or "Let AMBIT help"
+ * is on). Otherwise asks the contractor: a pop-up on their AMBIT-OPS screen, and a waiting screen here.
+ */
+export async function viewAsContractor(form: FormData) {
+  const { supabase } = await requireAdmin();
+  const company = s(form, "company_id");
+  const { data, error } = await supabase.rpc("ops_view_as", { p_company: company });
+  if (error) {
+    // Before update 0157: open it the old way (only when the owner allowed it).
+    if (/ops_view_as|function/i.test(error.message)) {
+      const r = await supabase.rpc("ops_open_workspace", { p_company: company });
+      if (r.error) back("err", r.error.message);
+      redirect("/ops");
+    }
+    back("err", error.message);
+  }
+  const res = data as { state: "open" | "asked"; id?: number };
+  if (res.state === "open") redirect("/ops");
+  redirect(`/admin/ops/join/${res.id}`);
+}
+
+/** The waiting screen: has the contractor answered yet? */
+export async function joinCheck(id: number): Promise<{ status: "asked" | "allowed" | "declined" | "ended" | "expired" | "gone"; company?: string; companyId?: string; by?: string | null }> {
+  const { supabase } = await requireAdmin();
+  const { data } = await supabase.rpc("ops_join_check", { p_id: Number(id) });
+  if (!data) return { status: "gone" };
+  const d = data as { status: "asked" | "allowed" | "declined" | "ended" | "expired"; company: string; company_id: string; by: string | null };
+  return { status: d.status, company: d.company, companyId: d.company_id, by: d.by };
+}
+
+/** They let you in: open their workspace. */
+export async function enterJoined(companyId: string) {
+  const { supabase } = await requireAdmin();
+  const { data, error } = await supabase.rpc("ops_view_as", { p_company: String(companyId ?? "") });
+  if (error) back("err", error.message);
+  if ((data as { state: string } | null)?.state !== "open") back("err", "They haven't let you in yet.");
+  redirect("/ops");
+}
+
 export type CustomerHit = { id: string; name: string; account_no: string | null; city: string | null; state: string | null; contact_name: string | null; email: string | null; phone: string | null };
 
 /** The customer search on Admin › AMBIT-OPS: results as the name (or account #) is typed. */

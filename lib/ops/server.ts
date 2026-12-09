@@ -9,7 +9,8 @@ import type { OpsRole } from "@/lib/ops/roles";
 import type { Profile } from "@/lib/types";
 
 // AMBIT-OPS: the contractor workspace the signed-in person is working in. Contractors work in their
-// own company's; AMBIT admins can open one when the owner allows it (or an AMBIT demo workspace).
+// own company's; AMBIT admins can open one when the owner allows it (or an AMBIT demo workspace), or (0157) when
+// the owner or office manager lets them in from the "View as contractor" pop-up.
 // The database decides the same thing (public.ops_company()), so the screens and the data agree.
 
 export type OpsCompany = {
@@ -65,7 +66,11 @@ export async function loadWorkspace(supabase: SupabaseClient, profile: Profile):
   if (error) ({ data } = await supabase.from("companies").select(OPS_COMPANY_COLS).eq("id", id).maybeSingle<OpsCompany & { partner: Supplier | null }>());
   if (!data || !data.ops_enabled) return null;
   const { partner, ...company } = data;
-  if (staff && !supportOpen(data)) return null;
+  // 0157: an admin is also in while the contractor allowed their "View as contractor" (the database decides).
+  if (staff && !supportOpen(data)) {
+    const { data: inside } = await supabase.rpc("ops_company");
+    if (inside !== id) return null;
+  }
   const settings = settingsOf(data.ops_settings);
   return {
     company,

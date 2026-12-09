@@ -6,6 +6,19 @@ import { dateShort, dateTime } from "@/lib/format";
 import { setSupport } from "../actions";
 
 export const metadata = { title: "Let AMBIT help" };
+
+/** One line of the log, in words (0157 adds the "View as contractor" calls). */
+function logText(action: string, who: string | null) {
+  const name = who ?? "Someone";
+  const [kind, rest] = action.includes(": ") ? [action.slice(0, action.indexOf(": ")), action.slice(action.indexOf(": ") + 2)] : [action, ""];
+  if (kind === "opened") return `${who ?? "AMBIT"} opened your workspace`;
+  if (kind === "asked to join") return `${who ?? "AMBIT"} asked to join your workspace`;
+  if (kind === "allowed call") return `${name} let ${rest} (AMBIT) join for a call`;
+  if (kind === "declined call") return `${name} said not now to ${rest} (AMBIT)`;
+  if (kind === "ended call") return rest === who ? `${rest} (AMBIT) left` : `${name} ended ${rest}'s visit`;
+  if (kind === "turned off") return `${who ?? "You"} turned AMBIT help off`;
+  return `${who ?? "You"} let AMBIT help (${action.replace("allowed ", "")})`;
+}
 export const dynamic = "force-dynamic";
 
 export default async function SupportPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -18,7 +31,7 @@ export default async function SupportPage({ searchParams }: { searchParams: Prom
       <section className="card col" style={{ gap: 12 }}>
         <b><LifeBuoy size={18} style={{ verticalAlign: -3, marginRight: 6 }} />Your workspace is private</b>
         <span className="small muted">
-          Your customers, prices and jobs are yours. AMBIT can&apos;t see them unless you turn this on, for example so AMBIT can help you set up or fix something. Every time someone from AMBIT opens your workspace, it shows below.
+          Your customers, prices and jobs are yours. AMBIT can&apos;t see them unless you turn this on, for example so AMBIT can help you set up or fix something. On a call, AMBIT can also ask to join: a pop-up asks you (or your office manager) first, and the visit lasts until either of you ends it. Every visit shows below.
         </span>
         {until ? (
           <div className="alert ok small"><span>AMBIT can help until <b>{dateShort(until)}</b>.</span></div>
@@ -50,7 +63,7 @@ export default async function SupportPage({ searchParams }: { searchParams: Prom
             {((log ?? []) as { id: number; staff_name: string | null; action: string; at: string }[]).map((l) => (
               <div key={l.id} className="item">
                 <div className="grow">
-                  <div className="t">{l.action === "opened" ? `${l.staff_name ?? "AMBIT"} opened your workspace` : `${l.staff_name ?? "You"} ${l.action === "turned off" ? "turned AMBIT help off" : `let AMBIT help (${l.action.replace("allowed ", "")})`}`}</div>
+                  <div className="t">{logText(l.action, l.staff_name)}</div>
                   <div className="s">{dateTime(l.at)}</div>
                 </div>
               </div>

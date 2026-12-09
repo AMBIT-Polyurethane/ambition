@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { Blocks, CircleAlert, CircleCheck, FileSignature, FlaskConical, LifeBuoy, Send } from "lucide-react";
+import { Blocks, CircleAlert, CircleCheck, FileSignature, FlaskConical, ScreenShare, Send } from "lucide-react";
 import { requireAdmin } from "@/lib/session";
 import { TopBar } from "@/components/ui";
 import { ConfirmSubmit, Submit } from "@/components/forms";
 import { dateShort } from "@/lib/format";
-import { createDemo, deleteDemo, fillDemo, openWorkspace, turnBackOn, turnOff } from "./actions";
+import { createDemo, deleteDemo, fillDemo, turnBackOn, turnOff, viewAsContractor } from "./actions";
 import { TurnOnForm } from "./turn-on-form";
 import { CustomerSearch } from "./customer-search";
 import { PartnerRequests, type PartnerRequest } from "./partner-requests";
@@ -55,7 +55,7 @@ export default async function AdminOpsPage({ searchParams }: { searchParams: Pro
       {sp.msg ? <div className="alert ok" role="status"><CircleCheck size={18} style={{ flex: "none", marginTop: 1 }} /><span>{sp.msg}</span></div> : null}
       {sp.err ? <div className="alert err" role="alert"><CircleAlert size={18} style={{ flex: "none", marginTop: 1 }} /><span>{sp.err}</span></div> : null}
       <p className="muted small" style={{ margin: 0 }}>
-        Each contractor gets their own private workspace. AMBIT can open one only while its owner has &ldquo;Let AMBIT help&rdquo; turned on, and every visit shows in their log. Demo workspaces are AMBIT&apos;s own, for showing and testing.
+        Each contractor gets their own private workspace. <b>View as contractor</b> opens it right away when its owner has &ldquo;Let AMBIT help&rdquo; on (or it&apos;s a demo). Otherwise it asks them with a pop-up on their AMBIT-OPS screen, for example on a Zoom call: their owner or office manager taps Allow, and you both work in it live until either of you ends it. Every visit shows in their log.
       </p>
 
       {requests.length ? <PartnerRequests rows={requests} /> : null}
@@ -93,10 +93,12 @@ export default async function AdminOpsPage({ searchParams }: { searchParams: Pro
                     {c.ops_enabled && !c.ops_demo ? (
                       <Link href={`/admin/ops?b=${c.id}#beta`} className="btn sm dark"><Send size={15} /> Beta invite</Link>
                     ) : null}
-                    {c.ops_enabled && supportOpen(c) ? (
-                      <form action={openWorkspace}>
+                    {c.ops_enabled ? (
+                      <form action={viewAsContractor}>
                         <input type="hidden" name="company_id" value={c.id} />
-                        <Submit className="btn sm" pendingText="Opening…"><LifeBuoy size={15} /> Open</Submit>
+                        <Submit className="btn sm" pendingText={supportOpen(c) ? "Opening…" : "Asking…"}>
+                          <ScreenShare size={15} /> View as contractor
+                        </Submit>
                       </form>
                     ) : null}
                     {c.ops_demo && c.ops_enabled ? (

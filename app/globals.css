@@ -7154,3 +7154,26 @@ body:has(.adc) { background: #f4f4f2; }
 .tk-more summary::-webkit-details-marker { display: none; }
 .tk-multi { min-height: 140px; padding: 6px; }
 .ok-t { color: var(--ok); }
+
+/* ---------- AMBIT-OPS live (0157): who's here, AMBIT's "View as contractor" pop-up and visit bar ---------- */
+.ol-back { position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, 0.6); display: grid; place-items: center; padding: 16px; }
+.ol-ask { width: 100%; max-width: 440px; background: var(--s1); border: 1px solid var(--line); border-radius: 18px; padding: 22px; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow); }
+.ol-ask-ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, #0284c7 22%, var(--s2)); color: #38bdf8; }
+.ol-ask-t { font-size: 18px; line-height: 1.25; }
+.ol-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 10px); z-index: 45; width: min(760px, calc(100% - 24px)); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 14px; font-size: 13px; color: var(--text); background: color-mix(in srgb, #0284c7 22%, var(--s1)); border: 1px solid color-mix(in srgb, #0284c7 55%, transparent); box-shadow: var(--shadow); }
+.ol-bar .btn { height: 30px; }
+.ol-bar .grow { flex: 1 1 220px; min-width: 0; }
+@media (max-width: 1023px) { .ol-here.up { display: none; } }
+.ol-here { position: fixed; left: 12px; bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 10px); z-index: 44; max-width: min(320px, calc(100% - 24px)); display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 14px; background: var(--s1); border: 1px solid var(--line); box-shadow: var(--shadow); font-size: 12.5px; }
+.ol-here.up { bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 74px); }
+.ol-here-h { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text3); }
+.ol-p { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ol-p .ellipsis { flex: 1; }
+.ol-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+.ol-dot.ambit { background: #38bdf8; }
+.ol-chip { position: fixed; left: 50%; transform: translateX(-50%); top: 74px; z-index: 46; display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px; border-radius: 18px; border: 1px solid var(--line); background: var(--s1); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: var(--shadow); }
+@media (min-width: 1024px) {
+  .ol-bar { bottom: 16px; left: calc(50% + var(--side, 0px) / 2); }
+  .ol-here { bottom: 16px; left: calc(var(--side, 0px) + 16px); }
+  .ol-here.up { bottom: 80px; }
+}
