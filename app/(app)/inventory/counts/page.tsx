@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChevronRight, Printer } from "lucide-react";
+import { Archive, ChevronRight, Printer } from "lucide-react";
 import { requireActive } from "@/lib/session";
 import { can } from "@/lib/access";
 import { dateShort, dateTime } from "@/lib/format";
@@ -18,6 +18,7 @@ const STATUS: Record<string, { label: string; pill: string }> = {
   submitted: { label: "Waiting for approval", pill: "pill warn" },
   approved: { label: "Approved", pill: "pill ok" },
   rejected: { label: "Not approved", pill: "pill grey" },
+  archived: { label: "Archived", pill: "pill grey" },
 };
 
 /** Every spot check and reconciliation for a location: what's waiting for approval first. */
@@ -36,9 +37,15 @@ export default async function CountsPage({ searchParams }: { searchParams: Promi
     .neq("status", "open")
     .order("submitted_at", { ascending: false, nullsFirst: false })
     .limit(120);
-  const { data: openRec } = await supabase.from("inventory_counts").select("id, started_at, started_by_name").eq("branch_id", branch.id).eq("kind", "reconcile").eq("status", "open").maybeSingle();
+  const [{ data: openRec }, { data: once }] = await Promise.all([
+    supabase.from("inventory_counts").select("id, started_at, started_by_name").eq("branch_id", branch.id).eq("kind", "reconcile").eq("status", "open").maybeSingle(),
+    // 0159: one time per location, approving the full count archives the spot checks still waiting there.
+    supabase.from("count_full_override").select("used_at").eq("branch_id", branch.id).maybeSingle<{ used_at: string | null }>(),
+  ]);
   type Row = { id: number; kind: string; day: string | null; status: string; started_at: string; started_by_name: string | null; submitted_at: string | null; submitted_by_name: string | null; lines: { sku: string; name: string | null; counted_qty: number | null; system_qty: number | null }[] };
   const rows = ((data ?? []) as Row[]).sort((a, b) => (a.status === "submitted" ? 0 : 1) - (b.status === "submitted" ? 0 : 1));
+  const spotsWaiting = rows.filter((r) => r.kind === "spot" && r.status === "submitted").length;
+  const armed = !!once && !once.used_at && spotsWaiting > 0;
 
   return (
     <main className="shell">
@@ -70,6 +77,16 @@ export default async function CountsPage({ searchParams }: { searchParams: Promi
           </form>
         )}
       </section>
+      {armed ? (
+        <div className="alert info small" role="status">
+          <Archive size={18} style={{ flex: "none", marginTop: 1 }} />
+          <span>
+            <b>One time only:</b> when {branch.name}&apos;s full inventory count is approved, the {spotsWaiting} spot {spotsWaiting === 1 ? "check" : "checks"} still
+            waiting here {spotsWaiting === 1 ? "is" : "are"} archived automatically. {spotsWaiting === 1 ? "Its difference isn't" : "Their differences aren't"} added to
+            stock, because the full count replaces {spotsWaiting === 1 ? "it" : "them"}. You don&apos;t need to approve {spotsWaiting === 1 ? "it" : "them"}.
+          </span>
+        </div>
+      ) : null}
       <div className="eyebrow">Spot checks and reconciliations</div>
       {rows.length === 0 ? (
         <Empty icon="clipboard" title="No counts sent in yet" />

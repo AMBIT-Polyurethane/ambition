@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSession } from "@/lib/session";
 import { HUB_LOCKED_MSG, can, canReceive, hubAllows } from "@/lib/access";
 import { kickSync } from "@/lib/inventory/sync";
@@ -122,11 +123,19 @@ export async function submitCount(form: FormData) {
     const { data: c } = await s.supabase.from("inventory_counts").select("branch_id").eq("id", id).maybeSingle<{ branch_id: string }>();
     if (c) kickSync(c.branch_id, "count matched");
   }
+  const archived = data === "approved" ? await archivedBy(s.supabase, id) : "";
   done(
     `/inventory/counts/${id}`,
     "msg",
-    matched ? "Sent in. Everything matched what the app had, so it was approved automatically." : "Sent in. An admin will check the differences and approve them.",
+    matched ? `Sent in. Everything matched what the app had, so it was approved automatically.${archived}` : "Sent in. An admin will check the differences and approve them.",
   );
+}
+
+/** 0159: the waiting spot checks a full count's approval archived (one time per location), for the message. */
+async function archivedBy(db: SupabaseClient, countId: number) {
+  const { count } = await db.from("inventory_counts").select("id", { count: "exact", head: true }).eq("archived_by_count", countId);
+  const n = Number(count ?? 0);
+  return n ? ` ${n} spot ${n === 1 ? "check that was" : "checks that were"} still waiting ${n === 1 ? "was" : "were"} archived: the full count replaced ${n === 1 ? "it" : "them"}.` : "";
 }
 
 /** Admin: approve (differences go into stock and onto the spreadsheet) or reject. */
@@ -145,14 +154,15 @@ async function review(form: FormData, approve: boolean) {
   if (!s?.profile || s.profile.role !== "admin") return;
   const id = Number(form.get("id"));
   const note = String(form.get("note") ?? "").trim().slice(0, 500);
-  const { data: count } = await s.supabase.from("inventory_counts").select("branch_id").eq("id", id).maybeSingle<{ branch_id: string }>();
+  const { data: count } = await s.supabase.from("inventory_counts").select("branch_id, kind").eq("id", id).maybeSingle<{ branch_id: string; kind: string }>();
   const { data, error } = await s.supabase.rpc("count_review", { p_count: id, p_approve: approve, p_note: note || null });
   if (error) done(`/inventory/counts/${id}`, "err", error.message);
   if (approve && count) kickSync(count.branch_id, "count approved");
+  const archived = approve && count?.kind === "reconcile" ? await archivedBy(s.supabase, id) : "";
   done(
     `/inventory/counts/${id}`,
     "msg",
-    approve ? `Approved. ${Number(data)} ${Number(data) === 1 ? "difference is" : "differences are"} now in stock.` : "Not approved. Stock wasn't changed.",
+    approve ? `Approved. ${Number(data)} ${Number(data) === 1 ? "difference is" : "differences are"} now in stock.${archived}` : "Not approved. Stock wasn't changed.",
   );
 }
 

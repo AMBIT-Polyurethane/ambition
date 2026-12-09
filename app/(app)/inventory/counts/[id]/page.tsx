@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { CircleAlert, CircleCheck, Pencil } from "lucide-react";
+import { Archive, CircleAlert, CircleCheck, Pencil } from "lucide-react";
 import { requireActive } from "@/lib/session";
 import { can, hubAllows } from "@/lib/access";
 import { dateShort, dateTime } from "@/lib/format";
@@ -40,6 +40,7 @@ const STATUS: Record<string, { label: string; pill: string }> = {
   submitted: { label: "Waiting for approval", pill: "pill warn" },
   approved: { label: "Approved", pill: "pill ok" },
   rejected: { label: "Not approved", pill: "pill grey" },
+  archived: { label: "Archived", pill: "pill grey" },
 };
 const n = (v: number | null) => (v === null ? "–" : String(Number(v)));
 
@@ -66,8 +67,35 @@ export default async function CountPage({ params, searchParams }: { params: Prom
   const countedLines = lines.filter((l) => l.counted_qty !== null);
   const off = countedLines.filter((l) => Number(l.counted_qty) !== Number(l.system_qty ?? 0));
   const net = off.reduce((a, l) => a + Number(l.counted_qty) - Number(l.system_qty ?? 0), 0);
+  // 0159: one time per location, approving the full count archives the spot checks still waiting there.
+  let armed = false;
+  let fullRunning = false;
+  let willArchive = 0;
+  if (admin && count.status === "submitted") {
+    const [{ data: once }, { data: rec }] = await Promise.all([
+      supabase.from("count_full_override").select("used_at").eq("branch_id", count.branch_id).maybeSingle<{ used_at: string | null }>(),
+      supabase.from("inventory_counts").select("id").eq("branch_id", count.branch_id).eq("kind", "reconcile").in("status", ["open", "submitted"]).limit(1),
+    ]);
+    armed = !!once && !once.used_at;
+    fullRunning = (rec ?? []).length > 0;
+    if (armed && !spot) {
+      // The spot checks this approval archives: waiting ones whose item(s) this count counted.
+      const counted = new Set(countedLines.map((l) => l.product_id));
+      const { data: waiting } = await supabase
+        .from("inventory_counts")
+        .select("id, lines:inventory_count_lines(product_id, counted_qty)")
+        .eq("branch_id", count.branch_id)
+        .eq("kind", "spot")
+        .eq("status", "submitted");
+      willArchive = ((waiting ?? []) as { id: number; lines: { product_id: string; counted_qty: number | null }[] }[]).filter((w) =>
+        w.lines.every((l) => l.counted_qty === null || counted.has(l.product_id)),
+      ).length;
+    }
+  }
+  // A spot check with a difference waits while the full count is going on (approving it then would count it twice).
+  const held = spot && armed && fullRunning && off.length > 0;
   // Admins can fix a counted number while the count waits for approval.
-  const canFix = admin && count.status === "submitted";
+  const canFix = admin && count.status === "submitted" && !held;
   const auto = count.reviewed_by_name === "AMBIT A.I.";
 
   return (
@@ -79,7 +107,9 @@ export default async function CountPage({ params, searchParams }: { params: Prom
         {branch?.name ?? count.branch_id}
         {count.started_by_name && !spot ? ` · started by ${count.started_by_name}, ${dateTime(count.started_at)}` : ""}
         {count.submitted_at ? ` · sent in by ${count.submitted_by_name ?? ""}, ${dateTime(count.submitted_at)}` : ""}
-        {count.reviewed_at
+        {count.reviewed_at && count.status === "archived"
+          ? ` · archived ${dateTime(count.reviewed_at)}`
+          : count.reviewed_at
           ? auto
             ? ` · approved automatically, ${dateTime(count.reviewed_at)}`
             : ` · ${count.status === "approved" ? "approved" : "reviewed"} by ${count.reviewed_by_name ?? ""}, ${dateTime(count.reviewed_at)}`
@@ -117,12 +147,33 @@ export default async function CountPage({ params, searchParams }: { params: Prom
             </div>
           </div>
 
-          {admin && count.status === "submitted" ? (
+          {held ? (
+            <div className="alert info small" role="status">
+              <Archive size={18} style={{ flex: "none", marginTop: 1 }} />
+              <span>
+                A full inventory count is going on at {branch?.name ?? "this location"}. When it&apos;s approved, this spot check is archived automatically
+                (one time only), so there&apos;s nothing to do here. Its difference isn&apos;t added, because the full count replaces it.
+              </span>
+            </div>
+          ) : admin && count.status === "submitted" ? (
             <section className="card col" style={{ gap: 10, borderColor: "var(--warn)" }}>
               <b>Approve these counts?</b>
               <span className="small muted">
                 Approving changes stock by each difference below (spray foam lot by lot, as an Adj on the lot) and records who counted it. Anything picked up since the count is already taken into account.
               </span>
+              {armed && spot ? (
+                <span className="small muted">
+                  <b>Or skip it:</b> when {branch?.name ?? "this location"}&apos;s full inventory count is approved, every spot check still waiting there is archived
+                  automatically (one time only).
+                </span>
+              ) : null}
+              {armed && !spot && willArchive > 0 ? (
+                <span className="small">
+                  <b>One time only:</b> approving this also archives the {willArchive} spot {willArchive === 1 ? "check" : "checks"} still waiting at{" "}
+                  {branch?.name ?? "this location"}. {willArchive === 1 ? "Its difference isn't" : "Their differences aren't"} added, because this count replaces{" "}
+                  {willArchive === 1 ? "it" : "them"}.
+                </span>
+              ) : null}
               <span className="small muted">
                 A number counted wrong (a display item missed, digits swapped)? Tap <b>Edit count</b> next to the item and type the right number first. If it then matches the app, it&apos;s approved automatically.
               </span>
