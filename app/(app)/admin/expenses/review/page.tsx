@@ -21,7 +21,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   if (!/^[0-9a-f-]{36}$/i.test(uid)) notFound();
 
   const [{ data: who }, data, { data: hist }, { data: staffRows }] = await Promise.all([
-    supabase.from("profiles").select("id, full_name, email, job_role, branch_id, demo").eq("id", uid).maybeSingle(),
+    supabase.from("profiles").select("id, full_name, email, job_role, branch_id").eq("id", uid).maybeSingle(),
     loadMonth(supabase, uid, month),
     supabase.from("expense_reports").select("month, status, total").eq("user_id", uid).order("month", { ascending: false }).limit(8),
     supabase.from("profiles").select("id, full_name, email").eq("status", "active").in("role", ["employee", "admin"]).order("full_name"),
@@ -42,9 +42,9 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       <div className="row between wrap" style={{ gap: 10 }}>
         <div className="col" style={{ gap: 2 }}>
           <b style={{ fontSize: 20 }}>
-            {name} {who.demo ? <span className="pill grey" style={{ fontSize: 10, verticalAlign: 3 }}>Demo employee</span> : null}
+            {name}
           </b>
-          <span className="small muted">{who.demo ? "Made up for the demo: can't sign in, gets no email" : (who.email as string)}</span>
+          <span className="small muted">{who.email as string}</span>
         </div>
         <span className={`pill ${badge.tone}`}>{badge.text}</span>
       </div>
