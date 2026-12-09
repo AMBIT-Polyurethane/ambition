@@ -7095,6 +7095,10 @@ body:has(.adc) { background: #f4f4f2; }
 .cw-sum span { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--s1); }
 .cw-sum b { font-size: 20px; display: block; }
 .cw-li { width: 100%; border: 0; background: transparent; color: inherit; cursor: pointer; }
+/* The item list: SKU + lot on one line, the group and name under it (each cut short with … when too long). */
+.cw-li .grow { display: flex; flex-direction: column; gap: 2px; }
+.cw-li .grow > .ellipsis, .cw-li .tiny { display: block; }
+.cw-li .tiny { flex: none; }
 .cw-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--s3); flex: none; }
 .cw-dot.ok { background: var(--ok); }
 .cw-dot.warn { background: var(--warn); }
