@@ -5,6 +5,7 @@ import { battR, isFoamKind, newLine, type QLine, type QOption, type QProduct, ty
 import { chartFor, wallFramings } from "@/lib/ops/coverage";
 import { starterProducts } from "@/lib/ops/seed";
 import type { OpsSettings } from "@/lib/ops/defaults";
+import { assemblyFor, assemblyOf } from "@/lib/takeoff/assemblies";
 
 // AMBIT-OPS quotes: loading them, and turning a takeoff into quote lines.
 
@@ -260,7 +261,11 @@ function productFor(material: string | null, r: number | null, products: QProduc
   }
 }
 
-/** Quote lines from a takeoff: one per measured item, in its work area, with the right product picked. */
+/**
+ * Quote lines from a takeoff, in their work areas with the right product picked: ONE line per assembly and depth
+ * (all the exterior walls at 3.5" are one line, whatever their heights; the roof line's 4/12 and 2/12 parts are
+ * one line). Different depths, R-values, framing or products stay separate lines (2x4 and 2x6 walls).
+ */
 export async function linesFromTakeoff(supabase: SupabaseClient, takeoffId: string, products: QProduct[], settings: Pick<OpsSettings, "work_areas" | "waste_pct">) {
   const [{ data: s }, { data: i }, { data: m }] = await Promise.all([
     supabase.from("takeoff_sheets").select("*").eq("takeoff_id", takeoffId),
@@ -272,15 +277,25 @@ export async function linesFromTakeoff(supabase: SupabaseClient, takeoffId: stri
   const codes = settings.work_areas.map((a) => a.code);
   const out: QLine[] = [];
   const skipped: string[] = [];
+  // Each new line's group name (see groupLines).
+  const labels = new Map<string, string>();
   for (const raw of (i ?? []) as TItem[]) {
     const it: TItem = { ...raw, thickness_in: n(raw.thickness_in), height_ft: n(raw.height_ft), pitch: n(raw.pitch), deduct_sqft: Number(raw.deduct_sqft ?? 0) };
     const t = itemTotals(it, marks, sheets);
     const r = rOf(it.r_value);
     const p = productFor(it.material, r, products);
     const area = it.area_code && codes.includes(it.area_code) ? it.area_code : guessArea(it.name, it.kind, codes);
+    // What the line is called once its items are put together: the assembly ("Exterior walls"), else the item's
+    // name without its height or pitch ("Roof line · 4/12" -> "Roof line").
+    const asm = assemblyFor(it);
+    const group = (asm ? assemblyOf(asm)?.label : null) ?? (it.name.split(" · ")[0].trim() || it.name);
+    const push = (l: QLine) => {
+      labels.set(l.id, group);
+      out.push(l);
+    };
     if (it.kind === "count") {
       if (!t.count) continue;
-      out.push(newLine({ id: crypto.randomUUID(), kind: "other", measure: "each", name: it.name, qty: t.count, area_code: area, takeoff_item_id: it.id, sort: out.length }));
+      push(newLine({ id: crypto.randomUUID(), kind: "other", measure: "each", name: it.name, qty: t.count, area_code: area, takeoff_item_id: it.id, sort: out.length }));
       continue;
     }
     if (!t.sqft) {
@@ -290,13 +305,13 @@ export async function linesFromTakeoff(supabase: SupabaseClient, takeoffId: stri
     // Priced with the Cost HUB on the takeoff (0136): the same package, product or service on the quote.
     const ref = (raw as { cost_ref?: { kind?: string; id?: string } | null }).cost_ref;
     if (ref?.id && ref.kind === "package") {
-      out.push(newLine({ id: crypto.randomUUID(), kind: "package", package_id: ref.id, name: (it.name || "Package").slice(0, 160), area_code: area, measure: "sqft", sqft: Math.round(t.sqft), takeoff_item_id: it.id, sort: out.length }));
+      push(newLine({ id: crypto.randomUUID(), kind: "package", package_id: ref.id, name: (it.name || "Package").slice(0, 160), area_code: area, measure: "sqft", sqft: Math.round(t.sqft), takeoff_item_id: it.id, sort: out.length }));
       continue;
     }
     const refP = ref?.id ? products.find((x) => x.id === ref.id) ?? null : null;
     if (refP && !isFoamKind(refP.kind)) {
       const walls = it.kind === "linear" && refP.kind === "blown";
-      out.push(
+      push(
         newLine({
           id: crypto.randomUUID(),
           kind: refP.kind,
@@ -317,7 +332,7 @@ export async function linesFromTakeoff(supabase: SupabaseClient, takeoffId: stri
     const chart = kind === "blown" ? chartFor(p?.coverage_key) : null;
     const walls = kind === "blown" && it.kind === "linear";
     const framing = walls ? (it.thickness_in && it.thickness_in >= 5 ? "2x6" : "2x4") : null;
-    out.push(
+    push(
       newLine({
         id: crypto.randomUUID(),
         kind,
@@ -335,7 +350,32 @@ export async function linesFromTakeoff(supabase: SupabaseClient, takeoffId: stri
       }),
     );
   }
-  return { lines: out, skipped };
+  return { lines: groupLines(out, labels), skipped };
+}
+
+/**
+ * One line per assembly and depth: lines with the same assembly, product (or package), depth, R-value, framing,
+ * measure and work area become one, their square feet (or counts) added up.
+ */
+function groupLines(lines: QLine[], labels: Map<string, string>): QLine[] {
+  const out: QLine[] = [];
+  const by = new Map<string, QLine>();
+  for (const l of lines) {
+    const label = labels.get(l.id) ?? l.name;
+    const key = [label, l.kind, l.product_id ?? "", l.package_id ?? "", l.depth_in ?? "", l.r_value ?? "", l.framing ?? "", l.measure, l.area_code ?? ""].join("|");
+    const had = by.get(key);
+    if (!had) {
+      // The line takes the group's name: "Exterior walls: ambi-seal 5.0 open cell foam".
+      const tail = l.name.includes(": ") ? l.name.slice(l.name.indexOf(": ")) : "";
+      const named = { ...l, name: `${label}${tail}`.slice(0, 160), sort: out.length };
+      by.set(key, named);
+      out.push(named);
+      continue;
+    }
+    if (l.sqft !== null && l.sqft !== undefined) had.sqft = (had.sqft ?? 0) + l.sqft;
+    if (l.qty !== null && l.qty !== undefined) had.qty = (had.qty ?? 0) + l.qty;
+  }
+  return out;
 }
 
 /** For AMBIT staff takeoffs (no contractor product library): AMBIT's foam sets and fiberglass, as products. */
