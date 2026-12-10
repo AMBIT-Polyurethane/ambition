@@ -120,6 +120,20 @@ export class Workbook {
     });
   }
 
+  /**
+   * Are some rows of this range hidden (a filter on, or rows hidden by hand)? Microsoft can't insert rows into a
+   * filtered list. null when Microsoft won't say. Never fatal.
+   */
+  async someRowsHidden(sheet: string, address: string): Promise<boolean | null> {
+    try {
+      const r = await graph<{ rowHidden: boolean | null }>(`${this.base}/worksheets(${quote(sheet)})/range(address='${address}')?$select=rowHidden`, { headers: this.headers });
+      // false: none hidden. true: all hidden. null: some hidden and some not.
+      return r?.rowHidden === false ? false : true;
+    } catch {
+      return null;
+    }
+  }
+
   /** Writes a block of cells starting at (row, col). Values are entered as if typed. */
   async write(sheet: string, row: number, col: number, values: unknown[][]) {
     const width = Math.max(...values.map((v) => v.length));

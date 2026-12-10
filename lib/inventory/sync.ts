@@ -80,6 +80,8 @@ export type SyncSummary = {
   duplicates: string[];
   lots?: number;
   lot_issues?: string[];
+  /** 0160: something the sync couldn't do this time (everything else still synced), for Admin > Inventory. */
+  warnings?: string[];
 };
 
 export type SyncResult = { branch: string; ok: boolean; skipped?: string; error?: string; summary?: SyncSummary };
@@ -199,7 +201,8 @@ export async function syncBranch(branch: string, opts: { force?: boolean; why?: 
         const summary = result.summary ? mergeSummary(result.summary, one) : one;
         await db
           .from("inventory_sheets")
-          .update({ last_ok_at: new Date().toISOString(), last_error: null, last_summary: summary })
+          // A warning (rows it couldn't add, say) stays on Admin > Inventory until it's sorted out.
+          .update({ last_ok_at: new Date().toISOString(), last_error: summary.warnings?.length ? summary.warnings.join(" ").slice(0, 500) : null, last_summary: summary })
           .eq("branch_id", branch);
         result = { branch, ok: true, summary };
       } catch (e) {
@@ -235,6 +238,7 @@ function mergeSummary(a: SyncSummary, b: SyncSummary): SyncSummary {
     sheet_closed: a.sheet_closed + b.sheet_closed,
     full: a.full || b.full,
     lot_issues: [...new Set([...(a.lot_issues ?? []), ...(b.lot_issues ?? [])])],
+    warnings: [...new Set([...(a.warnings ?? []), ...(b.warnings ?? [])])],
   };
 }
 
@@ -345,7 +349,7 @@ async function runOnce(db: SupabaseClient, cfg: Cfg): Promise<SyncSummary> {
       sum.items = count.items.length;
     }
     // Items added to this location in the app (0116): their rows go onto the COUNT SHEET first.
-    if (await addAppItems(db, wb, countTab, countGrid, count, branch, productId, log)) {
+    if (await addAppItems(db, wb, countTab, countGrid, count, branch, productId, sum, log)) {
       countGrid = await wb.used(countTab);
       count = parseCountSheet(countGrid);
       itemByKey = new Map(count.items.map((i) => [i.key, i]));
@@ -605,6 +609,7 @@ async function addAppItems(
   count: CountSheet,
   branch: string,
   productId: Map<string, string>,
+  sum: SyncSummary,
   log: (kind: string, message: string, sku?: string | null, before?: number | null, after?: number | null, by?: string) => void,
 ): Promise<number> {
   const { data, error } = await db
@@ -663,7 +668,15 @@ async function addAppItems(
       const f = formulaText(g, at - 1, col);
       if (f && cells[col - 1] === "") cells[col - 1] = shiftFormula(f, 1);
     }
-    await wb.insertDown(tab, `A${at}:${colLetter(width)}${at}`);
+    // 0160: a row Microsoft won't insert (the list is filtered, say) never stops the rest of the sync. The item
+    // stays waiting (it's already on the location's list in the app) and goes on once the sheet allows it.
+    try {
+      await wb.insertDown(tab, `A${at}:${colLetter(width)}${at}`);
+    } catch (e) {
+      const waiting = plan.slice(plan.findIndex((x) => x.a === a)).map((x) => x.a.sku);
+      await countSheetWarning(db, wb, tab, count, lastItemRow, waiting, e, sum, log);
+      return added;
+    }
     await wb.write(tab, at, 1, [cells]);
     await db.from("inventory").update({ add_to_sheet: false, on_sheet: true, sheet_row: at, synced_on_hand: a.on_hand, updated_at: new Date().toISOString() })
       .eq("branch_id", branch).eq("product_id", a.product_id);
@@ -671,6 +684,32 @@ async function addAppItems(
     added++;
   }
   return added;
+}
+
+/**
+ * 0160: new rows couldn't go onto the COUNT SHEET. Says why (most often a filter left on: Microsoft can't insert
+ * rows into a filtered list) on Admin > Inventory, and in the log once a day, not every 2 minutes.
+ */
+async function countSheetWarning(
+  db: SupabaseClient,
+  wb: Workbook,
+  tab: string,
+  count: CountSheet,
+  lastRow: number,
+  skus: string[],
+  e: unknown,
+  sum: SyncSummary,
+  log: (kind: string, message: string, sku?: string | null, before?: number | null, after?: number | null, by?: string) => void,
+) {
+  const hidden = await wb.someRowsHidden(tab, `A${count.headerRow + 1}:A${Math.max(lastRow, count.headerRow + 1)}`);
+  const list = skus.join(", ");
+  const msg = hidden
+    ? `The ${tab} is filtered (some rows are hidden), so new items can't be added to it yet: ${list}. Clear the filter (Data > Clear, or Select All in the column's filter) and they go on within 2 minutes. Everything else keeps syncing.`
+    : `Couldn't add ${list} to the ${tab} (${e instanceof Error ? e.message : String(e)}). Everything else keeps syncing; the app tries again every 2 minutes.`;
+  sum.warnings = [...(sum.warnings ?? []), msg];
+  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const { count: said } = await db.from("inventory_log").select("id", { count: "exact", head: true }).eq("kind", "error").eq("message", msg).gte("at", since);
+  if (!said) log("error", msg, null, null, null, "AMBIT A.I.");
 }
 
 /** Header text of each COUNT SHEET column, lower case. */
@@ -736,7 +775,12 @@ async function addCountRows(
     try {
       await wb.insertDown(tab, `${colLetter(first)}${r}:${colLetter(last)}${r}`);
     } catch (e) {
-      // Never stops the sync. Said once a day, not every run.
+      // Never stops the sync. Said once a day, not every run. A filtered list (0160) says so.
+      const lastRow = Math.max(count.headerRow + 1, ...count.items.map((i) => i.row));
+      if (await wb.someRowsHidden(tab, `A${count.headerRow + 1}:A${lastRow}`)) {
+        await countSheetWarning(db, wb, tab, count, lastRow, [sku], e, sum, log);
+        return 0;
+      }
       const msg = `Couldn't add a COUNT SHEET row for ${sku} (${e instanceof Error ? e.message : String(e)}). Insert a row under ${w.sib.sku} and fill it in like that row, with SKU ${sku} and its Description; the app adds the formulas.`;
       const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
       const { count: said } = await db.from("inventory_log").select("id", { count: "exact", head: true }).eq("sku", sku).like("message", "Couldn't add a COUNT SHEET row%").gte("at", since);
