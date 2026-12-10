@@ -634,3 +634,61 @@ export function priceLines(lines: QLine[], products: Map<string, QProduct>, s: P
     };
   });
 }
+
+// ------------------------------------------------------------------ alike lines: one line per assembly and depth
+/** The assembly a line is for, from its name: "Roof line · 4/12: ambi-seal 5.0" is "Roof line". */
+export function assemblyLabel(name: string): string {
+  const n = (name ?? "").trim();
+  const dot = n.indexOf(" · ");
+  if (dot > 0) return n.slice(0, dot).trim();
+  const colon = n.indexOf(": ");
+  return colon > 0 ? n.slice(0, colon).trim() : n;
+}
+
+/** Lines that are the same work: same assembly, product (or package), depth, R-value, framing, measure, work area,
+ *  waste and pricing (the same margin, a price per sq ft, or typed dollar amounts). Custom entries and credits never. */
+function alikeKey(l: QLine, label: string): string | null {
+  if (l.kind === "custom" || l.kind === "credit" || !label) return null;
+  const psf = psfOf(l);
+  const pricing = psf !== null ? `psf:${psf}` : l.price_locked ? "$" : `m:${l.margin_pct ?? ""}`;
+  return [label.toLowerCase(), l.option_id ?? "", l.kind, l.product_id ?? "", l.package_id ?? "", l.service_id ?? "", l.depth_in ?? "", l.r_value ?? "", l.framing ?? "", l.measure, l.area_code ?? "", l.waste_pct ?? "", pricing].join("|");
+}
+
+const addN = (a: number | null | undefined, b: number | null | undefined) => (a === null || a === undefined ? b ?? null : b === null || b === undefined ? a : Math.round((Number(a) + Number(b)) * 100) / 100);
+
+/**
+ * Alike lines as one line (it keeps the first one's place, id, wording and pricing): the square feet, linear feet,
+ * counts and hours added up, and typed dollar amounts too. A combined line is named for its assembly
+ * ("Roof line: ambi-seal 5.0 open cell foam"); renameAll names every line that way (a takeoff coming in).
+ */
+export function combineAlike(lines: QLine[], labelOf: (l: QLine) => string = (l) => assemblyLabel(l.name), renameAll = false): { lines: QLine[]; merged: number; groups: { label: string; count: number }[] } {
+  const keyed = lines.map((l) => {
+    const label = labelOf(l);
+    return { l, label, key: alikeKey(l, label) };
+  });
+  const count = new Map<string, number>();
+  for (const x of keyed) if (x.key) count.set(x.key, (count.get(x.key) ?? 0) + 1);
+  const out: QLine[] = [];
+  const by = new Map<string, QLine>();
+  let merged = 0;
+  for (const { l, label, key } of keyed) {
+    const had = key ? by.get(key) : undefined;
+    if (had) {
+      merged++;
+      had.sqft = addN(had.sqft, l.sqft);
+      had.lf = addN(had.lf, l.lf);
+      had.qty = addN(had.qty, l.qty);
+      had.hours = addN(had.hours, l.hours);
+      if (had.price_locked && psfOf(had) === null) had.price = Math.round((had.price + l.price) * 100) / 100;
+      had.attach_docs = !!had.attach_docs || !!l.attach_docs;
+      continue;
+    }
+    const many = key ? (count.get(key) ?? 0) > 1 : false;
+    const tail = l.name.includes(": ") ? l.name.slice(l.name.indexOf(": ")) : "";
+    const line = key && (many || renameAll) ? { ...l, name: `${label}${tail}`.slice(0, 160) } : { ...l };
+    if (key) by.set(key, line);
+    out.push(line);
+  }
+  const groups = [...count.entries()].filter(([, n]) => n > 1).map(([k, n]) => ({ label: keyed.find((x) => x.key === k)!.label, count: n }));
+  return { lines: out, merged, groups };
+}

@@ -41,6 +41,7 @@ import {
   priceLines,
   psfOf,
   quoteTotals,
+  combineAlike,
   discountName,
   surchargeName,
   type QLine,
@@ -607,6 +608,19 @@ export function QuoteEditor(props: {
 
   // ---------------------------------------------------------------- what's on screen
   const optLines = priced.filter((l) => l.option_id === optId);
+  // Lines from a takeoff that are the same assembly at the same depth (quotes from before takeoffs came in grouped,
+  // or two takeoffs pulled into one option): one click makes each one line.
+  const isTo = (l: QLine) => l.option_id === optId && !!l.takeoff_item_id;
+  const alike = readOnly || status === "signed" ? null : combineAlike(lines.filter(isTo));
+  const combineOpt = () => {
+    touch();
+    setLines((ls) => {
+      const r = combineAlike(ls.filter(isTo));
+      const keep = new Map(r.lines.map((l) => [l.id, l]));
+      return ls.flatMap((l) => (isTo(l) ? (keep.has(l.id) ? [keep.get(l.id)!] : []) : [l]));
+    });
+    setOpen(null);
+  };
   const addons = priced.filter((l) => l.option_id === null);
   const byArea = (list: QLine[]) => {
     const order = [...workAreas.map((a) => a.code), null];
@@ -1398,6 +1412,14 @@ export function QuoteEditor(props: {
               </div>
             ) : opt.note ? <span className="small muted">{opt.note}</span> : null}
 
+            {alike && alike.merged ? (
+              <div className="alert warn small q-alike">
+                <span className="grow">
+                  Same assembly and depth on more than one line: {alike.groups.map((g) => `${g.label} (${g.count})`).join(", ")}. Each should be one line.
+                </span>
+                <button type="button" className="btn sm dark" style={{ flex: "none" }} onClick={combineOpt}>Combine them</button>
+              </div>
+            ) : null}
             {style === "lump" ? renderLump() : optLines.length ? section(optLines) : <div className="q-empty small muted">No work in {opt.name} yet. Add a line, a package or pull in a takeoff.</div>}
 
             {!readOnly ? (

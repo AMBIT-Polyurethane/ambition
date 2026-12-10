@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { itemTotals, type TItem, type TMark, type TSheet } from "@/lib/takeoff/calc";
-import { battR, isFoamKind, newLine, type QLine, type QOption, type QProduct, type QuoteParams } from "@/lib/ops/quote-calc";
+import { assemblyLabel, battR, combineAlike, isFoamKind, newLine, type QLine, type QOption, type QProduct, type QuoteParams } from "@/lib/ops/quote-calc";
 import { chartFor, wallFramings } from "@/lib/ops/coverage";
 import { starterProducts } from "@/lib/ops/seed";
 import type { OpsSettings } from "@/lib/ops/defaults";
@@ -366,24 +366,8 @@ export async function linesFromTakeoff(supabase: SupabaseClient, takeoffId: stri
  * measure and work area become one, their square feet (or counts) added up.
  */
 function groupLines(lines: QLine[], labels: Map<string, string>): QLine[] {
-  const out: QLine[] = [];
-  const by = new Map<string, QLine>();
-  for (const l of lines) {
-    const label = labels.get(l.id) ?? l.name;
-    const key = [label, l.kind, l.product_id ?? "", l.package_id ?? "", l.depth_in ?? "", l.r_value ?? "", l.framing ?? "", l.measure, l.area_code ?? ""].join("|");
-    const had = by.get(key);
-    if (!had) {
-      // The line takes the group's name: "Exterior walls: ambi-seal 5.0 open cell foam".
-      const tail = l.name.includes(": ") ? l.name.slice(l.name.indexOf(": ")) : "";
-      const named = { ...l, name: `${label}${tail}`.slice(0, 160), sort: out.length };
-      by.set(key, named);
-      out.push(named);
-      continue;
-    }
-    if (l.sqft !== null && l.sqft !== undefined) had.sqft = (had.sqft ?? 0) + l.sqft;
-    if (l.qty !== null && l.qty !== undefined) had.qty = (had.qty ?? 0) + l.qty;
-  }
-  return out;
+  // The line takes the group's name: "Exterior walls: ambi-seal 5.0 open cell foam".
+  return combineAlike(lines, (l) => labels.get(l.id) ?? assemblyLabel(l.name), true).lines.map((l, i) => ({ ...l, sort: i }));
 }
 
 /** For AMBIT staff takeoffs (no contractor product library): AMBIT's foam sets and fiberglass, as products. */
