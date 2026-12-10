@@ -20,8 +20,9 @@ export async function createTakeoff(form: FormData) {
   const name = clip(form.get("name"), 120);
   if (!name) redirect("/takeoff?err=" + encodeURIComponent("Give the takeoff a name (the project or job)."));
   const due = clip(form.get("due"), 10);
-  // A contractor's takeoff goes in their workspace (AMBIT staff helping one choose it with "ops").
-  const inWs = Boolean(s.ws) && (!s.staff || form.get("ops") === "1");
+  // A contractor's takeoff goes in their workspace; so does one AMBIT staff start while helping a contractor,
+  // unless they switched to AMBIT's own takeoffs ("ops" = 0).
+  const inWs = Boolean(s.ws) && (!s.staff || form.get("ops") !== "0");
   const lead = clip(form.get("lead_id"), 40);
   const cust = clip(form.get("ops_customer_id"), 40);
   // Started from a template: everything in it is copied (plans, shapes, quantities), no AI needed.

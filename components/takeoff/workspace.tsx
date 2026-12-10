@@ -2132,7 +2132,7 @@ export function TakeoffWorkspace(props: {
     <div className="to-ws">
       {/* ------------------------------------------------ top bar */}
       <header className="to-top">
-        <Link href="/takeoff" className="to-back" aria-label="All takeoffs">
+        <Link href={props.staff && !props.ops ? "/takeoff?ops=0" : "/takeoff"} className="to-back" aria-label="All takeoffs">
           <ChevronLeft size={18} />
           <span>Takeoffs</span>
         </Link>

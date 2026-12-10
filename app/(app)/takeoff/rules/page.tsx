@@ -38,7 +38,8 @@ const FILTERS = [
 export default async function RulesPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const a = await requireTakeoff();
-  const ops = sp.ops === "1" && Boolean(a.ws);
+  // Staff inside a contractor's workspace see that contractor's rules unless they asked for AMBIT's (?ops=0).
+  const ops = Boolean(a.ws) && (sp.ops === "1" || (a.staff && sp.ops !== "0"));
   const scope = rulesScope(a, ops);
   const { rules, corrections } = await loadTeaching(a.supabase, scope);
   let lq = a.supabase

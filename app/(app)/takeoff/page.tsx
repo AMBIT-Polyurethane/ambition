@@ -35,8 +35,11 @@ const FILTERS = [
 export default async function TakeoffListPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const { supabase, ws, staff } = await requireTakeoff();
-  // A contractor sees their workspace's takeoffs; AMBIT staff see AMBIT's (or, helping a contractor, theirs with ?ops=1).
-  const inWs = Boolean(ws) && (!staff || sp.ops === "1");
+  // A contractor sees their workspace's takeoffs. AMBIT staff helping a contractor (View as contractor) see that
+  // contractor's, unless they switch to AMBIT's own (?ops=0); not helping anyone, AMBIT's.
+  const inWs = Boolean(ws) && (!staff || sp.ops !== "0");
+  // Staff inside a contractor's workspace: which list they picked goes along on every link and form.
+  const opsV = staff && ws ? (inWs ? "1" : "0") : null;
   const f = FILTERS.some((x) => x.id === sp.f) ? sp.f! : "all";
   const q = (sp.q ?? "").trim().slice(0, 80);
   let query = supabase
@@ -72,6 +75,14 @@ export default async function TakeoffListPage({ searchParams }: { searchParams: 
         back={inWs ? "/ops/quotes" : "/ops"}
         right={<Link href={`/takeoff/rules${inWs && staff ? "?ops=1" : ""}`} className="btn sm dark"><BookOpen size={15} /> AI rules</Link>}
       />
+      {opsV ? (
+        <div className="alert info small" role="status">
+          <span className="grow">
+            {inWs ? <>You&apos;re looking at <b>{ws!.brand}</b>&apos;s takeoffs (you&apos;re in their AMBIT-OPS).</> : <>You&apos;re looking at <b>AMBIT&apos;s own</b> takeoffs.</>}
+          </span>
+          <Link href={inWs ? "/takeoff?ops=0" : "/takeoff"} className="linkbtn small" style={{ whiteSpace: "nowrap" }}>{inWs ? "Show AMBIT's" : `Back to ${ws!.brand}'s`}</Link>
+        </div>
+      ) : null}
       {sp.msg ? <div className="alert ok" role="status"><CircleCheck size={18} style={{ flex: "none", marginTop: 1 }} /><span>{sp.msg}</span></div> : null}
       {sp.err ? <div className="alert err" role="alert"><CircleAlert size={18} style={{ flex: "none", marginTop: 1 }} /><span>{sp.err}</span></div> : null}
       {error ? <div className="alert warn small">Run supabase/migrations/0019_takeoff.sql in Supabase first (SQL Editor).</div> : null}
@@ -85,7 +96,7 @@ export default async function TakeoffListPage({ searchParams }: { searchParams: 
           </span>
         </summary>
         <form action={createTakeoff} className="to-new-form">
-          {inWs ? <input type="hidden" name="ops" value="1" /> : null}
+          {inWs ? <input type="hidden" name="ops" value="1" /> : opsV ? <input type="hidden" name="ops" value="0" /> : null}
           <label className="field">
             <span className="label">Project or job name</span>
             <input className="input" name="name" required maxLength={120} placeholder="Smith Residence" autoComplete="off" />
@@ -124,11 +135,11 @@ export default async function TakeoffListPage({ searchParams }: { searchParams: 
           <input className="input" type="search" name="q" defaultValue={q} placeholder="Search jobs, customers, addresses" aria-label="Search takeoffs" />
         </div>
         {f !== "all" ? <input type="hidden" name="f" value={f} /> : null}
-        {inWs && staff ? <input type="hidden" name="ops" value="1" /> : null}
+        {opsV ? <input type="hidden" name="ops" value={opsV} /> : null}
       </form>
       <div className="chips" role="tablist" aria-label="Show">
         {FILTERS.map((x) => (
-          <Link key={x.id} href={`/takeoff?f=${x.id}${q ? `&q=${encodeURIComponent(q)}` : ""}${inWs && staff ? "&ops=1" : ""}`} className={`chip${x.id === f ? " on" : ""}`} role="tab" aria-selected={x.id === f}>
+          <Link key={x.id} href={`/takeoff?f=${x.id}${q ? `&q=${encodeURIComponent(q)}` : ""}${opsV ? `&ops=${opsV}` : ""}`} className={`chip${x.id === f ? " on" : ""}`} role="tab" aria-selected={x.id === f}>
             {x.label}
           </Link>
         ))}
@@ -148,7 +159,7 @@ export default async function TakeoffListPage({ searchParams }: { searchParams: 
                   <b className="ellipsis">{x.template_name || x.name}</b>
                   <span className="tiny faint">{x.takeoff_sheets[0]?.count ?? 0} sheets · {x.takeoff_items[0]?.count ?? 0} items · saved {dateShort(x.updated_at)}</span>
                 </div>
-                <Link href={`/takeoff?template=${x.id}${inWs && staff ? "&ops=1" : ""}#new`} className="btn sm">Use</Link>
+                <Link href={`/takeoff?template=${x.id}${opsV ? `&ops=${opsV}` : ""}#new`} className="btn sm">Use</Link>
                 <Link href={`/takeoff/${x.id}`} className="btn sm dark">Open</Link>
                 <form action={deleteTemplate}>
                   <input type="hidden" name="id" value={x.id} />
