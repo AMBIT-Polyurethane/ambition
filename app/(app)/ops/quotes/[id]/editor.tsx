@@ -56,7 +56,7 @@ import type { LaborRate, ProductCategory, WorkArea } from "@/lib/ops/defaults";
 import { addressLine } from "@/lib/ops/crm";
 import { dateShort, dateTime } from "@/lib/format";
 import { Submit } from "@/components/forms";
-import { approveQuote, copyQuote, deletePackage, deleteQuote, saveQuote, savePackage, sendQuote, setBidStyle, takeoffLines, type QuoteFields, type QuoteRow } from "../actions";
+import { approveQuote, attachReport, copyQuote, deletePackage, deleteQuote, saveQuote, savePackage, sendQuote, setBidStyle, takeoffLines, type QuoteFields, type QuoteRow } from "../actions";
 import { makeJob, markSold } from "../../schedule/actions";
 
 type Customer = { id: string; name: string; phone: string | null; email: string | null; kind: string; price_level: string; tax_exempt: boolean; properties: { id: string; label: string | null; street: string | null; city: string | null; state: string | null; zip: string | null }[] };
@@ -200,6 +200,9 @@ export function QuoteEditor(props: {
   const [soldOpen, setSoldOpen] = useState(false);
   const [pkgOpen, setPkgOpen] = useState(false);
   const [toOpen, setToOpen] = useState(false);
+  // The takeoff report attached for the customer (0162).
+  const [report, setReport] = useState<{ id: string | null; measures: boolean }>({ id: q.report_takeoff_id ?? null, measures: q.report_measures !== false });
+  const [reportOpen, setReportOpen] = useState(false);
   const [packages, setPackages] = useState(props.packages);
   const [status, setStatus] = useState(q.status);
   const [link, setLink] = useState(props.link);
@@ -1421,6 +1424,20 @@ export function QuoteEditor(props: {
               </button>
             ) : null}
             <a className="btn sm dark" href={`/ops/quotes/${q.id}/pdf?style=${style}`} target="_blank" rel="noopener noreferrer"><FileDown size={15} /> PDF{style === "lump" ? " (lump sum)" : ""}</a>
+            {report.id ? (
+              <div className="q-report">
+                <span className="small">
+                  <Layers size={14} style={{ verticalAlign: -2 }} /> Takeoff report attached:{" "}
+                  <b>{props.takeoffs.find((t) => t.id === report.id)?.name ?? "a takeoff"}</b>
+                </span>
+                <div className="row wrap" style={{ gap: 8 }}>
+                  <a className="btn sm dark" href={`/ops/quotes/${q.id}/report`} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /> See it</a>
+                  {props.can.edit ? <button type="button" className="btn sm dark" onClick={() => setReportOpen(true)}>Change</button> : null}
+                </div>
+              </div>
+            ) : props.can.edit ? (
+              <button type="button" className="btn sm dark" onClick={() => setReportOpen(true)}><Layers size={15} /> Attach a takeoff report</button>
+            ) : null}
             {props.can.order ? (
               <Link className="btn sm dark" href={`/ops/materials?quote=${q.id}&option=${signed && q.signed_option_id ? q.signed_option_id : optId}`}>
                 <ShoppingCart size={15} /> Create material order
@@ -1562,6 +1579,19 @@ export function QuoteEditor(props: {
             <Link href="/takeoff" className="btn sm dark"><Ruler size={15} /> Start a takeoff</Link>
           </div>
         </div>
+      ) : null}
+      {reportOpen ? (
+        <ReportDialog
+          quoteId={q.id}
+          takeoffs={props.takeoffs}
+          own={q.takeoff_id}
+          current={report}
+          onClose={() => setReportOpen(false)}
+          onDone={(r) => {
+            setReport(r);
+            setReportOpen(false);
+          }}
+        />
       ) : null}
       {soldOpen ? (
         <SoldDialog
@@ -2292,6 +2322,72 @@ function NewAreaDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (a:
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
         </div>
       </form>
+    </div>
+  );
+}
+
+/** Attach a takeoff's color-coded report to the quote (0162): the customer opens it from their proposal. */
+function ReportDialog({
+  quoteId,
+  takeoffs,
+  own,
+  current,
+  onClose,
+  onDone,
+}: {
+  quoteId: string;
+  takeoffs: { id: string; name: string; customer: string | null; updated_at: string }[];
+  /** The takeoff this quote's lines came from, if any (it's listed first). */
+  own: string | null;
+  current: { id: string | null; measures: boolean };
+  onClose: () => void;
+  onDone: (r: { id: string | null; measures: boolean }) => void;
+}) {
+  const list = [...takeoffs].sort((a, b) => (a.id === own ? -1 : b.id === own ? 1 : 0));
+  const [pick, setPick] = useState<string | null>(current.id ?? own ?? list[0]?.id ?? null);
+  const [measures, setMeasures] = useState(current.measures);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const save = async (id: string | null) => {
+    setBusy(true);
+    setErr(null);
+    const r = await attachReport(quoteId, id, measures);
+    setBusy(false);
+    if (!r.ok) return setErr(r.error);
+    onDone({ id, measures });
+  };
+  return (
+    <div className="ops-modal" role="dialog" aria-modal="true" aria-label="Attach a takeoff report" onClick={busy ? undefined : onClose}>
+      <div className="ops-modal-card col" style={{ gap: 12 }} onClick={(e) => e.stopPropagation()}>
+        <div className="row between"><b>Attach a takeoff report</b><button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
+        <span className="small muted">
+          Your customer gets a button on their proposal that opens the color-coded report: the insulated surfaces on the elevations and the 3D envelope,
+          with your company&apos;s name on it. (Paint the elevations in the takeoff first.)
+        </span>
+        {list.length ? (
+          <div className="q-to-pick" role="radiogroup" aria-label="Takeoff">
+            {list.map((t) => (
+              <button key={t.id} type="button" role="radio" aria-checked={pick === t.id} className={pick === t.id ? "on" : ""} onClick={() => setPick(t.id)}>
+                <span className="col tight grow" style={{ minWidth: 0 }}>
+                  <b className="ellipsis">{t.name}</b>
+                  <span className="tiny faint ellipsis">{[t.id === own ? "this quote's takeoff" : null, t.customer, `updated ${dateShort(t.updated_at)}`].filter(Boolean).join(" · ")}</span>
+                </span>
+                {pick === t.id ? <Check size={16} /> : null}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span className="small muted">No takeoffs yet.</span>
+        )}
+        <label className="check small"><input type="checkbox" checked={measures} onChange={(e) => setMeasures(e.target.checked)} /> Also list what was measured (square feet and lengths)</label>
+        {err ? <div className="alert err small" role="alert"><span>{err}</span></div> : null}
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button type="button" className="btn" disabled={!pick || busy} onClick={() => void save(pick)}>{busy ? "Saving…" : current.id ? "Save" : "Attach"}</button>
+          {pick ? <a className="btn dark" href={`/takeoff/${pick}/report`} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} /> Look at it first</a> : null}
+          {current.id ? <button type="button" className="btn ghost danger-text" disabled={busy} onClick={() => void save(null)}>Remove it</button> : null}
+          {!list.length ? <Link href="/takeoff" className="btn dark"><Ruler size={15} /> Start a takeoff</Link> : null}
+        </div>
+      </div>
     </div>
   );
 }

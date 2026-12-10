@@ -381,3 +381,13 @@ async function productDocs(supabase: Awaited<ReturnType<typeof requireOps>>["sup
   }
   return out;
 }
+
+/** Attach a takeoff's color-coded report to the quote for the customer (0162), or take it off (takeoff null). */
+export async function attachReport(quoteId: string, takeoffId: string | null, measures: boolean): Promise<{ ok: true; name: string } | { ok: false; error: string }> {
+  const { supabase } = await requireOps(opsCan.quote);
+  if (!UUID.test(quoteId) || (takeoffId !== null && !UUID.test(takeoffId))) return { ok: false, error: "Pick a takeoff." };
+  const { data, error } = await supabase.rpc("ops_quote_attach_report", { p_quote: quoteId, p_takeoff: takeoffId, p_measures: measures });
+  if (error) return { ok: false, error: /ops_quote_attach_report|function/i.test(error.message) ? "Attaching a takeoff report needs database update 0162 first." : error.message };
+  revalidatePath(`/ops/quotes/${quoteId}`);
+  return { ok: true, name: String(data ?? "") };
+}

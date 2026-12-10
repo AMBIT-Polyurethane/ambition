@@ -25,7 +25,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
     supabase.from("ops_customers").select("id, name, phone, email, kind, price_level, tax_exempt, properties:ops_properties(id, label, street, city, state, zip)").eq("id", q.customer_id).maybeSingle(),
     q.lead_id ? supabase.from("ops_leads").select("id, number, title, stage").eq("id", q.lead_id).maybeSingle() : Promise.resolve({ data: null }),
     supabase.from("ops_packages").select("id, name, lines").eq("company_id", ws.company.id).order("name"),
-    supabase.from("takeoffs").select("id, name, customer, updated_at").eq("ops_company_id", ws.company.id).order("updated_at", { ascending: false }).limit(30),
+    supabase.from("takeoffs").select("id, name, customer, updated_at").eq("ops_company_id", ws.company.id).eq("is_template", false).order("updated_at", { ascending: false }).limit(100),
     q.status === "signed" ? supabase.from("ops_jobs").select("id, number").eq("quote_id", q.id).maybeSingle() : Promise.resolve({ data: null }),
     loadCostBook(supabase, ws.company.id).catch(() => null),
     loadServices(supabase, ws.company.id).catch(() => []),

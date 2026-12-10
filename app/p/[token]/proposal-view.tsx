@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, CircleCheck, Clock, Eraser, FileDown, FileText, Mail, Phone } from "lucide-react";
+import { Check, CircleCheck, Clock, Eraser, FileDown, FileText, Layers, Mail, Phone } from "lucide-react";
 import { groupByArea, isExpired, isLump, scopeText, type Proposal } from "@/lib/ops/proposal";
 import { declineProposal, signProposal } from "./actions";
 
@@ -151,6 +151,17 @@ export function ProposalView({ p, token, logo, docs }: { p: Proposal; token: str
               );
             })}
         </section>
+      ) : null}
+
+      {q.report ? (
+        <a className="prop-report" href={`/p/${token}/report`} target="_blank" rel="noopener noreferrer">
+          <span className="prop-report-ic" aria-hidden="true"><Layers size={20} /></span>
+          <span className="col tight grow">
+            <b>Your takeoff report</b>
+            <span className="small muted">The insulated surfaces shown in color on your home&apos;s plans{p.company.name ? `, measured by ${p.company.name}` : ""}.</span>
+          </span>
+          <span className="btn sm">Open</span>
+        </a>
       ) : null}
 
       <section className="prop-total">

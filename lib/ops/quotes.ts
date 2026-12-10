@@ -30,6 +30,9 @@ export type QuoteRow = {
   surcharge_pct?: number | null;
   surcharge_show?: boolean | null;
   surcharge_label?: string | null;
+  /** A takeoff's color-coded report attached for the customer (0162), and whether it lists what was measured. */
+  report_takeoff_id?: string | null;
+  report_measures?: boolean | null;
   intro: string | null;
   terms: string | null;
   valid_until: string | null;

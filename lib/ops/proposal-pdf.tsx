@@ -196,6 +196,11 @@ function ProposalPdf({ p, logo, link }: { p: Proposal; logo: string | null; link
             Sign online: <Link src={link}>{link}</Link>
           </Text>
         ) : null}
+        {link && q.report ? (
+          <Text style={[s.sub, { marginTop: 6, fontSize: 8.2 }]}>
+            Your color-coded takeoff report: <Link src={`${link}/report`}>{`${link}/report`}</Link>
+          </Text>
+        ) : null}
 
         <View style={s.foot} fixed>
           <Text>{p.company.name} · Proposal #{q.number}</Text>

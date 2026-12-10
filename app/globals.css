@@ -2365,6 +2365,13 @@ details.ch-at-box > summary { cursor: pointer; margin-bottom: 8px; }
 .prop-addon { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; border: 1.5px solid var(--line); background: #fff; font-size: 14px; cursor: pointer; }
 .prop-addon.on { border-color: var(--lead-accent, var(--red)); }
 .prop-addon input { width: 20px; height: 20px; accent-color: var(--lead-accent, var(--red)); flex: none; }
+.prop-report { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 14px; border: 1.5px solid var(--line); background: #fff; color: inherit; text-decoration: none; }
+.prop-report:hover { border-color: var(--lead-accent, var(--red)); }
+.prop-report-ic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; flex: none; color: #fff; background: var(--lead-accent, var(--red)); }
+.q-report { display: flex; flex-direction: column; gap: 8px; }
+.q-to-pick { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; }
+.q-to-pick button { display: flex; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--s2); color: var(--text); cursor: pointer; }
+.q-to-pick button.on { border-color: var(--red); }
 .prop-total { display: flex; flex-direction: column; gap: 6px; padding: 16px; border-radius: 16px; background: #fff; border: 1px solid var(--line); }
 .prop-big { font-size: 24px; }
 .prop-sign .check input { accent-color: var(--lead-accent, var(--red)); }

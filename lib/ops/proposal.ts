@@ -55,6 +55,8 @@ export type Proposal = {
     signed_total: number | null;
     declined_at: string | null;
     bid_style?: "lump" | "lines" | null;
+    /** 0162: a color-coded takeoff report is attached (opened at /p/[token]/report). */
+    report?: boolean;
   };
   company: { name: string; logo_path: string | null; phone: string | null; email: string | null; website: string | null; address: string | null; license_no: string | null; color: string | null; show_line_prices: boolean; work_areas: WorkArea[] | null };
   customer: { name: string; email: string | null; phone: string | null } | null;
