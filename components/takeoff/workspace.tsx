@@ -1936,13 +1936,13 @@ export function TakeoffWorkspace(props: {
     if (!ovlDraft?.outline) return;
     setOvlDraft({ ...ovlDraft, copied: true });
     setOvl("paste");
-    flash("ok", "Copied. Open the 1st floor plan, then Paste.");
+    flash("ok", "Copied. Open the sheet to paste it on, then Paste.");
   };
   /** Paste: the 2nd floor lands in the middle of the screen on this sheet (the 1st floor plan), ready to drag. */
   const ovlPaste = () => {
     if (!ovlDraft?.outline || !sheet) return;
     if (sheet.id === ovlDraft.upper) {
-      flash("info", "This is the 2nd floor plan. Open the 1st floor plan, then paste.");
+      flash("info", "This is the sheet you copied it from. Open another sheet, then paste.");
       setOvl("paste");
       return;
     }
@@ -1968,7 +1968,7 @@ export function TakeoffWorkspace(props: {
     if (!overlay) return;
     void saveOverlay({ ...overlay, placed: true, at: new Date().toISOString() });
     setOvl("result");
-    flash("ok", "The 2nd floor is lined up on the 1st floor.");
+    flash("ok", "Placed. Click the purple outline any time to move or delete it.");
   };
   /** Delete the overlay (and anything traced or copied for it). */
   const ovlDelete = () => {
@@ -2277,7 +2277,7 @@ export function TakeoffWorkspace(props: {
               </button>
             );
           })}
-          <button type="button" className={`to-tool${ovl || (overlay && showOvl) ? " on2" : ""}`} onClick={startOverlay} disabled={!sheet} title="2nd floor overlay: trace the 2nd floor's perimeter, copy it, paste it on the 1st floor plan and drag it into place (finds floors over the garage, porches or outdoors)">
+          <button type="button" className={`to-tool${ovl || (overlay && showOvl) ? " on2" : ""}`} onClick={startOverlay} disabled={!sheet} title="Copy a perimeter: trace it on any sheet, copy it, paste it on another sheet (the roof plan, another floor...) and drag it into place">
             <Layers size={16} />
             <span>Overlay</span>
           </button>
@@ -2404,7 +2404,7 @@ export function TakeoffWorkspace(props: {
                     <g className="to-ovl-hit">
                       {hits.map((h, i) => (
                         <polygon key={i} points={h.map((q) => q.join(",")).join(" ")} fill="none" stroke="transparent" strokeWidth={14 / z} style={{ pointerEvents: "stroke", cursor: "pointer" }} onPointerDown={open}>
-                          <title>2nd floor overlay: click to move or delete it</title>
+                          <title>Copied perimeter: click to move or delete it</title>
                         </polygon>
                       ))}
                     </g>
@@ -2634,6 +2634,10 @@ export function TakeoffWorkspace(props: {
             <OverlayPanel
               step={ovl}
               sheetName={sheet?.name || (sheet ? `Page ${sheet.page}` : "")}
+              placedOn={(() => {
+                const lo = overlay ? sheetMap.get(overlay.lower) : null;
+                return lo ? lo.name || `Page ${lo.page}` : null;
+              })()}
               onUpper={Boolean(sheet && ovlDraft && sheet.id === ovlDraft.upper)}
               sqft={(() => {
                 const o = ovlDraft?.outline;
