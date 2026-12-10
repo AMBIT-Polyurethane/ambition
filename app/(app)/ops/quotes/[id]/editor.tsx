@@ -39,6 +39,7 @@ import {
   newLine,
   pct,
   priceLines,
+  psfOf,
   quoteTotals,
   surchargeName,
   type QLine,
@@ -135,6 +136,53 @@ function NumBox({ value, onChange, placeholder, step, label, suffix, disabled, w
             if (t === "" || Number.isFinite(v)) {
               last.current = v;
               onChange(v);
+            }
+          }}
+        />
+        {suffix ? <i>{suffix}</i> : null}
+      </span>
+    </label>
+  );
+}
+
+/** One of a line's linked prices: shows the line's number; while typing, the line follows what's typed. */
+function LinkBox({ label, value, on, onChange, prefix, suffix, digits, placeholder, tone }: { label: string; value: number | null; on: boolean; onChange: (v: number | null) => void; prefix?: string; suffix?: string; digits: number; placeholder?: string; tone?: string }) {
+  const [text, setText] = useState<string | null>(null); // null = not typing: show the line's number
+  const fresh = useRef(false);
+  const fmt = (v: number | null) => (v === null || !Number.isFinite(v) ? "" : v.toLocaleString("en-US", { minimumFractionDigits: digits === 1 ? 0 : digits, maximumFractionDigits: digits }));
+  return (
+    <label className={`field q-num q-link${on ? " on" : ""}${prefix ? " pre" : ""}${tone ? ` ${tone}` : ""}`}>
+      <span className="label">{label}{on ? <em> · set</em> : null}</span>
+      <span className="q-num-in">
+        {prefix ? <b>{prefix}</b> : null}
+        <input
+          className="input sm"
+          inputMode="decimal"
+          value={text ?? fmt(value)}
+          placeholder={placeholder}
+          aria-label={label}
+          onFocus={(e) => {
+            setText(fmt(value));
+            fresh.current = true;
+            e.currentTarget.select();
+          }}
+          onMouseUp={(e) => {
+            if (fresh.current) e.preventDefault(); // keep the whole number selected, so typing replaces it
+            fresh.current = false;
+          }}
+          onChange={(e) => {
+            fresh.current = false;
+            setText(e.target.value);
+            const t = e.target.value.replace(/[$,%\s]/g, "");
+            if (t === "") return onChange(null);
+            const v = Number(t);
+            if (Number.isFinite(v) && v >= 0) onChange(v);
+          }}
+          onBlur={() => setText(null)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.currentTarget.blur();
             }
           }}
         />
@@ -360,14 +408,14 @@ export function QuoteEditor(props: {
   /** A typed price: the line keeps that price and the margin follows it. Empty goes back to the Cost HUB's price. */
   const setPrice = (l: QLine, kind: string, v: number | null) => {
     if (v === null) {
-      if (l.price_locked && kind !== "credit") setLine(l.id, { price_locked: false });
+      if (l.price_locked && kind !== "credit") setLine(l.id, { price_locked: false, rate: null });
       return;
     }
     const amt = Math.max(0, Math.round(v * 100) / 100);
     if (kind === "custom") {
       const n = l.qty && l.qty > 0 ? l.qty : 1;
       setLine(l.id, { qty: n, rate: Math.round((amt / n) * 10000) / 10000 });
-    } else setLine(l.id, { price_locked: true, price: amt });
+    } else setLine(l.id, { price_locked: true, price: amt, rate: null, margin_pct: null });
   };
   /** Save typed wording as the item's (or the quote service's) own wording. */
   const saveWording = (l: QLine, where: "area" | "any" | "service" | "service_new") =>
@@ -575,6 +623,47 @@ export function QuoteEditor(props: {
   const marginCls = (m: number | null) => (m === null ? "" : fields.floor_margin !== null && m < fields.floor_margin - 0.001 ? "bad" : target !== null && m < target - 0.5 ? "mid" : "good");
   const warnings = [...new Set(priced.map((l) => math(l).warn).filter(Boolean) as string[])];
   const signed = status === "signed";
+
+  /**
+   * The line's price three ways: its margin, a dollar amount, or a price per sq ft (when it has square feet). Type
+   * in any one and the other two follow; the one typed is what prices the line (it stays put when the cost or the
+   * square feet change). Empty goes back to the default margin.
+   */
+  const renderPricing = (l: QLine, m: ReturnType<typeof math>) => {
+    const psf = psfOf(l);
+    const hasArea = m.area > 0;
+    const by: "margin" | "price" | "psf" = psf !== null && hasArea ? "psf" : l.price_locked ? "price" : "margin";
+    const own = by !== "margin" || (l.margin_pct !== null && l.margin_pct !== undefined);
+    const back = { price_locked: false, rate: null, margin_pct: null };
+    const byMargin = (v: number | null) => setLine(l.id, v === null ? back : { price_locked: false, rate: null, margin_pct: Math.max(0, Math.min(95, v)) });
+    const byPrice = (v: number | null) => setLine(l.id, v === null ? back : { price_locked: true, rate: null, margin_pct: null, price: Math.max(0, Math.round(v * 100) / 100) });
+    const byPsf = (v: number | null) => {
+      if (v === null) return setLine(l.id, back);
+      const rate = Math.max(0, Math.round(v * 10000) / 10000);
+      setLine(l.id, { price_locked: true, rate, margin_pct: null, price: Math.round(rate * m.area * 100) / 100 });
+    };
+    const note =
+      by === "psf"
+        ? "Priced by your price per sq ft: the price follows the square feet."
+        : by === "price"
+          ? "Priced by your dollar amount: the margin follows it."
+          : own
+            ? "Priced by your margin: the price follows the cost."
+            : `Priced at the default margin${m.margin_used !== null ? ` (${m.margin_used}%)` : ""}. Type in any box to set your own.`;
+    return (
+      <div className="q-link-wrap">
+        <div className="q-row q-link-row">
+          <LinkBox label="Margin" suffix="%" digits={1} value={m.margin} on={by === "margin" && own} tone={marginCls(m.margin)} onChange={byMargin} placeholder={m.margin_used !== null ? String(m.margin_used) : "–"} />
+          <LinkBox label="Price" prefix="$" digits={2} value={m.price} on={by === "price"} onChange={byPrice} />
+          {hasArea ? <LinkBox label="Price per sq ft" prefix="$" digits={2} value={m.per_sqft} on={by === "psf"} onChange={byPsf} /> : null}
+        </div>
+        <div className="row wrap tiny faint" style={{ gap: 8, alignItems: "center" }}>
+          <span>{note}</span>
+          {own ? <button type="button" className="linkbtn tiny" onClick={() => setLine(l.id, back)}>Back to the default margin</button> : null}
+        </div>
+      </div>
+    );
+  };
 
   const renderLine = (l: QLine) => {
     const m = math(l);
@@ -823,29 +912,17 @@ export function QuoteEditor(props: {
               {kind !== "credit" && kind !== "custom" && l.measure !== "hours" && kind !== "removal" && kind !== "package" && kind !== "service" ? (
                 <NumBox label="Waste %" value={l.waste_pct} onChange={(v) => setLine(l.id, { waste_pct: v })} placeholder={`${p?.waste_pct ?? 0} (product)`} width={140} />
               ) : null}
-              {kind !== "credit" && kind !== "custom" && book && !l.price_locked ? (
-                <NumBox label="Margin %" value={l.margin_pct ?? null} onChange={(v) => setLine(l.id, { margin_pct: v === null ? null : Math.max(0, Math.min(95, v)) })} placeholder={l.margin_pct === null || l.margin_pct === undefined ? `${m.margin_used ?? "–"} (default)` : undefined} width={150} />
-              ) : null}
-              {kind !== "credit" && kind !== "custom" ? (
-                <>
-                  <label className="check small" style={{ alignSelf: "flex-end", paddingBottom: 10 }}>
-                    <input type="checkbox" checked={l.price_locked} onChange={(e) => setLine(l.id, { price_locked: e.target.checked, price: m.price })} /> Set my own price
-                  </label>
-                  {l.price_locked ? <NumBox label="Price (margin follows it)" value={l.price} onChange={(v) => setLine(l.id, { price: v ?? 0 })} suffix="$" width={170} /> : null}
-                </>
-              ) : null}
             </div>
-
             <div className="q-math">
               {m.bf ? <span><b>{num(m.bf)}</b> bd ft</span> : null}
               {m.units !== null && m.unit ? <span><b>{num(m.units, 2)}</b> {m.unit}{m.units === 1 ? "" : "s"}</span> : null}
               <span>Materials <b>{money(m.cost_material)}</b></span>
               <span>Labor <b>{money(m.cost_labor)}</b>{m.labor_parts.length > 1 ? <i className="faint"> ({m.labor_parts.map((x) => `${x.name} ${money(x.amount)}`).join(" + ")})</i> : null}</span>
-              <span>Price <b>{money(m.price)}</b></span>
+              {kind === "custom" ? <span>Price <b>{money(m.price)}</b></span> : <span>Cost <b>{money(m.cost_material + m.cost_labor)}</b></span>}
               {m.per_bf ? <span>{money(m.per_bf)}/bd ft</span> : null}
-              {m.per_sqft ? <span>{money(m.per_sqft)}/sq ft</span> : null}
-              {m.margin !== null && kind !== "credit" ? <span className={`q-m ${marginCls(m.margin)}`}>Margin <b>{pct(m.margin)}</b></span> : null}
+              {kind === "custom" && m.margin !== null ? <span className={`q-m ${marginCls(m.margin)}`}>Margin <b>{pct(m.margin)}</b></span> : null}
             </div>
+            {kind !== "credit" && kind !== "custom" ? renderPricing(l, m) : null}
             {m.warn ? (
               <div className="alert warn small">
                 <AlertTriangle size={15} style={{ flex: "none", marginTop: 1 }} />
@@ -984,7 +1061,7 @@ export function QuoteEditor(props: {
     const work = mine.filter((l) => l.kind !== "credit");
     touch();
     if (v === null) {
-      setLines((ls) => ls.map((l) => (l.option_id === optId && l.kind !== "credit" && l.kind !== "custom" ? { ...l, price_locked: false } : l)));
+      setLines((ls) => ls.map((l) => (l.option_id === optId && l.kind !== "credit" && l.kind !== "custom" ? { ...l, price_locked: false, rate: null } : l)));
       return;
     }
     if (!work.length) return;
@@ -1012,7 +1089,7 @@ export function QuoteEditor(props: {
           const n = l.qty && l.qty > 0 ? l.qty : 1;
           return { ...l, qty: n, rate: Math.round((a / n) * 10000) / 10000 };
         }
-        return { ...l, price_locked: true, price: a };
+        return { ...l, price_locked: true, price: a, rate: null };
       }),
     );
   };

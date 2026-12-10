@@ -205,6 +205,14 @@ export function laborOf(rate: LaborRate | undefined, q: { sets: number; area: nu
 export const marginFor = (q: Pick<QuoteParams, "price_level" | "target_margin">, s: Pick<OpsSettings, "builder_margin">) =>
   q.price_level === "builder" && s.builder_margin !== null ? s.builder_margin : q.target_margin;
 
+/**
+ * A line's typed price per sq ft. A line is priced one of three ways, whichever was typed last: its margin
+ * (margin_pct, blank = the default), a dollar amount (price_locked + price), or a price per sq ft (price_locked +
+ * rate; the price follows the square feet). A custom entry's rate is its own (quantity x rate), not this.
+ */
+export const psfOf = (l: Pick<QLine, "kind" | "price_locked" | "rate">): number | null =>
+  l.kind !== "custom" && l.kind !== "credit" && l.price_locked && l.rate !== null && l.rate !== undefined && Number.isFinite(Number(l.rate)) && Number(l.rate) >= 0 ? Number(l.rate) : null;
+
 /** Everything about one line: quantities, cost, and the price at the quote's margin (unless typed in). */
 export function lineMath(l: QLine, p: QProduct | null, s: Pick<OpsSettings, "labor" | "builder_margin">, q: QuoteParams, book?: CostBook | null): LineMath {
   if (l.kind === "custom") return customMath(l);
@@ -292,9 +300,11 @@ export function lineMath(l: QLine, p: QProduct | null, s: Pick<OpsSettings, "lab
   const labor = parts.reduce((a, x) => a + x.amount, 0) * burden;
   const costAll = material + labor;
 
-  const m = marginFor(q, s);
+  const m = l.margin_pct ?? marginFor(q, s);
+  const psf = psfOf(l);
   let price = l.price;
-  if (!l.price_locked && kind !== "credit") price = m !== null && m < 100 ? r2(costAll / (1 - m / 100)) : r2(l.price || 0);
+  if (psf !== null && area > 0 && kind !== "credit") price = r2(psf * area);
+  else if (!l.price_locked && kind !== "credit") price = m !== null && m < 100 ? r2(costAll / (1 - m / 100)) : r2(l.price || 0);
   if (kind === "credit") price = -Math.abs(l.price || 0);
   const margin = price > 0 ? ((price - costAll) / price) * 100 : null;
   if (area && ["foam_oc", "foam_cc", "foam_roof", "foam_other", "blown", "batt", "removal", "coating", "intumescent"].includes(kind)) bits.unshift(`${Math.round(area).toLocaleString("en-US")} sq ft`);
@@ -470,8 +480,10 @@ function hubLineMath(l: QLine, hp: HubProduct | null, book: CostBook, s: Pick<Op
   const labor = parts.reduce((a, x) => a + x.amount, 0) * burden;
   const costAll = material + labor;
   const m = lineMargin(l, itemDefault, q, s);
+  const psf = psfOf(l);
   let price = l.price;
-  if (!l.price_locked) price = m !== null && m < 100 ? r2(costAll / (1 - m / 100)) : r2(l.price || 0);
+  if (psf !== null && area > 0) price = r2(psf * area);
+  else if (!l.price_locked) price = m !== null && m < 100 ? r2(costAll / (1 - m / 100)) : r2(l.price || 0);
   const margin = price > 0 ? ((price - costAll) / price) * 100 : null;
   return {
     area,

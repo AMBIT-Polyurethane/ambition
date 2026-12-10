@@ -7190,3 +7190,14 @@ body:has(.adc) { background: #f4f4f2; }
   .ol-here { bottom: 16px; left: calc(var(--side, 0px) + 16px); }
   .ol-here.up { bottom: 80px; }
 }
+
+/* Quote line: margin, price and price per sq ft, linked (type in any one, the others follow) */
+.q-link-wrap { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--s1); }
+.q-link-row { margin: 0; }
+.q-link { max-width: 160px; }
+.q-link .label em { font-style: normal; color: var(--red-text); font-weight: 700; }
+.q-link.pre .q-num-in .input { padding-left: 22px; }
+.q-link .q-num-in b { position: absolute; left: 10px; font-weight: 400; font-size: 13px; color: var(--text3); pointer-events: none; }
+.q-link.on .input { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); }
+.q-link.bad .input { color: var(--red-text); }
+.q-link.mid .input { color: var(--warn); }
