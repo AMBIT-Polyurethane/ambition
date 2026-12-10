@@ -100,6 +100,9 @@ export type QuoteFields = {
   surcharge_pct?: number | null;
   surcharge_show?: boolean;
   surcharge_label?: string | null;
+  /** 0163: a discount % and the description the customer reads. */
+  discount_pct?: number | null;
+  discount_label?: string | null;
   intro: string | null;
   terms: string | null;
   rep_id: string | null;
@@ -129,10 +132,14 @@ async function persist(id: string, body: { fields?: Partial<QuoteFields>; option
     surcharge_show: body.fields && "surcharge_show" in body.fields ? body.fields.surcharge_show !== false : cur.surcharge_show !== false,
     surcharge_label:
       body.fields && "surcharge_label" in body.fields ? String(body.fields.surcharge_label ?? "").trim().slice(0, 60) || null : cur.surcharge_label ?? null,
+    discount_pct: body.fields && "discount_pct" in body.fields ? clampPct(body.fields.discount_pct, 100) : cur.discount_pct ?? null,
+    discount_label:
+      body.fields && "discount_label" in body.fields ? String(body.fields.discount_label ?? "").trim().slice(0, 80) || null : cur.discount_label ?? null,
     intro: body.fields && "intro" in body.fields ? (body.fields.intro ?? "").slice(0, 4000) || null : cur.intro,
     terms: body.fields && "terms" in body.fields ? (body.fields.terms ?? "").slice(0, 8000) || null : cur.terms,
     rep_id: body.fields && "rep_id" in body.fields ? (body.fields.rep_id && UUID.test(body.fields.rep_id) ? body.fields.rep_id : null) : cur.rep_id,
   };
+  if (f.discount_pct && cur.discount_pct === undefined) return { ok: false, error: "A discount needs database update 0163 first." };
   const options = (body.options ?? []).filter((o) => UUID.test(o.id)).slice(0, 6).map((o, i) => ({ id: o.id, name: String(o.name ?? "").slice(0, 60) || `Option ${i + 1}`, note: o.note ? String(o.note).slice(0, 500) : null, sort: i }));
   const scopes = (body.options ?? []).filter((o) => UUID.test(o.id)).slice(0, 6).map((o) => ({ id: o.id, scope: o.scope ? String(o.scope).slice(0, 8000) : null }));
   if (!options.length) return { ok: false, error: "A quote needs at least one option." };
@@ -306,7 +313,7 @@ export async function copyQuote(f: FormData) {
   const map = new Map(loaded!.options.map((o) => [o.id, crypto.randomUUID()]));
   const options = loaded!.options.map((o) => ({ ...o, id: map.get(o.id)! }));
   const lines = loaded!.lines.map((l) => ({ ...l, id: crypto.randomUUID(), option_id: l.option_id ? map.get(l.option_id) ?? null : null }));
-  const r = await persist(nq!.id, { fields: { surcharge_pct: q.surcharge_pct ?? null, surcharge_show: q.surcharge_show !== false, surcharge_label: q.surcharge_label ?? null }, options, lines });
+  const r = await persist(nq!.id, { fields: { surcharge_pct: q.surcharge_pct ?? null, surcharge_show: q.surcharge_show !== false, surcharge_label: q.surcharge_label ?? null, discount_pct: q.discount_pct ?? null, discount_label: q.discount_label ?? null }, options, lines });
   if (!r.ok) go(`/ops/quotes/${nq!.id}`, "err", r.error ?? "Couldn't copy the lines.");
   revalidatePath("/ops/quotes");
   go(`/ops/quotes/${nq!.id}`, "msg", `Copy of quote #${q.number}. Change what you need, then send it.`);

@@ -91,10 +91,18 @@ export type QuoteParams = {
   surcharge_pct?: number | null;
   surcharge_show?: boolean;
   surcharge_label?: string | null;
+  /**
+   * A discount on the whole quote (a % of the price) with the contractor's own description. It comes off before the
+   * surcharge and the tax and shows on the customer's proposal as its own line. The margin is after it.
+   */
+  discount_pct?: number | null;
+  discount_label?: string | null;
 };
 
 /** The surcharge's name on the proposal ("Surcharge" when it has none). */
 export const surchargeName = (label: string | null | undefined) => (label ?? "").trim() || "Surcharge";
+/** The discount's description on the proposal ("Discount" when it has none). */
+export const discountName = (label: string | null | undefined) => (label ?? "").trim() || "Discount";
 
 export const FOAM_KINDS = ["foam_oc", "foam_cc", "foam_roof", "foam_other"];
 export const isFoamKind = (k: string) => FOAM_KINDS.includes(k);
@@ -504,14 +512,17 @@ function hubLineMath(l: QLine, hp: HubProduct | null, book: CostBook, s: Pick<Op
 }
 
 /** price: the work (and any minimum job charge), before the surcharge. surcharge: its amount. tax: on both. */
-export type OptionTotals = { price: number; surcharge: number; cost: number; margin: number | null; min_adj: number; tax: number; total: number; deposit: number };
-export type AddonTotals = { price: number; surcharge: number; cost: number; tax: number; total: number };
+/** price: before the discount (discount: the amount off). total = price - discount + surcharge + tax. */
+export type OptionTotals = { price: number; discount: number; surcharge: number; cost: number; margin: number | null; min_adj: number; tax: number; total: number; deposit: number };
+export type AddonTotals = { price: number; discount: number; surcharge: number; cost: number; tax: number; total: number };
 export type QuoteTotals = {
   options: Record<string, OptionTotals>;
   addons: Record<string, AddonTotals>;
   below_floor: string[];
   /** The quote's surcharge, when it has one (invoices show it the same way the proposal did). */
   surcharge?: { pct: number; show: boolean; label: string };
+  /** The quote's discount, when it has one (0163). */
+  discount?: { pct: number; label: string };
 };
 
 /** The tax on a line: all of it, or just the materials' share (if labor isn't taxed). */
@@ -528,6 +539,11 @@ export function quoteTotals(options: QOption[], lines: QLine[], q: QuoteParams):
   // The surcharge is a share of the price, taxed like the work it's on.
   const sur = (price: number) => (sp ? r2((price * sp) / 100) : 0);
   if (sp) out.surcharge = { pct: sp, show: q.surcharge_show !== false, label: surchargeName(q.surcharge_label) };
+  // The discount comes off the price first (the surcharge and the tax are on what's left).
+  const dp = Math.min(100, pos(q.discount_pct));
+  const off = (price: number) => (dp ? r2((price * dp) / 100) : 0);
+  const keep = 1 - dp / 100;
+  if (dp) out.discount = { pct: dp, label: discountName(q.discount_label) };
   for (const o of options) {
     const mine = lines.filter((l) => l.option_id === o.id);
     let price = mine.reduce((a, l) => a + l.price, 0);
@@ -540,19 +556,25 @@ export function quoteTotals(options: QOption[], lines: QLine[], q: QuoteParams):
       price += minAdj;
     }
     price = r2(price);
-    const surcharge = sur(price);
-    tax = r2(tax + sur(r2(tax)));
-    const total = r2(price + surcharge + tax);
-    // The margin on the work itself (the surcharge is on top of it).
-    const margin = price > 0 ? ((price - cost) / price) * 100 : null;
-    out.options[o.id] = { price, surcharge, cost: r2(cost), margin, min_adj: minAdj, tax, total, deposit: r2((total * pos(q.deposit_pct)) / 100) };
+    const discount = off(price);
+    const net = r2(price - discount);
+    const surcharge = sur(net);
+    tax = r2(tax * keep);
+    tax = r2(tax + sur(tax));
+    const total = r2(net + surcharge + tax);
+    // The margin on the work itself, after the discount (the surcharge is on top of it).
+    const margin = net > 0 ? ((net - cost) / net) * 100 : null;
+    out.options[o.id] = { price, discount, surcharge, cost: r2(cost), margin, min_adj: minAdj, tax, total, deposit: r2((total * pos(q.deposit_pct)) / 100) };
     if (q.floor_margin !== null && margin !== null && margin < q.floor_margin - 0.0001) out.below_floor.push(o.id);
   }
   for (const l of lines.filter((x) => x.option_id === null)) {
-    const base = taxOf(l.price, l.cost_material, l.cost_labor, q);
-    const surcharge = sur(r2(l.price));
+    const price = r2(l.price);
+    const discount = off(price);
+    const net = r2(price - discount);
+    const base = r2(taxOf(l.price, l.cost_material, l.cost_labor, q) * keep);
+    const surcharge = sur(net);
     const tax = r2(base + sur(base));
-    out.addons[l.id] = { price: r2(l.price), surcharge, cost: r2(l.cost_material + l.cost_labor), tax, total: r2(l.price + surcharge + tax) };
+    out.addons[l.id] = { price, discount, surcharge, cost: r2(l.cost_material + l.cost_labor), tax, total: r2(net + surcharge + tax) };
   }
   return out;
 }

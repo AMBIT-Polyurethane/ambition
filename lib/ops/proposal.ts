@@ -41,11 +41,13 @@ export type Proposal = {
     /**
      * The customer's totals. surcharge (0161): set only when the contractor shows it as its own line; when it's built
      * into the prices, the prices here (and on the lines) already have it and there's no surcharge to show.
+     * discount (0163): its description and %; each price is before it, and its amount is in each option and add-on.
      */
     totals: {
-      options?: Record<string, { price: number; surcharge?: number; tax: number; total: number; deposit: number; min_adj: number }>;
-      addons?: Record<string, { price: number; surcharge?: number; tax: number; total: number }>;
+      options?: Record<string, { price: number; discount?: number; surcharge?: number; tax: number; total: number; deposit: number; min_adj: number }>;
+      addons?: Record<string, { price: number; discount?: number; surcharge?: number; tax: number; total: number }>;
       surcharge?: { pct: number; label: string } | null;
+      discount?: { pct: number; label: string } | null;
     };
     signed_at: string | null;
     signed_name: string | null;

@@ -31,6 +31,9 @@ export type QuoteRow = {
   surcharge_pct?: number | null;
   surcharge_show?: boolean | null;
   surcharge_label?: string | null;
+  /** A discount % with its description (0163), shown on the proposal as its own line. */
+  discount_pct?: number | null;
+  discount_label?: string | null;
   /** A takeoff's color-coded report attached for the customer (0162), and whether it lists what was measured. */
   report_takeoff_id?: string | null;
   report_measures?: boolean | null;
@@ -146,7 +149,7 @@ export function toLine(r: Record<string, unknown>): QLine {
 }
 
 export function quoteParams(
-  q: Pick<QuoteRow, "price_level" | "target_margin" | "floor_margin" | "burden_pct" | "tax_rate" | "tax_labor" | "tax_exempt" | "deposit_pct" | "surcharge_pct" | "surcharge_show" | "surcharge_label">,
+  q: Pick<QuoteRow, "price_level" | "target_margin" | "floor_margin" | "burden_pct" | "tax_rate" | "tax_labor" | "tax_exempt" | "deposit_pct" | "surcharge_pct" | "surcharge_show" | "surcharge_label" | "discount_pct" | "discount_label">,
   s: Pick<OpsSettings, "min_job">,
 ): QuoteParams {
   return {
@@ -162,6 +165,8 @@ export function quoteParams(
     surcharge_pct: n(q.surcharge_pct),
     surcharge_show: q.surcharge_show !== false,
     surcharge_label: q.surcharge_label ?? null,
+    discount_pct: n(q.discount_pct),
+    discount_label: q.discount_label ?? null,
   };
 }
 
@@ -182,6 +187,9 @@ export async function loadQuote(supabase: SupabaseClient, id: string) {
     surcharge_pct: n(q.surcharge_pct),
     surcharge_show: q.surcharge_show !== false,
     surcharge_label: (q.surcharge_label as string | null | undefined) ?? null,
+    // (undefined until database update 0163 adds the columns)
+    discount_pct: "discount_pct" in q ? n(q.discount_pct) : undefined,
+    discount_label: (q.discount_label as string | null | undefined) ?? null,
     signed_total: n(q.signed_total),
   } as QuoteRow;
   return {

@@ -36,6 +36,10 @@ export function ProposalView({ p, token, logo, docs }: { p: Proposal; token: str
   // A surcharge the contractor shows as its own line (0161). Built into the prices, there's nothing to show.
   const surOn = totals.surcharge && totals.surcharge.pct > 0 ? totals.surcharge : null;
   const sur = surOn ? (optTot?.surcharge ?? 0) + addons.reduce((a, id) => a + (totals.addons?.[id]?.surcharge ?? 0), 0) : 0;
+  // A discount (0163): its own line, off the price before the surcharge and the tax.
+  const discOn = totals.discount && totals.discount.pct > 0 ? totals.discount : null;
+  const disc = discOn ? (optTot?.discount ?? 0) + addons.reduce((a, id) => a + (totals.addons?.[id]?.discount ?? 0), 0) : 0;
+  const subtotal = (optTot?.price ?? 0) + addons.reduce((a, id) => a + (totals.addons?.[id]?.price ?? 0), 0);
   const deposit = q.deposit_pct ? Math.round(total * q.deposit_pct) / 100 : 0;
   const addonLines = p.lines.filter((l) => l.option_id === null);
   const showPrices = p.company.show_line_prices;
@@ -165,6 +169,12 @@ export function ProposalView({ p, token, logo, docs }: { p: Proposal; token: str
       ) : null}
 
       <section className="prop-total">
+        {discOn && disc ? (
+          <>
+            <div className="row between small"><span>Subtotal</span><span>{money(subtotal)}</span></div>
+            <div className="row between small prop-disc"><span>{discOn.label} ({discOn.pct}%)</span><span>−{money(disc)}</span></div>
+          </>
+        ) : null}
         {surOn && sur ? <div className="row between small"><span>{surOn.label} ({surOn.pct}%)</span><span>{money(sur)}</span></div> : null}
         {tax ? <div className="row between small"><span>Tax</span><span>{money(tax)}</span></div> : null}
         {q.tax_exempt ? <div className="row between small"><span>Tax</span><span>Exempt</span></div> : null}

@@ -183,10 +183,12 @@ export type Contract = {
 export type JobLineIn = { id: string; name: string; detail: string | null; area_code: string | null; kind: string; price: number; sqft: number | null; qty: number | null; units: number | null; unit: string | null; measure: string | null };
 export type QuoteIn = {
   totals: {
-    options?: Record<string, { total?: number; tax?: number; price?: number; surcharge?: number }>;
-    addons?: Record<string, { total?: number; tax?: number; price?: number; surcharge?: number }>;
+    options?: Record<string, { total?: number; tax?: number; price?: number; surcharge?: number; discount?: number }>;
+    addons?: Record<string, { total?: number; tax?: number; price?: number; surcharge?: number; discount?: number }>;
     /** 0161: the quote's surcharge (shown on the proposal as its own line, or built into the prices). */
     surcharge?: { pct: number; show: boolean; label: string } | null;
+    /** 0163: the quote's discount (its own line, as on the proposal). */
+    discount?: { pct: number; label: string } | null;
   } | null;
   signed_option_id: string | null;
   signed_addons: string[] | null;
@@ -201,18 +203,23 @@ export function contractOf(job: { sold_total: number | null }, lines: JobLineIn[
   let subtotal: number | null = null;
   let tax = 0;
   let surcharge = 0;
+  let discount = 0;
   if (quote?.signed_option_id && quote.totals?.options?.[quote.signed_option_id]) {
-    const parts = [quote.totals.options[quote.signed_option_id], ...(quote.signed_addons ?? []).map((a) => quote.totals?.addons?.[a]).filter(Boolean)] as { total?: number; tax?: number; surcharge?: number }[];
+    const parts = [quote.totals.options[quote.signed_option_id], ...(quote.signed_addons ?? []).map((a) => quote.totals?.addons?.[a]).filter(Boolean)] as { total?: number; tax?: number; surcharge?: number; discount?: number }[];
     subtotal = r2(parts.reduce((s, p) => s + n(p.total) - n(p.tax), 0));
     tax = r2(parts.reduce((s, p) => s + n(p.tax), 0));
     surcharge = r2(parts.reduce((s, p) => s + n(p.surcharge), 0));
+    discount = r2(parts.reduce((s, p) => s + n(p.discount), 0));
   }
   const sur = surcharge && quote?.totals?.surcharge?.pct ? quote.totals.surcharge : null;
   const work = lines.filter((l) => n(l.price) !== 0);
   // A surcharge built into the prices (0161): every line carries its share, as on the customer's proposal.
   const f = sur && !sur.show ? 1 + sur.pct / 100 : 1;
   const value = (l: JobLineIn) => r2(n(l.price) * f);
-  const linesSum = r2(work.reduce((s, l) => s + value(l), 0) + (sur && sur.show ? surcharge : 0));
+  // The discount, as the customer saw it (with a hidden surcharge, its share of the discount too).
+  const disc = discount && quote?.totals?.discount?.pct ? quote.totals.discount : null;
+  const discValue = disc ? r2(discount * f) : 0;
+  const linesSum = r2(work.reduce((s, l) => s + value(l), 0) - discValue + (sur && sur.show ? surcharge : 0));
   if (subtotal === null) {
     subtotal = job.sold_total !== null && job.sold_total !== undefined ? r2(n(job.sold_total)) : linesSum;
     tax = 0;
@@ -226,6 +233,7 @@ export function contractOf(job: { sold_total: number | null }, lines: JobLineIn[
     qty: l.measure === "sqft" && l.sqft ? Number(l.sqft) : l.qty !== null ? Number(l.qty) : null,
     unit: l.measure === "sqft" && l.sqft ? "sq ft" : l.unit,
   }));
+  if (disc) sov.push({ key: "discount", job_line_id: null, name: `${disc.label} (${disc.pct}%)`, detail: null, value: -discValue, qty: null, unit: null });
   // Shown on the proposal as its own line: the same on the invoice.
   if (sur && sur.show) sov.push({ key: "surcharge", job_line_id: null, name: `${sur.label} (${sur.pct}%)`, detail: null, value: surcharge, qty: null, unit: null });
   let adj = r2(subtotal - linesSum);

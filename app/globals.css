@@ -7201,3 +7201,7 @@ body:has(.adc) { background: #f4f4f2; }
 .q-link.on .input { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); }
 .q-link.bad .input { color: var(--red-text); }
 .q-link.mid .input { color: var(--warn); }
+
+/* Quote discount (0163): description and % side by side */
+.q-disc-row { display: flex; gap: 10px; align-items: flex-end; }
+.q-disc-row .field.grow { flex: 1 1 auto; min-width: 0; }

@@ -41,6 +41,7 @@ import {
   priceLines,
   psfOf,
   quoteTotals,
+  discountName,
   surchargeName,
   type QLine,
   type QOption,
@@ -233,6 +234,8 @@ export function QuoteEditor(props: {
     surcharge_pct: q.surcharge_pct ?? null,
     surcharge_show: q.surcharge_show !== false,
     surcharge_label: q.surcharge_label ?? null,
+    discount_pct: q.discount_pct ?? null,
+    discount_label: q.discount_label ?? null,
     intro: q.intro,
     terms: q.terms,
     rep_id: q.rep_id,
@@ -274,6 +277,8 @@ export function QuoteEditor(props: {
       surcharge_pct: fields.surcharge_pct ?? null,
       surcharge_show: fields.surcharge_show !== false,
       surcharge_label: fields.surcharge_label ?? null,
+      discount_pct: fields.discount_pct ?? null,
+      discount_label: fields.discount_label ?? null,
     }),
     [fields, st.min_job],
   );
@@ -1433,6 +1438,12 @@ export function QuoteEditor(props: {
             <div className="q-tot">
               <span>Price</span><b>{money(ot?.price)}</b>
               {ot?.min_adj ? <><span className="tiny faint">incl. minimum job</span><span className="tiny faint">{money(ot.min_adj)}</span></> : null}
+              {ot?.discount ? (
+                <>
+                  <span>{discountName(fields.discount_label)} ({num(fields.discount_pct ?? 0, 2)}%)</span>
+                  <b className="q-disc-amt">−{money(ot.discount)}</b>
+                </>
+              ) : null}
               {ot?.surcharge ? (
                 <>
                   <span>
@@ -1553,6 +1564,20 @@ export function QuoteEditor(props: {
                 </span>
               </div>
             ) : null}
+            <div className="q-disc col" style={{ gap: 8 }}>
+              <div className="q-disc-row">
+                <label className="field grow">
+                  <span className="label">Discount description</span>
+                  <input className="input sm" maxLength={80} disabled={readOnly} value={fields.discount_label ?? ""} placeholder="Veteran discount" onChange={(e) => setF({ discount_label: e.target.value })} />
+                </label>
+                <NumBox label="Discount" value={fields.discount_pct ?? null} onChange={(v) => setF({ discount_pct: v === null ? null : Math.max(0, Math.min(100, v)) })} suffix="%" placeholder="0" disabled={readOnly} width={110} />
+              </div>
+              {fields.discount_pct ? (
+                <span className="tiny faint">
+                  The customer sees &quot;{discountName(fields.discount_label)} ({num(fields.discount_pct, 2)}%)&quot; taken off as its own line, before the tax{ot?.discount ? ` (−${money(ot.discount)} on ${opt.name})` : ""}. Your margin above is after the discount.
+                </span>
+              ) : null}
+            </div>
             <label className="check small"><input type="checkbox" checked={fields.tax_exempt} disabled={readOnly} onChange={(e) => setF({ tax_exempt: e.target.checked })} /> Customer is tax exempt</label>
             <label className="check small"><input type="checkbox" checked={fields.tax_labor} disabled={readOnly || fields.tax_exempt} onChange={(e) => setF({ tax_labor: e.target.checked })} /> Tax labor too (not just materials)</label>
             <label className="field">
