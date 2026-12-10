@@ -14,6 +14,12 @@ export async function proposalForQuote(supabase: SupabaseClient, ws: Workspace, 
     const p = proposalOf(data);
     if (p) return { p, token: q.public_token };
   }
+  // 0161: exactly what the customer will get (a hidden surcharge spread over the prices, no costs).
+  const { data: mine, error: me } = await supabase.rpc("ops_quote_proposal", { p_quote: id });
+  if (!me) {
+    const p = proposalOf(mine);
+    if (p) return { p, token: null };
+  }
   const [{ data: cust }, { data: prop }] = await Promise.all([
     supabase.from("ops_customers").select("name, email, phone").eq("id", q.customer_id).maybeSingle(),
     q.property_id ? supabase.from("ops_properties").select("street, city, state, zip").eq("id", q.property_id).maybeSingle() : Promise.resolve({ data: null }),

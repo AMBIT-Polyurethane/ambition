@@ -38,7 +38,15 @@ export type Proposal = {
     tax_rate: number | null;
     tax_exempt: boolean;
     deposit_pct: number | null;
-    totals: { options?: Record<string, { price: number; tax: number; total: number; deposit: number; min_adj: number }>; addons?: Record<string, { price: number; tax: number; total: number }> };
+    /**
+     * The customer's totals. surcharge (0161): set only when the contractor shows it as its own line; when it's built
+     * into the prices, the prices here (and on the lines) already have it and there's no surcharge to show.
+     */
+    totals: {
+      options?: Record<string, { price: number; surcharge?: number; tax: number; total: number; deposit: number; min_adj: number }>;
+      addons?: Record<string, { price: number; surcharge?: number; tax: number; total: number }>;
+      surcharge?: { pct: number; label: string } | null;
+    };
     signed_at: string | null;
     signed_name: string | null;
     signature: string | null;

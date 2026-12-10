@@ -84,7 +84,17 @@ export type QuoteParams = {
   tax_exempt: boolean;
   deposit_pct: number | null;
   min_job: number | null;
+  /**
+   * A surcharge on the whole quote (a % of the price). Shown: its own line on the customer's proposal. Not shown:
+   * built into the prices the customer sees. Taxed like the work it's on.
+   */
+  surcharge_pct?: number | null;
+  surcharge_show?: boolean;
+  surcharge_label?: string | null;
 };
+
+/** The surcharge's name on the proposal ("Surcharge" when it has none). */
+export const surchargeName = (label: string | null | undefined) => (label ?? "").trim() || "Surcharge";
 
 export const FOAM_KINDS = ["foam_oc", "foam_cc", "foam_roof", "foam_other"];
 export const isFoamKind = (k: string) => FOAM_KINDS.includes(k);
@@ -481,9 +491,16 @@ function hubLineMath(l: QLine, hp: HubProduct | null, book: CostBook, s: Pick<Op
   };
 }
 
-export type OptionTotals = { price: number; cost: number; margin: number | null; min_adj: number; tax: number; total: number; deposit: number };
-export type AddonTotals = { price: number; cost: number; tax: number; total: number };
-export type QuoteTotals = { options: Record<string, OptionTotals>; addons: Record<string, AddonTotals>; below_floor: string[] };
+/** price: the work (and any minimum job charge), before the surcharge. surcharge: its amount. tax: on both. */
+export type OptionTotals = { price: number; surcharge: number; cost: number; margin: number | null; min_adj: number; tax: number; total: number; deposit: number };
+export type AddonTotals = { price: number; surcharge: number; cost: number; tax: number; total: number };
+export type QuoteTotals = {
+  options: Record<string, OptionTotals>;
+  addons: Record<string, AddonTotals>;
+  below_floor: string[];
+  /** The quote's surcharge, when it has one (invoices show it the same way the proposal did). */
+  surcharge?: { pct: number; show: boolean; label: string };
+};
 
 /** The tax on a line: all of it, or just the materials' share (if labor isn't taxed). */
 function taxOf(price: number, mat: number, lab: number, q: QuoteParams) {
@@ -495,6 +512,10 @@ function taxOf(price: number, mat: number, lab: number, q: QuoteParams) {
 /** Option totals, add-on totals, and which options are under the lowest margin. */
 export function quoteTotals(options: QOption[], lines: QLine[], q: QuoteParams): QuoteTotals {
   const out: QuoteTotals = { options: {}, addons: {}, below_floor: [] };
+  const sp = Math.min(100, pos(q.surcharge_pct));
+  // The surcharge is a share of the price, taxed like the work it's on.
+  const sur = (price: number) => (sp ? r2((price * sp) / 100) : 0);
+  if (sp) out.surcharge = { pct: sp, show: q.surcharge_show !== false, label: surchargeName(q.surcharge_label) };
   for (const o of options) {
     const mine = lines.filter((l) => l.option_id === o.id);
     let price = mine.reduce((a, l) => a + l.price, 0);
@@ -507,15 +528,19 @@ export function quoteTotals(options: QOption[], lines: QLine[], q: QuoteParams):
       price += minAdj;
     }
     price = r2(price);
-    tax = r2(tax);
-    const total = r2(price + tax);
+    const surcharge = sur(price);
+    tax = r2(tax + sur(r2(tax)));
+    const total = r2(price + surcharge + tax);
+    // The margin on the work itself (the surcharge is on top of it).
     const margin = price > 0 ? ((price - cost) / price) * 100 : null;
-    out.options[o.id] = { price, cost: r2(cost), margin, min_adj: minAdj, tax, total, deposit: r2((total * pos(q.deposit_pct)) / 100) };
+    out.options[o.id] = { price, surcharge, cost: r2(cost), margin, min_adj: minAdj, tax, total, deposit: r2((total * pos(q.deposit_pct)) / 100) };
     if (q.floor_margin !== null && margin !== null && margin < q.floor_margin - 0.0001) out.below_floor.push(o.id);
   }
   for (const l of lines.filter((x) => x.option_id === null)) {
-    const tax = taxOf(l.price, l.cost_material, l.cost_labor, q);
-    out.addons[l.id] = { price: r2(l.price), cost: r2(l.cost_material + l.cost_labor), tax, total: r2(l.price + tax) };
+    const base = taxOf(l.price, l.cost_material, l.cost_labor, q);
+    const surcharge = sur(r2(l.price));
+    const tax = r2(base + sur(base));
+    out.addons[l.id] = { price: r2(l.price), surcharge, cost: r2(l.cost_material + l.cost_labor), tax, total: r2(l.price + surcharge + tax) };
   }
   return out;
 }

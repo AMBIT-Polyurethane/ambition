@@ -33,6 +33,9 @@ export function ProposalView({ p, token, logo, docs }: { p: Proposal; token: str
   const addTax = addons.reduce((a, id) => a + (totals.addons?.[id]?.tax ?? 0), 0);
   const total = (optTot?.total ?? 0) + addTot;
   const tax = (optTot?.tax ?? 0) + addTax;
+  // A surcharge the contractor shows as its own line (0161). Built into the prices, there's nothing to show.
+  const surOn = totals.surcharge && totals.surcharge.pct > 0 ? totals.surcharge : null;
+  const sur = surOn ? (optTot?.surcharge ?? 0) + addons.reduce((a, id) => a + (totals.addons?.[id]?.surcharge ?? 0), 0) : 0;
   const deposit = q.deposit_pct ? Math.round(total * q.deposit_pct) / 100 : 0;
   const addonLines = p.lines.filter((l) => l.option_id === null);
   const showPrices = p.company.show_line_prices;
@@ -151,6 +154,7 @@ export function ProposalView({ p, token, logo, docs }: { p: Proposal; token: str
       ) : null}
 
       <section className="prop-total">
+        {surOn && sur ? <div className="row between small"><span>{surOn.label} ({surOn.pct}%)</span><span>{money(sur)}</span></div> : null}
         {tax ? <div className="row between small"><span>Tax</span><span>{money(tax)}</span></div> : null}
         {q.tax_exempt ? <div className="row between small"><span>Tax</span><span>Exempt</span></div> : null}
         <div className="row between"><b>Total</b><b className="prop-big">{money(signed ? q.signed_total : total)}</b></div>

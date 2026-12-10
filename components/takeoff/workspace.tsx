@@ -46,7 +46,7 @@ import { PrescanDialog } from "@/components/takeoff/prescan";
 import type { ScanResult } from "@/lib/takeoff/prescan";
 import { AiReadDialog, AiSheetCard, AlertsTab, type RunState } from "@/components/takeoff/ai-panel";
 import { checkAlert, garageCheckAi, paintElevationAi, readSheetAi, readTileAi, reconcileAi, saveSheetAi, setTakeoffBuilder, type ReadInput, type ReadResult } from "@/app/(app)/takeoff/ai-actions";
-import { isElevation, paintColor, painted, readPaint, takenAssemblies } from "@/lib/takeoff/paint";
+import { PAINT_KEYS, PAINT_LABEL, isElevation, paintColor, paintColorKey, painted, readPaint, takenAssemblies, type PaintKey, type SheetPaint } from "@/lib/takeoff/paint";
 import { ASSEMBLIES, assemblyFor, assemblyOf, colorOf, type AssemblyKey } from "@/lib/takeoff/assemblies";
 import { readSetup, setupLines, setupMaterial, slabTaken, type TakeoffSetup } from "@/lib/takeoff/setup";
 import { SKIP_LABEL, isTucked, triage, type SkipReason } from "@/lib/takeoff/triage";
@@ -108,7 +108,7 @@ export type TakeoffInfo = {
   overlay?: unknown;
 };
 
-type Tool = "select" | "pan" | "scale" | "area" | "linear" | "count" | "cutout" | "overlay";
+type Tool = "select" | "pan" | "scale" | "area" | "linear" | "count" | "cutout" | "overlay" | "paint";
 type View = { z: number; x: number; y: number };
 type Toast = { kind: "ok" | "err" | "info"; text: string } | null;
 type Draft = Partial<TItem> & { id?: string };
@@ -129,7 +129,9 @@ type Change =
   | { t: "editItem"; id: string; before: ItemFields; after: ItemFields }
   | { t: "scale"; before: SheetScale[]; after: SheetScale[] }
   /** AI shapes accepted (ai: false) or put back to unchecked. */
-  | { t: "flagMarks"; ids: string[]; before: boolean; after: boolean };
+  | { t: "flagMarks"; ids: string[]; before: boolean; after: boolean }
+  /** An elevation's painted highlights fixed by hand (a picture for the report: nothing is measured from it). */
+  | { t: "paint"; sheet: string; before: SheetPaint | null; after: SheetPaint | null };
 type Step = { label: string; changes: Change[] };
 const HISTORY = 60;
 
@@ -155,6 +157,8 @@ function invert(c: Change): Change {
       return { t: "scale", before: c.after, after: c.before };
     case "flagMarks":
       return { t: "flagMarks", ids: c.ids, before: c.after, after: c.before };
+    case "paint":
+      return { t: "paint", sheet: c.sheet, before: c.after, after: c.before };
   }
 }
 
@@ -177,6 +181,9 @@ const TOOLS: { id: Tool; label: string; key: string; icon: LucideIcon; hint: str
   { id: "count", label: "Count", key: "C", icon: CircleDot, hint: "Click each one." },
   { id: "cutout", label: "Cutout", key: "X", icon: Scissors, hint: "Trace an area to take out of the selected area item (stairwells, open to below)." },
 ];
+
+/** Drawing a highlight on an elevation (the report's picture): not a measured shape. */
+const PAINT_TOOL = { id: "paint" as Tool, label: "Highlight", key: "", icon: Paintbrush, hint: "Click each corner of the highlight. Click the first corner again or press Enter to close it. Hold Shift for straight lines. It's only a picture: no footage changes." };
 
 /** Tracing an outline for the floor overlay (0135): not a measured shape. */
 const OVERLAY_TOOL = { id: "overlay" as Tool, label: "Overlay", key: "", icon: Layers, hint: "Click each corner of the outline. Click the first corner again or press Enter to close it. Hold Shift for straight lines." };
@@ -349,6 +356,13 @@ export function TakeoffWorkspace(props: {
   // The envelope painted on the elevations (0135).
   const [showPaint, setShowPaint] = useState(true);
   const [painting, setPainting] = useState<string | null>(null);
+  // Fixing the painted highlights by hand: the selected highlight, what's being drawn, and the one-time
+  // "this is only a picture" note (asked once each time the takeoff is opened).
+  const [paintSel, setPaintSel] = useState<number | null>(null);
+  const [paintKind, setPaintKind] = useState<PaintKey | null>(null);
+  const [paintNote, setPaintNote] = useState<null | (() => void)>(null);
+  const paintOk = useRef(false);
+  const paintDrag = useRef<{ idx: number; vi: number; before: SheetPaint; moved: boolean; inserted: boolean } | null>(null);
   const [setupSaving, setSetupSaving] = useState(false);
   const afterSetup = useRef<(() => void) | null>(null);
   const [showTucked, setShowTucked] = useState(false);
@@ -617,6 +631,12 @@ export function TakeoffWorkspace(props: {
         if (error) setMarks((m) => m.map((x) => (ids.has(x.id) ? { ...x, ai: c.before } : x)));
         break;
       }
+      case "paint": {
+        setSheets((l) => l.map((x) => (x.id === c.sheet ? { ...x, paint: c.after } : x)));
+        ({ error } = await supabase.from("takeoff_sheets").update({ paint: c.after }).eq("id", c.sheet));
+        if (error) setSheets((l) => l.map((x) => (x.id === c.sheet ? { ...x, paint: c.before } : x)));
+        break;
+      }
       case "scale": {
         const by = new Map(c.after.map((x) => [x.id, x]));
         setSheets((s) => s.map((x) => (by.has(x.id) ? { ...x, ...by.get(x.id)! } : x)));
@@ -720,6 +740,15 @@ export function TakeoffWorkspace(props: {
   };
 
   const finish = () => {
+    if (tool === "paint") {
+      if (draft.length >= 3) addFace(draft.map((q) => [round2(q[0]), round2(q[1])] as Pt));
+      else if (draft.length) flash("info", "A highlight needs at least 3 corners.");
+      setDraft([]);
+      hist.current.draftRedo = [];
+      setTool("select");
+      setPaintKind(null);
+      return;
+    }
     if (tool === "overlay") {
       if (draft.length >= 3) overlayShape(draft);
       else if (draft.length) flash("info", "An outline needs at least 3 corners.");
@@ -791,7 +820,11 @@ export function TakeoffWorkspace(props: {
   const pickTool = (id: Tool) => {
     setTool(id);
     setDraft([]);
-    if (id !== "select") setSelMark(null);
+    if (id !== "paint") setPaintKind(null);
+    if (id !== "select") {
+      setSelMark(null);
+      setPaintSel(null);
+    }
     if (id === "scale") flash("info", "Click both ends of a dimension you know, like an outside wall.");
   };
 
@@ -808,6 +841,20 @@ export function TakeoffWorkspace(props: {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
   const onMove = (e: React.PointerEvent) => {
+    const pd = paintDrag.current;
+    if (pd && sheet) {
+      const p = toPt(e);
+      pd.moved = true;
+      const sid = sheet.id;
+      setSheets((l) =>
+        l.map((x) => {
+          const pp = x.id === sid ? readPaint(x.paint) : null;
+          if (!pp) return x;
+          return { ...x, paint: { ...pp, faces: pp.faces.map((f, i) => (i === pd.idx ? { ...f, points: f.points.map((q, j) => (j === pd.vi ? p : q)) } : f)) } };
+        }),
+      );
+      return;
+    }
     const od = ovlDrag.current;
     if (od) {
       const z0 = viewRef.current.z;
@@ -831,6 +878,10 @@ export function TakeoffWorkspace(props: {
     if (tool !== "select" && tool !== "pan" && sheet) setHover(snap(toPt(e)));
   };
   const onUp = (e: React.PointerEvent) => {
+    if (paintDrag.current) {
+      finishPaintVertex();
+      return;
+    }
     if (ovlDrag.current) {
       ovlDrag.current = null;
       return;
@@ -844,6 +895,7 @@ export function TakeoffWorkspace(props: {
     if (!d || d.moved || !sheet) return;
     if (tool === "select") {
       setSelMark(null);
+      setPaintSel(null);
       return;
     }
     if (d.pan) return;
@@ -866,7 +918,7 @@ export function TakeoffWorkspace(props: {
         finish(); // second click of a double-click
         return;
       }
-      if ((tool === "area" || tool === "cutout" || tool === "overlay") && draft.length >= 3 && dist(p, draft[0]) * view.z < 12) {
+      if ((tool === "area" || tool === "cutout" || tool === "overlay" || tool === "paint") && draft.length >= 3 && dist(p, draft[0]) * view.z < 12) {
         finish();
         return;
       }
@@ -879,7 +931,7 @@ export function TakeoffWorkspace(props: {
     const down = (e: KeyboardEvent) => {
       if (e.key === "Shift") keys.current.shift = true;
       const el = e.target as HTMLElement | null;
-      if (el?.closest("input, textarea, select, [contenteditable=true]") || editor || scaleDlg || setupOpen) return;
+      if (el?.closest("input, textarea, select, [contenteditable=true]") || editor || scaleDlg || setupOpen || paintNote) return;
       if (e.key === " ") {
         keys.current.space = true;
         e.preventDefault();
@@ -915,6 +967,8 @@ export function TakeoffWorkspace(props: {
       }
       if (e.key === "Escape") {
         if (draft.length) setDraft([]);
+        else if (tool === "paint") pickTool("select");
+        else if (paintSel !== null) setPaintSel(null);
         else if (ovl) ovlClose();
         else if (selMark) setSelMark(null);
         else if (solo) setSolo(null);
@@ -930,6 +984,7 @@ export function TakeoffWorkspace(props: {
         e.preventDefault();
         if (draft.length) setDraft((d) => d.slice(0, -1));
         else if (selMark) void deleteMark(selMark);
+        else if (paintSel !== null && tool === "select") deleteFace(paintSel);
         else if (ovl && ovl !== "outline" && ovl !== "lower") ovlDelete();
         return;
       }
@@ -1465,8 +1520,103 @@ export function TakeoffWorkspace(props: {
   const readAny = (sh: SheetWithAi, correction?: ReadInput["correction"], onPart?: (done: number) => void) =>
     bigSheet(sh) && !(correction && sh.ai && !(sh.ai.tiles && sh.ai.tiles > 1)) ? readTiled(sh, correction, onPart) : readOne(sh, correction);
 
+  // ---------------------------------------------------------------- fixing the painted highlights by hand
+  // The highlights on an elevation are a picture for the report: moving them never changes a footage.
+  /** Runs `go` after the one-time note that this is a picture, not the takeoff (once each time the takeoff opens). */
+  const paintEdit = (go: () => void) => {
+    if (paintOk.current) go();
+    else setPaintNote(() => go);
+  };
+  /** Saves a change to the highlights on this sheet (Undo takes it back like any other change). */
+  const savePaint = (before: SheetPaint | null, after: SheetPaint, label: string) => {
+    if (!sheet) return Promise.resolve(false);
+    const stamped: SheetPaint = { ...after, faces: after.faces.map((f) => ({ ...f, points: f.points.map((q) => [round2(q[0]), round2(q[1])] as Pt) })), edited: new Date().toISOString() };
+    return commit({ label, changes: [{ t: "paint", sheet: sheet.id, before, after: stamped }] });
+  };
+  const pickFace = (e: React.PointerEvent, idx: number) => {
+    if (tool !== "select") return;
+    e.stopPropagation();
+    paintEdit(() => {
+      setPaintSel(idx);
+      setSelMark(null);
+    });
+  };
+  /** Starts dragging corner `vi` of highlight `idx`; `insertAt` adds a corner there first (a click on a side). */
+  const startPaintVertex = (e: React.PointerEvent, idx: number, vi: number, insertAt?: Pt) => {
+    const cur = sheet ? readPaint(sheet.paint) : null;
+    const face = cur?.faces[idx];
+    if (!sheet || !cur || !face) return;
+    e.stopPropagation();
+    e.preventDefault();
+    if (!insertAt) {
+      // A second press on the same corner within a moment: remove that corner.
+      const key = `paint:${idx}:${vi}`;
+      const now = Date.now();
+      if (lastPress.current && lastPress.current.key === key && now - lastPress.current.at < 400) {
+        lastPress.current = null;
+        if (face.points.length <= 3) {
+          flash("info", "A highlight needs at least 3 corners. Delete the highlight instead.");
+          return;
+        }
+        void savePaint(cur, { ...cur, faces: cur.faces.map((f, i) => (i === idx ? { ...f, points: f.points.filter((_, j) => j !== vi) } : f)) }, "removed a corner of a highlight");
+        return;
+      }
+      lastPress.current = { key, at: now };
+    }
+    if (insertAt) {
+      const sid = sheet.id;
+      setSheets((l) =>
+        l.map((x) => {
+          const pp = x.id === sid ? readPaint(x.paint) : null;
+          if (!pp) return x;
+          return { ...x, paint: { ...pp, faces: pp.faces.map((f, i) => (i === idx ? { ...f, points: [...f.points.slice(0, vi), insertAt, ...f.points.slice(vi)] } : f)) } };
+        }),
+      );
+    }
+    paintDrag.current = { idx, vi, before: cur, moved: false, inserted: Boolean(insertAt) };
+    vpRef.current?.setPointerCapture(e.pointerId);
+  };
+  const finishPaintVertex = () => {
+    const d = paintDrag.current;
+    paintDrag.current = null;
+    if (!d || !sheet || (!d.moved && !d.inserted)) return;
+    const cur = readPaint(sheet.paint);
+    if (cur) void savePaint(d.before, cur, d.inserted ? "added a corner to a highlight" : "moved a corner of a highlight");
+  };
+  const deleteFace = (idx: number) => {
+    const cur = sheet ? readPaint(sheet.paint) : null;
+    if (!cur || !cur.faces[idx]) return;
+    setPaintSel(null);
+    void savePaint(cur, { ...cur, faces: cur.faces.filter((_, i) => i !== idx) }, "deleted a highlight");
+  };
+  const faceKind = (idx: number, kind: PaintKey) => {
+    const cur = sheet ? readPaint(sheet.paint) : null;
+    if (!cur || !cur.faces[idx] || cur.faces[idx].assembly === kind) return;
+    void savePaint(cur, { ...cur, faces: cur.faces.map((f, i) => (i === idx ? { ...f, assembly: kind } : f)) }, `made a highlight a ${PAINT_LABEL[kind].toLowerCase()}`);
+  };
+  /** Draw a new highlight (a part the AI missed). */
+  const startPaintDraw = (kind: PaintKey) =>
+    paintEdit(() => {
+      setPaintKind(kind);
+      setPaintSel(null);
+      setSelMark(null);
+      setDraft([]);
+      setTool("paint");
+      flash("info", `Click each corner of the ${PAINT_LABEL[kind].toLowerCase()}, then click the first corner again (or press Enter).`);
+    });
+  const addFace = (pts: Pt[]) => {
+    if (!sheet || !paintKind) return;
+    const cur = readPaint(sheet.paint);
+    const before = cur ?? { v: 1 as const, at: new Date().toISOString(), model: "by hand", faces: [], openings: [] };
+    void savePaint(cur, { ...before, faces: [...before.faces, { assembly: paintKind, level: "", points: pts }] }, `added a ${PAINT_LABEL[paintKind].toLowerCase()} highlight`).then((ok) => {
+      if (ok) setPaintSel(before.faces.length);
+    });
+  };
+
   /** Paints the takeoff's surfaces on an elevation sheet (windows and doors cut out) for the bid packet. */
   const paintSheet = async (sh: SheetWithAi, quiet = false) => {
+    if (!quiet && readPaint(sh.paint)?.edited && !window.confirm("Painting again replaces the highlights you fixed by hand on this sheet. Paint it again?")) return;
+    setPaintSel(null);
     setPainting(sh.id);
     try {
       const pic = await renderForAi(sh);
@@ -1975,8 +2125,8 @@ export function TakeoffWorkspace(props: {
   };
 
   const filteredSheets = sheets.filter((s) => !sheetQ.trim() || `${s.name ?? ""} ${s.page}`.toLowerCase().includes(sheetQ.trim().toLowerCase()));
-  const activeTool = TOOLS.find((x) => x.id === tool) ?? OVERLAY_TOOL;
-  const drawing = draft.length > 0 && (tool === "area" || tool === "linear" || tool === "cutout" || tool === "overlay");
+  const activeTool = TOOLS.find((x) => x.id === tool) ?? (tool === "paint" ? PAINT_TOOL : OVERLAY_TOOL);
+  const drawing = draft.length > 0 && (tool === "area" || tool === "linear" || tool === "cutout" || tool === "overlay" || tool === "paint");
 
   return (
     <div className="to-ws">
@@ -2207,7 +2357,8 @@ export function TakeoffWorkspace(props: {
                   const pnt = sheet && showPaint ? readPaint(sheet.paint) : null;
                   if (!pnt) return null;
                   const taken = takenAssemblies(items, marks);
-                  const faces = pnt.faces.filter((f) => painted(f, taken));
+                  // Each highlight with its place in the saved list (that's how a fix by hand finds it again).
+                  const faces = pnt.faces.map((f, i) => ({ ...f, i })).filter((f) => painted(f, taken));
                   if (!faces.length) return null;
                   return (
                     <g className="to-paint">
@@ -2216,8 +2367,20 @@ export function TakeoffWorkspace(props: {
                         {pnt.openings.map((o, i) => <polygon key={i} points={o.points.map((q) => q.join(",")).join(" ")} fill="#000" />)}
                       </mask>
                       <g mask="url(#to-paint-cut)">
-                        {faces.map((f, i) => (
-                          <polygon key={i} points={f.points.map((q) => q.join(",")).join(" ")} fill={paintColor(f.assembly)} fillOpacity={0.38} stroke={paintColor(f.assembly)} strokeWidth={1.6 / z} strokeLinejoin="round" />
+                        {faces.map((f) => (
+                          <polygon
+                            key={f.i}
+                            points={f.points.map((q) => q.join(",")).join(" ")}
+                            fill={paintColor(f.assembly)}
+                            fillOpacity={paintSel === f.i ? 0.52 : 0.38}
+                            stroke={paintColor(f.assembly)}
+                            strokeWidth={(paintSel === f.i ? 3.5 : 1.6) / z}
+                            strokeLinejoin="round"
+                            onPointerDown={(e) => pickFace(e, f.i)}
+                            style={{ pointerEvents: tool === "select" ? "visiblePainted" : "none", cursor: tool === "select" ? "pointer" : undefined }}
+                          >
+                            <title>{PAINT_LABEL[f.assembly]} highlight (a picture for the report): click to fix its shape</title>
+                          </polygon>
                         ))}
                       </g>
                       {pnt.openings.map((o, i) => <polygon key={`o${i}`} points={o.points.map((q) => q.join(",")).join(" ")} fill="none" stroke="rgba(24,24,27,.55)" strokeWidth={1 / z} />)}
@@ -2258,6 +2421,7 @@ export function TakeoffWorkspace(props: {
                     if (tool !== "select") return;
                     e.stopPropagation();
                     setSelMark(m.id);
+                    setPaintSel(null);
                     setItemId(it.id);
                   };
                   const pe = tool === "select" ? "visiblePainted" : "none";
@@ -2300,6 +2464,31 @@ export function TakeoffWorkspace(props: {
                     />
                   );
                 })}
+                {(() => {
+                  // The selected highlight's corners (a picture only): drag to move, click a side to add one,
+                  // double-click to remove.
+                  if (tool !== "select" || paintSel === null || !showPaint) return null;
+                  const f = sheet ? readPaint(sheet.paint)?.faces[paintSel] : null;
+                  if (!f) return null;
+                  const c = paintColor(f.assembly);
+                  return (
+                    <g className="to-edit">
+                      {f.points.map((a, i) => {
+                        const b = f.points[(i + 1) % f.points.length];
+                        return (
+                          <line key={`ps${i}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="to-side" strokeWidth={14 / z} onPointerDown={(e) => startPaintVertex(e, paintSel, i + 1, onSegment(toPt(e), a, b).q)}>
+                            <title>Click to add a corner here</title>
+                          </line>
+                        );
+                      })}
+                      {f.points.map((q, i) => (
+                        <circle key={`pv${i}`} cx={q[0]} cy={q[1]} r={6 / z} className="to-vertex" stroke={c} strokeWidth={2.2 / z} onPointerDown={(e) => startPaintVertex(e, paintSel, i)}>
+                          <title>Drag to move · double-click to remove</title>
+                        </circle>
+                      ))}
+                    </g>
+                  );
+                })()}
                 {(() => {
                   // The selected shape's corners: drag to move, click a side to add one, double-click to remove.
                   if (tool !== "select" || !selMark) return null;
@@ -2384,13 +2573,13 @@ export function TakeoffWorkspace(props: {
                 })()}
                 {draft.length ? (
                   <g className="to-draft">
-                    {tool === "area" || tool === "cutout" || tool === "overlay" ? (
-                      <polygon points={[...draft, ...(hover ? [hover] : [])].map((p) => p.join(",")).join(" ")} fill={tool === "overlay" ? "#7c3aed" : tool === "cutout" ? "#18181b" : (item ? col(item) : "#e33527")} fillOpacity={0.15} stroke="none" />
+                    {tool === "area" || tool === "cutout" || tool === "overlay" || tool === "paint" ? (
+                      <polygon points={[...draft, ...(hover ? [hover] : [])].map((p) => p.join(",")).join(" ")} fill={tool === "paint" && paintKind ? paintColor(paintKind) : tool === "overlay" ? "#7c3aed" : tool === "cutout" ? "#18181b" : (item ? col(item) : "#e33527")} fillOpacity={tool === "paint" ? 0.3 : 0.15} stroke="none" />
                     ) : null}
                     <polyline
                       points={[...draft, ...(hover ? [hover] : [])].map((p) => p.join(",")).join(" ")}
                       fill="none"
-                      stroke={tool === "scale" ? "#0ea5e9" : tool === "overlay" ? "#7c3aed" : tool === "cutout" ? "#18181b" : (item ? col(item) : "#e33527")}
+                      stroke={tool === "scale" ? "#0ea5e9" : tool === "paint" && paintKind ? paintColor(paintKind) : tool === "overlay" ? "#7c3aed" : tool === "cutout" ? "#18181b" : (item ? col(item) : "#e33527")}
                       strokeWidth={3 / z}
                       strokeDasharray={`${8 / z} ${5 / z}`}
                     />
@@ -2568,22 +2757,69 @@ export function TakeoffWorkspace(props: {
             </button>
           </span>
         </div>
-        {sheet && isElevation(sheet) ? (
-          <div className="to-paintbar">
-            <Paintbrush size={14} />
-            <span className="grow tiny">{readPaint(sheet.paint) ? "Envelope painted for the bid packet" : "Paint the takeoff's surfaces on this elevation for the bid packet"}</span>
-            {readPaint(sheet.paint) && painting !== sheet.id ? (
-              <>
-                <button type="button" className="linkbtn tiny" onClick={() => setShowPaint((v) => !v)}>{showPaint ? "Hide" : "Show"}</button>
-                <button type="button" className="linkbtn tiny" onClick={() => void paintSheet(sheet)} disabled={Boolean(painting)}>Paint again</button>
-              </>
-            ) : (
-              <button type="button" className="to-mini ai" onClick={() => void paintSheet(sheet)} disabled={Boolean(painting)}>
-                {painting === sheet.id ? <LoaderCircle size={14} className="spin" /> : <Sparkles size={14} />} {painting === sheet.id ? "Painting…" : "Paint"}
-              </button>
-            )}
-          </div>
-        ) : null}
+        {sheet && isElevation(sheet) ? (() => {
+          const pnt = readPaint(sheet.paint);
+          // Highlights can be drawn for what the takeoff has (a sealed attic's gable ends go with the roof line).
+          const taken = takenAssemblies(items, marks);
+          const kinds = PAINT_KEYS.filter((k) => taken.has(paintColorKey(k)));
+          const selFace = paintSel !== null ? pnt?.faces[paintSel] ?? null : null;
+          return (
+            <>
+              <div className="to-paintbar">
+                <Paintbrush size={14} />
+                <span className="grow tiny">
+                  {pnt ? `Envelope painted for the bid packet${pnt.edited ? " · fixed by hand" : ""}. Click a highlight to fix its shape.` : "Paint the takeoff's surfaces on this elevation for the bid packet"}
+                </span>
+                {pnt && painting !== sheet.id ? (
+                  <>
+                    <button type="button" className="linkbtn tiny" onClick={() => setShowPaint((v) => !v)}>{showPaint ? "Hide" : "Show"}</button>
+                    <button type="button" className="linkbtn tiny" onClick={() => void paintSheet(sheet)} disabled={Boolean(painting)}>Paint again</button>
+                  </>
+                ) : (
+                  <button type="button" className="to-mini ai" onClick={() => void paintSheet(sheet)} disabled={Boolean(painting)}>
+                    {painting === sheet.id ? <LoaderCircle size={14} className="spin" /> : <Sparkles size={14} />} {painting === sheet.id ? "Painting…" : "Paint"}
+                  </button>
+                )}
+              </div>
+              {(pnt || kinds.length) && painting !== sheet.id && showPaint ? (
+                <div className="to-paintbar to-paintfix">
+                  {selFace ? (
+                    <>
+                      <span className="grow tiny">
+                        <b>{PAINT_LABEL[selFace.assembly]}</b> highlight: drag a corner to move it, click a side to add a corner, double-click a corner to remove it. Picture only: no footages change.
+                      </span>
+                      <select className="select sm" value={selFace.assembly} onChange={(e) => faceKind(paintSel!, e.target.value as PaintKey)} aria-label="What this highlight is">
+                        {PAINT_KEYS.filter((k) => kinds.includes(k) || k === selFace.assembly).map((k) => <option key={k} value={k}>{PAINT_LABEL[k]}</option>)}
+                      </select>
+                      <button type="button" className="linkbtn tiny danger-text" onClick={() => deleteFace(paintSel!)}>Delete</button>
+                      <button type="button" className="linkbtn tiny" onClick={() => setPaintSel(null)}>Done</button>
+                    </>
+                  ) : tool === "paint" && paintKind ? (
+                    <>
+                      <span className="grow tiny">Drawing a <b>{PAINT_LABEL[paintKind].toLowerCase()}</b> highlight: click each corner, then the first corner again.</span>
+                      <button type="button" className="linkbtn tiny" onClick={() => pickTool("select")}>Cancel</button>
+                    </>
+                  ) : kinds.length ? (
+                    <>
+                      <span className="grow tiny">Missed a part?</span>
+                      <select
+                        className="select sm"
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value) startPaintDraw(e.target.value as PaintKey);
+                        }}
+                        aria-label="Draw a highlight"
+                      >
+                        <option value="">+ Draw a highlight…</option>
+                        {kinds.map((k) => <option key={k} value={k}>{PAINT_LABEL[k]}</option>)}
+                      </select>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
+            </>
+          );
+        })() : null}
         <div className="to-item-list" onMouseLeave={() => setPeek(null)}>
           {sheet?.ai ? (
             <AiSheetCard
@@ -2771,6 +3007,34 @@ export function TakeoffWorkspace(props: {
 
       {pricingOpen ? <PricingDialog initial={pricing} ops={Boolean(props.ops)} saving={pricingSaving} onSave={(p) => void savePricing(p)} onClose={() => setPricingOpen(false)} /> : null}
 
+      {paintNote ? (
+        <div className="to-modal" role="dialog" aria-modal="true" aria-label="Editing the elevation picture">
+          <div className="to-modal-panel" style={{ width: "min(460px, 100%)" }}>
+            <b style={{ fontSize: 17 }}><Paintbrush size={17} style={{ verticalAlign: -3, color: "var(--red)" }} /> This is only a picture</b>
+            <span className="small">
+              The colored highlights on the elevations are a visual for the report. Changing them here <b>doesn&apos;t change any footages, square feet or prices</b>.
+            </span>
+            <span className="small muted">
+              To change the takeoff itself, go to the floor plan or roof plan where that surface was traced and fix it there.
+            </span>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  paintOk.current = true;
+                  const go = paintNote;
+                  setPaintNote(null);
+                  go();
+                }}
+              >
+                Edit the picture
+              </button>
+              <button type="button" className="btn dark" onClick={() => setPaintNote(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {setupOpen ? (
         <JobSetupDialog
           initial={setup}

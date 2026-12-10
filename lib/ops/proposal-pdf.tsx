@@ -59,6 +59,12 @@ function ProposalPdf({ p, logo, link }: { p: Proposal; logo: string | null; link
   const where = p.property ? [p.property.street, [p.property.city, [p.property.state, p.property.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ")].filter(Boolean).join(", ") : "";
   const one = options.length === 1 ? t.options?.[options[0].id] : null;
   const addTot = addons.reduce((a, l) => a + (signed ? t.addons?.[l.id]?.total ?? 0 : 0), 0);
+  // A surcharge shown as its own line (0161); built into the prices, there's nothing to show.
+  const surOn = t.surcharge && t.surcharge.pct > 0 ? t.surcharge : null;
+  const surName = surOn ? `${surOn.label} (${surOn.pct}%)` : "";
+  const signedSur = surOn && signed && q.signed_option_id
+    ? (t.options?.[q.signed_option_id]?.surcharge ?? 0) + addons.reduce((a, l) => a + (t.addons?.[l.id]?.surcharge ?? 0), 0)
+    : 0;
   return (
     <Document title={`Proposal ${q.number} - ${p.company.name}`} author={p.company.name}>
       <Page size="LETTER" style={s.page} wrap>
@@ -145,20 +151,25 @@ function ProposalPdf({ p, logo, link }: { p: Proposal; logo: string | null; link
         <View style={s.totals} wrap={false}>
           {signed ? (
             <>
+              {signedSur ? <View style={s.totRow}><Text>{surName}</Text><Text>{money(signedSur)}</Text></View> : null}
               <View style={s.totBig}><Text>Total signed</Text><Text>{money(q.signed_total)}</Text></View>
               {q.deposit_pct ? <View style={s.totRow}><Text>Deposit ({q.deposit_pct}%)</Text><Text>{money(Math.round((q.signed_total ?? 0) * q.deposit_pct) / 100)}</Text></View> : null}
             </>
           ) : one ? (
             <>
               <View style={s.totRow}><Text>Price</Text><Text>{money(one.price)}</Text></View>
+              {surOn && one.surcharge ? <View style={s.totRow}><Text>{surName}</Text><Text>{money(one.surcharge)}</Text></View> : null}
               <View style={s.totRow}><Text>Tax</Text><Text>{q.tax_exempt ? "Exempt" : money(one.tax)}</Text></View>
               <View style={s.totBig}><Text>Total</Text><Text>{money(one.total + addTot)}</Text></View>
               {q.deposit_pct ? <View style={s.totRow}><Text>Deposit to schedule ({q.deposit_pct}%)</Text><Text>{money(one.deposit)}</Text></View> : null}
             </>
           ) : (
-            options.map((o) => (
-              <View key={o.id} style={s.totRow}><Text>{o.name} (with tax)</Text><Text style={{ fontFamily: "Helvetica-Bold" }}>{money(t.options?.[o.id]?.total)}</Text></View>
-            ))
+            <>
+              {options.map((o) => (
+                <View key={o.id} style={s.totRow}><Text>{o.name} (with tax)</Text><Text style={{ fontFamily: "Helvetica-Bold" }}>{money(t.options?.[o.id]?.total)}</Text></View>
+              ))}
+              {surOn ? <View style={s.totRow}><Text>Each includes the {surName.toLowerCase()}</Text><Text> </Text></View> : null}
+            </>
           )}
         </View>
 

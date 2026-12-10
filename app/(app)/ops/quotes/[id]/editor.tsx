@@ -40,6 +40,7 @@ import {
   pct,
   priceLines,
   quoteTotals,
+  surchargeName,
   type QLine,
   type QOption,
   type QProduct,
@@ -181,6 +182,9 @@ export function QuoteEditor(props: {
     tax_labor: q.tax_labor,
     tax_exempt: q.tax_exempt,
     deposit_pct: q.deposit_pct,
+    surcharge_pct: q.surcharge_pct ?? null,
+    surcharge_show: q.surcharge_show !== false,
+    surcharge_label: q.surcharge_label ?? null,
     intro: q.intro,
     terms: q.terms,
     rep_id: q.rep_id,
@@ -206,7 +210,20 @@ export function QuoteEditor(props: {
 
   const products = useMemo(() => new Map(props.products.map((p) => [p.id, p])), [props.products]);
   const params: QuoteParams = useMemo(
-    () => ({ price_level: fields.price_level, target_margin: fields.target_margin, floor_margin: fields.floor_margin, burden_pct: fields.burden_pct, tax_rate: fields.tax_rate, tax_labor: fields.tax_labor, tax_exempt: fields.tax_exempt, deposit_pct: fields.deposit_pct, min_job: st.min_job }),
+    () => ({
+      price_level: fields.price_level,
+      target_margin: fields.target_margin,
+      floor_margin: fields.floor_margin,
+      burden_pct: fields.burden_pct,
+      tax_rate: fields.tax_rate,
+      tax_labor: fields.tax_labor,
+      tax_exempt: fields.tax_exempt,
+      deposit_pct: fields.deposit_pct,
+      min_job: st.min_job,
+      surcharge_pct: fields.surcharge_pct ?? null,
+      surcharge_show: fields.surcharge_show !== false,
+      surcharge_label: fields.surcharge_label ?? null,
+    }),
     [fields, st.min_job],
   );
   const priced = useMemo(() => priceLines(lines, products, st, params, book), [lines, products, st, params, book]);
@@ -1336,6 +1353,15 @@ export function QuoteEditor(props: {
             <div className="q-tot">
               <span>Price</span><b>{money(ot?.price)}</b>
               {ot?.min_adj ? <><span className="tiny faint">incl. minimum job</span><span className="tiny faint">{money(ot.min_adj)}</span></> : null}
+              {ot?.surcharge ? (
+                <>
+                  <span>
+                    {surchargeName(fields.surcharge_label)} ({num(fields.surcharge_pct ?? 0, 2)}%)
+                    {fields.surcharge_show === false ? <span className="tiny faint"> · built into their prices</span> : null}
+                  </span>
+                  <b>{money(ot.surcharge)}</b>
+                </>
+              ) : null}
               <span>Tax</span><b>{fields.tax_exempt ? "Exempt" : money(ot?.tax)}</b>
               <span className="q-big">Total</span><b className="q-big">{money(ot?.total)}</b>
               {fields.deposit_pct ? <><span>Deposit ({num(fields.deposit_pct, 1)}%)</span><b>{money(ot?.deposit)}</b></> : null}
@@ -1414,7 +1440,25 @@ export function QuoteEditor(props: {
               <NumBox label="Labor burden" value={fields.burden_pct} onChange={(v) => setF({ burden_pct: v })} suffix="%" disabled={readOnly} />
               <NumBox label="Deposit" value={fields.deposit_pct} onChange={(v) => setF({ deposit_pct: v })} suffix="%" disabled={readOnly} />
               <NumBox label="Tax rate" value={fields.tax_rate} onChange={(v) => setF({ tax_rate: v })} suffix="%" disabled={readOnly || fields.tax_exempt} />
+              <NumBox label="Surcharge" value={fields.surcharge_pct ?? null} onChange={(v) => setF({ surcharge_pct: v })} suffix="%" placeholder="0" disabled={readOnly} />
             </div>
+            {fields.surcharge_pct ? (
+              <div className="q-sur col" style={{ gap: 8 }}>
+                <label className="field">
+                  <span className="label">Surcharge name</span>
+                  <input className="input sm" maxLength={60} disabled={readOnly} value={fields.surcharge_label ?? ""} placeholder="Surcharge" onChange={(e) => setF({ surcharge_label: e.target.value })} />
+                </label>
+                <div className="seg sm" role="radiogroup" aria-label="Does the customer see the surcharge?">
+                  <button type="button" role="radio" aria-checked={fields.surcharge_show !== false} className={fields.surcharge_show !== false ? "on" : ""} disabled={readOnly} onClick={() => setF({ surcharge_show: true })}>Show on the quote</button>
+                  <button type="button" role="radio" aria-checked={fields.surcharge_show === false} className={fields.surcharge_show === false ? "on" : ""} disabled={readOnly} onClick={() => setF({ surcharge_show: false })}>Build into prices</button>
+                </div>
+                <span className="tiny faint">
+                  {fields.surcharge_show === false
+                    ? "The customer never sees the surcharge: every price on their quote is raised by it, and the totals match."
+                    : `The customer sees "${surchargeName(fields.surcharge_label)} (${num(fields.surcharge_pct, 2)}%)" as its own line above the tax.`}
+                </span>
+              </div>
+            ) : null}
             <label className="check small"><input type="checkbox" checked={fields.tax_exempt} disabled={readOnly} onChange={(e) => setF({ tax_exempt: e.target.checked })} /> Customer is tax exempt</label>
             <label className="check small"><input type="checkbox" checked={fields.tax_labor} disabled={readOnly || fields.tax_exempt} onChange={(e) => setF({ tax_labor: e.target.checked })} /> Tax labor too (not just materials)</label>
             <label className="field">

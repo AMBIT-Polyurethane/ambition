@@ -11,7 +11,19 @@ export type PaintKey = (typeof PAINT_KEYS)[number];
 
 export type PaintFace = { assembly: PaintKey; level: string; points: Pt[] };
 export type PaintOpening = { kind: "window" | "door" | "garage_door"; points: Pt[] };
-export type SheetPaint = { v: 1; at: string; model: string; faces: PaintFace[]; openings: PaintOpening[]; cost_cents?: number };
+/** edited / edited_by: when someone last fixed the highlights by hand (a picture only: no footage changes). */
+export type SheetPaint = { v: 1; at: string; model: string; faces: PaintFace[]; openings: PaintOpening[]; cost_cents?: number; edited?: string; edited_by?: string | null };
+
+/** What each kind of highlight is called on screen. */
+export const PAINT_LABEL: Record<PaintKey, string> = {
+  exterior_walls: "Exterior wall",
+  garage_exterior_walls: "Garage wall",
+  rim_joist_ambient: "Rim joist",
+  foundation_walls: "Foundation wall",
+  roof_line: "Roof line",
+  garage_roof_line: "Garage roof line",
+  attic_gable: "Attic gable end",
+};
 
 export const paintColorKey = (k: PaintKey): AssemblyKey => (k === "attic_gable" ? "roof_line" : k);
 export const paintColor = (k: PaintKey) => assemblyOf(paintColorKey(k))?.color ?? "#2563eb";
@@ -20,7 +32,15 @@ export function readPaint(v: unknown): SheetPaint | null {
   if (!v || typeof v !== "object") return null;
   const x = v as Partial<SheetPaint>;
   if (!Array.isArray(x.faces)) return null;
-  return { v: 1, at: String(x.at ?? ""), model: String(x.model ?? ""), faces: x.faces, openings: Array.isArray(x.openings) ? x.openings : [], cost_cents: x.cost_cents };
+  return {
+    v: 1,
+    at: String(x.at ?? ""),
+    model: String(x.model ?? ""),
+    faces: x.faces,
+    openings: Array.isArray(x.openings) ? x.openings : [],
+    cost_cents: x.cost_cents,
+    ...(x.edited ? { edited: String(x.edited), edited_by: x.edited_by ?? null } : {}),
+  };
 }
 
 /** The assemblies taken off on the plans (counted shapes): only those are painted on the elevations. */

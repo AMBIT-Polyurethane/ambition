@@ -26,6 +26,10 @@ export type QuoteRow = {
   tax_labor: boolean;
   tax_exempt: boolean;
   deposit_pct: number | null;
+  /** A surcharge % (0161): shown as its own line on the proposal, or built into the prices the customer sees. */
+  surcharge_pct?: number | null;
+  surcharge_show?: boolean | null;
+  surcharge_label?: string | null;
   intro: string | null;
   terms: string | null;
   valid_until: string | null;
@@ -137,7 +141,10 @@ export function toLine(r: Record<string, unknown>): QLine {
   };
 }
 
-export function quoteParams(q: Pick<QuoteRow, "price_level" | "target_margin" | "floor_margin" | "burden_pct" | "tax_rate" | "tax_labor" | "tax_exempt" | "deposit_pct">, s: Pick<OpsSettings, "min_job">): QuoteParams {
+export function quoteParams(
+  q: Pick<QuoteRow, "price_level" | "target_margin" | "floor_margin" | "burden_pct" | "tax_rate" | "tax_labor" | "tax_exempt" | "deposit_pct" | "surcharge_pct" | "surcharge_show" | "surcharge_label">,
+  s: Pick<OpsSettings, "min_job">,
+): QuoteParams {
   return {
     price_level: q.price_level === "builder" ? "builder" : "retail",
     target_margin: n(q.target_margin),
@@ -148,6 +155,9 @@ export function quoteParams(q: Pick<QuoteRow, "price_level" | "target_margin" | 
     tax_exempt: !!q.tax_exempt,
     deposit_pct: n(q.deposit_pct),
     min_job: s.min_job,
+    surcharge_pct: n(q.surcharge_pct),
+    surcharge_show: q.surcharge_show !== false,
+    surcharge_label: q.surcharge_label ?? null,
   };
 }
 
@@ -165,6 +175,9 @@ export async function loadQuote(supabase: SupabaseClient, id: string) {
     burden_pct: n(q.burden_pct),
     tax_rate: n(q.tax_rate),
     deposit_pct: n(q.deposit_pct),
+    surcharge_pct: n(q.surcharge_pct),
+    surcharge_show: q.surcharge_show !== false,
+    surcharge_label: (q.surcharge_label as string | null | undefined) ?? null,
     signed_total: n(q.signed_total),
   } as QuoteRow;
   return {

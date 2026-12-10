@@ -6530,6 +6530,10 @@ body:has(.adc) { background: #f4f4f2; }
 
 /* takeoff floor overlay (0135) */
 .to-vp.tool-overlay { cursor: crosshair; }
+.to-vp.tool-paint { cursor: crosshair; }
+.to-paintfix { margin-top: -2px; flex-wrap: wrap; border-style: dashed; }
+.to-paintfix .select { width: auto; max-width: 170px; }
+.to-paintfix > .grow { flex: 1 1 100%; }
 .to-ovl-line { fill: none; stroke: #7c3aed; stroke-linejoin: round; }
 .to-ovl-line.fill { fill: rgba(124, 58, 237, 0.14); }
 .to-ovl-stair { fill: rgba(124, 58, 237, 0.32); stroke: #7c3aed; stroke-linejoin: round; }

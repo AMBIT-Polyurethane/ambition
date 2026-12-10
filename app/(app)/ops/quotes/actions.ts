@@ -96,6 +96,10 @@ export type QuoteFields = {
   tax_labor: boolean;
   tax_exempt: boolean;
   deposit_pct: number | null;
+  /** 0161: a surcharge %, shown on the proposal as its own line or built into the prices. */
+  surcharge_pct?: number | null;
+  surcharge_show?: boolean;
+  surcharge_label?: string | null;
   intro: string | null;
   terms: string | null;
   rep_id: string | null;
@@ -121,6 +125,10 @@ async function persist(id: string, body: { fields?: Partial<QuoteFields>; option
     tax_labor: body.fields?.tax_labor ?? cur.tax_labor,
     tax_exempt: body.fields?.tax_exempt ?? cur.tax_exempt,
     deposit_pct: body.fields && "deposit_pct" in body.fields ? clampPct(body.fields.deposit_pct, 100) : cur.deposit_pct,
+    surcharge_pct: body.fields && "surcharge_pct" in body.fields ? clampPct(body.fields.surcharge_pct, 50) : cur.surcharge_pct ?? null,
+    surcharge_show: body.fields && "surcharge_show" in body.fields ? body.fields.surcharge_show !== false : cur.surcharge_show !== false,
+    surcharge_label:
+      body.fields && "surcharge_label" in body.fields ? String(body.fields.surcharge_label ?? "").trim().slice(0, 60) || null : cur.surcharge_label ?? null,
     intro: body.fields && "intro" in body.fields ? (body.fields.intro ?? "").slice(0, 4000) || null : cur.intro,
     terms: body.fields && "terms" in body.fields ? (body.fields.terms ?? "").slice(0, 8000) || null : cur.terms,
     rep_id: body.fields && "rep_id" in body.fields ? (body.fields.rep_id && UUID.test(body.fields.rep_id) ? body.fields.rep_id : null) : cur.rep_id,
@@ -298,7 +306,7 @@ export async function copyQuote(f: FormData) {
   const map = new Map(loaded!.options.map((o) => [o.id, crypto.randomUUID()]));
   const options = loaded!.options.map((o) => ({ ...o, id: map.get(o.id)! }));
   const lines = loaded!.lines.map((l) => ({ ...l, id: crypto.randomUUID(), option_id: l.option_id ? map.get(l.option_id) ?? null : null }));
-  const r = await persist(nq!.id, { options, lines });
+  const r = await persist(nq!.id, { fields: { surcharge_pct: q.surcharge_pct ?? null, surcharge_show: q.surcharge_show !== false, surcharge_label: q.surcharge_label ?? null }, options, lines });
   if (!r.ok) go(`/ops/quotes/${nq!.id}`, "err", r.error ?? "Couldn't copy the lines.");
   revalidatePath("/ops/quotes");
   go(`/ops/quotes/${nq!.id}`, "msg", `Copy of quote #${q.number}. Change what you need, then send it.`);
