@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CircleCheck, Copy, FileText } from "lucide-react";
+import { CircleCheck, Copy, FileDown, FileText } from "lucide-react";
 import { requireEmployee } from "@/lib/session";
 import { answer, files, isShown, str, visibleSteps, type Data } from "@/lib/forms/engine";
 import { SPECS } from "@/lib/forms/specs";
+import { LEGAL_VERSIONS, legalText, legalVersion } from "@/lib/forms/legal";
 import { STATUS_LABEL, type Sub } from "@/lib/forms/load";
 import { dateTime } from "@/lib/format";
 import { TopBar } from "@/components/ui";
@@ -33,6 +34,9 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
   const st = STATUS_LABEL[s.status] ?? STATUS_LABEL.submitted;
   const sc = spec.score?.(d);
   const company = co.data as { id: string; name: string; terms: string | null } | null;
+  // The legal wording in the version they signed (lib/forms/legal.ts).
+  const version = s.submitted_at ? legalVersion(s.form_key, d as Record<string, unknown>) : null;
+  const vLabel = version ? LEGAL_VERSIONS[s.form_key]?.versions[version]?.label ?? null : null;
 
   return (
     <main className="shell wide">
@@ -46,6 +50,7 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
           {s.decided_at ? <span className="small"><CircleCheck size={13} /> {st.label} by {s.decided_by_name} · {dateTime(s.decided_at)}{s.decision_note ? `: ${s.decision_note}` : ""}</span> : null}
         </div>
         <div className="row wrap" style={{ gap: 8 }}>
+          {s.submitted_at ? <a href={`/forms/s/${s.id}/pdf`} target="_blank" rel="noopener" className="btn sm dark"><FileDown size={15} /> PDF</a> : null}
           {["draft", "sent", "submitted"].includes(s.status) && (s.created_by === profile.id || s.submitted_by === profile.id || reviewer) ? <Link href={`/forms/${s.form_key}?id=${s.id}`} className="btn sm dark">{s.form_key === "credit_app" && reviewer ? "Fill in AMBIT verification" : "Edit"}</Link> : null}
         </div>
       </section>
@@ -63,6 +68,11 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
 
       {visibleSteps(spec, d, true).map((step) => {
         // Drop a sub-heading when nothing under it was filled in (an optional third reference, say).
+        // The legal wording they agreed to on this step (the version they signed), folded up under the answers.
+        const legal = step.fields.filter((f) => f.t === "note" && f.tone === "legal" && isShown(f, d)).map((f) => {
+          const t = version ? legalText(s.form_key, version, f.k) : undefined;
+          return t === undefined ? (f.t === "note" ? f.text : "") : t ?? "";
+        }).filter(Boolean);
         const rows = step.fields.filter((f) => f.t !== "note" && isShown(f, d)).filter((f, i, all) => {
           if (f.t !== "head") return true;
           const end = all.findIndex((g, j) => j > i && g.t === "head");
@@ -86,6 +96,12 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
                 return <div key={f.k}><dt>{f.label || "Agreed"}</dt><dd>{v}</dd></div>;
               })}
             </dl>
+            {legal.length && s.submitted_at ? (
+              <details className="fx-legal-signed">
+                <summary className="small">The wording they agreed to{vLabel ? ` (${vLabel})` : ""}</summary>
+                {legal.map((t, i) => <p key={i} className="fx-note legal">{t}</p>)}
+              </details>
+            ) : null}
           </section>
         );
       })}

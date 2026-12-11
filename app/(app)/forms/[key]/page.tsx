@@ -6,6 +6,8 @@ import type { Data } from "@/lib/forms/engine";
 import { TopBar } from "@/components/ui";
 import { FormRunner } from "@/components/forms/form-runner";
 import { SendLink } from "@/components/forms/send-link";
+import { LiveSwitch } from "@/components/forms/live-switch";
+import { HELD_FORMS, formLive } from "@/lib/forms/hold";
 
 export const dynamic = "force-dynamic";
 
@@ -46,17 +48,22 @@ export default async function FillFormPage({ params, searchParams }: { params: P
   if (key === "rma" || key === "spray_data") initial = { date: today(), ...(key === "spray_data" ? { tech: profile.id } : {}), ...initial };
   if (key === "account_setup" && !initial.rep) initial.rep = profile.id;
   for (const k of ["sign1_date", "g1_date", "g2_date", "sign2_date"]) if (!initial[k]) initial[k] = today();
+  // Still being tested (the Credit Application): only admins use it until it's turned on.
+  const held = HELD_FORMS[key] ? await formLive(supabase, key) : null;
+  const admin = profile.role === "admin";
+  const blocked = !!held && !held.on && !admin;
 
   return (
     <main className="shell fx-shell">
       <TopBar title={spec.title} back={prf ? `/price-requests/n/${prf}` : "/forms"} />
-      {spec.publicLink && !sp.id ? (
+      {held ? <LiveSwitch formKey={key} title={spec.title} on={held.on} admin={admin} by={held.by} at={held.at} /> : null}
+      {spec.publicLink && !sp.id && !blocked ? (
         <SendLink formKey={key as "credit_app" | "account_setup"} prf={prf} company={company} prefill={initial}
           email={String(initial.ap_email ?? initial.company_email ?? "")} name={String(initial.ap_contact ?? initial.purchaser ?? "")} title={spec.title} />
       ) : null}
-      <FormRunner formKey={key} initial={initial} id={sp.id ? Number(sp.id) : undefined} staff people={lists.people} customers={lists.customers} prf={prf} company={company}
+      {blocked && !sp.id ? null : <FormRunner formKey={key} initial={initial} id={sp.id ? Number(sp.id) : undefined} staff people={lists.people} customers={lists.customers} prf={prf} company={company}
         forDay={spec.group === "pulse" ? sp.day ?? today() : undefined}
-        after={prf && key === "credit_app" ? [{ label: "Next: Account Setup", href: `/forms/account_setup?prf=${prf}` }] : undefined} />
+        after={prf && key === "credit_app" ? [{ label: "Next: Account Setup", href: `/forms/account_setup?prf=${prf}` }] : undefined} />}
     </main>
   );
 }

@@ -9,6 +9,8 @@ import { sendPush } from "@/lib/push";
 import { currentOrigin } from "@/lib/origin";
 import { check, mask, secretFields, str, tidy, type Data } from "@/lib/forms/engine";
 import { SPECS } from "@/lib/forms/specs";
+import { LEGAL_VERSIONS } from "@/lib/forms/legal";
+import { HELD_FORMS, HOLD_MSG, formLive } from "@/lib/forms/hold";
 import { newToken, open, seal } from "@/lib/forms/crypto";
 
 type Res<T = object> = ({ ok: true } & T) | { ok: false; error: string; fields?: Record<string, string> };
@@ -107,6 +109,11 @@ export async function saveForm(input: { key: string; data: Data; id?: number; to
       input.forDay = forDay;
     }
   }
+  // Still being tested (lib/forms/hold.ts): only admins send one in until it's on for customers.
+  if (HELD_FORMS[input.key] && staff && !input.draft && row?.status !== "submitted") {
+    const s = await getSession();
+    if (s?.profile?.role !== "admin" && !(await formLive(db, input.key)).on) return { ok: false, error: HOLD_MSG };
+  }
   let kept: Record<string, string> = {};
   try { kept = open(row?.secrets); } catch { kept = {}; }
   const clean = tidy(spec, input.data, staff);
@@ -116,14 +123,20 @@ export async function saveForm(input: { key: string; data: Data; id?: number; to
     const errs = check(spec, input.data, { staff, secretsKept: split.kept });
     if (Object.keys(errs).length) return { ok: false, error: "A few things still need filling in.", fields: errs };
   }
-  // The AMBIT-only section (staff fill it in) survives a customer saving their part.
-  const data = { ...split.data };
-  if (row?.data && !staff) for (const st of spec.steps) if (st.staffOnly) for (const f of st.fields) if (f.k in row.data) data[f.k] = row.data[f.k];
-  const score = spec.score?.(data) ?? null;
-  const company = (input.company && UUID.test(input.company) ? input.company : null) ?? (UUID.test(str(data.company_id)) ? str(data.company_id) : null) ?? row?.company_id ?? null;
   // Accounting filling in the AMBIT verification on a customer's submitted form: it stays the customer's (who sent
   // it and when), and nobody is told about it again.
   const keepSender = !!row && row.status === "submitted" && !input.draft && !!uid && row.submitted_by !== uid;
+  // The AMBIT-only section (staff fill it in) survives a customer saving their part.
+  const data = { ...split.data };
+  if (row?.data && !staff) for (const st of spec.steps) if (st.staffOnly) for (const f of st.fields) if (f.k in row.data) data[f.k] = row.data[f.k];
+  // The legal wording they signed (lib/forms/legal.ts): stamped when it's sent in, kept when AMBIT fills in its part.
+  if (LEGAL_VERSIONS[input.key]) {
+    const had = typeof row?.data?._terms === "string" ? (row.data._terms as string) : null;
+    if (!input.draft && !keepSender) data._terms = LEGAL_VERSIONS[input.key].current;
+    else if (had) data._terms = had;
+  }
+  const score = spec.score?.(data) ?? null;
+  const company = (input.company && UUID.test(input.company) ? input.company : null) ?? (UUID.test(str(data.company_id)) ? str(data.company_id) : null) ?? row?.company_id ?? null;
   const patch = {
     data, secrets: split.secrets, score: score ? score.pct : null, company_id: company,
     price_request_id: input.prf ?? row?.price_request_id ?? null,
@@ -156,6 +169,7 @@ export async function sendFormLink(input: { key: "credit_app" | "account_setup";
   if (!s?.profile || !isEmployee(s.profile)) return { ok: false, error: "Sign in again." };
   const spec = SPECS[input.key];
   if (!spec?.publicLink) return { ok: false, error: "That form can't be sent to a customer." };
+  if (HELD_FORMS[input.key] && s.profile.role !== "admin" && !(await formLive(serviceClient(), input.key)).on) return { ok: false, error: HOLD_MSG };
   const email = input.email.trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return { ok: false, error: "Type the customer's email." };
   const db = serviceClient();
@@ -241,4 +255,16 @@ export async function revealSecret(id: number, field: string): Promise<Res<{ val
     const v = open((row as { secrets: string | null }).secrets)[field];
     return v ? { ok: true, value: v } : { ok: false, error: "Nothing saved." };
   } catch (e) { return { ok: false, error: (e as Error).message }; }
+}
+
+/** Admins: turn a held form (the Credit Application) on for customers, or back to testing. */
+export async function setFormLive(key: string, on: boolean): Promise<Res> {
+  const s = await getSession();
+  if (!s?.profile || s.profile.role !== "admin" || s.profile.status !== "active") return { ok: false, error: "Only admins can change this." };
+  const setting = HELD_FORMS[key];
+  if (!setting) return { ok: false, error: "That form isn't held." };
+  const { error } = await s.supabase.from("app_settings").upsert({ key: setting, value: { on }, updated_at: new Date().toISOString(), updated_by_name: s.profile.full_name || s.profile.email });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/forms", "layout");
+  return { ok: true };
 }

@@ -1,7 +1,9 @@
 import { filled, is, num, str, starts, type Data, type Field, type Score, type Spec, type Step } from "@/lib/forms/engine";
+import { CREDIT_AGREEMENT, CREDIT_BANK_AUTH, CREDIT_VERIFY } from "@/lib/forms/legal";
 
 // Every AMBIT form that used to live in Jotform, rebuilt in the app. Same questions, smarter: they're split into
 // short steps, things that don't apply stay hidden, numbers add themselves up, and private numbers are encrypted.
+// Legal wording and acknowledgements are copied word for word (lib/forms/legal.ts): never shortened or reworded.
 
 const BRANCHES = ["Oklahoma City, OK", "Arlington, TX", "San Marcos, TX", "Jacksonville, FL", "Mobile, AL", "Field / remote"];
 const DEPTS = ["Sales", "Technical Services", "Customer Service", "Manufacturing", "Lab / R&D", "Warehouse & Logistics", "Accounting & Admin", "Leadership"];
@@ -59,7 +61,8 @@ export const creditApp: Spec = {
       { t: "tel", k: "own2_phone", label: "Phone", req: true, w: 3, show: is("own2", "Yes") },
       { t: "email", k: "own2_email", label: "Email", w: 3, show: is("own2", "Yes") },
     ] },
-    { key: "bank", title: "Bank", sub: "Signing this application lets your bank share account information with AMBIT.", fields: [
+    { key: "bank", title: "Bank", fields: [
+      { t: "note", k: "bank_auth", tone: "legal", text: CREDIT_BANK_AUTH },
       { t: "text", k: "bank_name", label: "Bank name", req: true, w: 3 },
       { t: "secret", k: "bank_account", label: "Account number", kind: "bank", req: true, w: 3, hint: "Encrypted. Only Accounting can see it." },
       { t: "text", k: "bank_officer", label: "Bank officer", w: 3 },
@@ -69,7 +72,7 @@ export const creditApp: Spec = {
     ] },
     { key: "refs", title: "Trade references", sub: "Two suppliers you buy from on terms (a third if you have one).", fields: [...ref(1, true), ...ref(2, true), ...ref(3, false)] },
     { key: "sign", title: "Sign", fields: [
-      { t: "note", k: "cert", tone: "legal", text: "By signing, the undersigned, for the Purchaser and Guarantors, certify that the Purchaser is solvent and able to meet its obligations, that everything in this application is true, and authorize AMBIT Polyurethane to check the bank and trade references above and the Purchaser's credit." },
+      { t: "note", k: "cert", tone: "legal", text: CREDIT_AGREEMENT },
       ...signer(1),
       { t: "choice", k: "sign2_add", label: "Add a second signer?", opts: YN, style: "pills", req: true },
       ...signer(2, is("sign2_add", "Yes")),
@@ -79,6 +82,7 @@ export const creditApp: Spec = {
       { t: "file", k: "ein_docs", label: "EIN letter or incorporation documents", req: true, multi: true, accept: "image/*,application/pdf" },
     ] },
     { key: "ambit", title: "AMBIT verification", sub: "Accounting fills this in. The customer never sees it.", staffOnly: true, fields: [
+      { t: "note", k: "verify", tone: "info", text: CREDIT_VERIFY },
       { t: "secret", k: "v_dl", label: "Driver's license #", kind: "dl", w: 3 },
       { t: "date", k: "v_dl_date", label: "Checked on", w: 3 },
       { t: "ein", k: "v_ein", label: "EIN / Tax ID", w: 3 },
@@ -221,7 +225,7 @@ export const travel: Spec = {
       { t: "calc", k: "total", label: "Estimated total", calc: (d) => usd(travelTotal(d)) },
       { t: "choice", k: "pay", label: "How will it be paid?", opts: ["Company card", "Reimbursement", "Both"], style: "pills", req: true },
       { t: "textarea", k: "notes", label: "Notes for your manager", w: 6 },
-      { t: "choice", k: "ack", label: "", multi: true, req: true, opts: ["I'll keep receipts and turn them in with my expenses after the trip."] },
+      { t: "choice", k: "ack", label: "", multi: true, req: true, opts: ["I'll keep receipts and submit an expense report after the trip."] },
     ] },
   ],
 };
@@ -257,7 +261,7 @@ export const timeOff: Spec = {
     { key: "cover", title: "While you're out", fields: [
       { t: "textarea", k: "coverage", label: "Who's covering your customers and work?", req: (d) => !["Sick", "Bereavement"].includes(str(d.kind)), w: 6 },
       { t: "textarea", k: "notes", label: "Notes for your manager", w: 6 },
-      { t: "choice", k: "ack", label: "", multi: true, req: true, opts: ["I understand this isn't approved until my manager confirms it."] },
+      { t: "choice", k: "ack", label: "", multi: true, req: true, opts: ["I understand this request isn't approved until my manager confirms it."] },
     ] },
   ],
 };

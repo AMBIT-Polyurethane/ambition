@@ -3907,7 +3907,7 @@ label.inv-plain.on { background: color-mix(in srgb, var(--red) 9%, transparent);
 .fx-secret-saved { display: flex; align-items: center; gap: 8px; font-size: 14px; background: var(--s2); border-radius: 10px; padding: 11px 12px; }
 .fx-calc { background: var(--s2); border-radius: 10px; padding: 12px 14px; font-weight: 750; font-size: 15px; font-variant-numeric: tabular-nums; }
 .fx-calc.empty { color: var(--text3); font-weight: 500; font-size: 13px; }
-.fx-note { border-radius: 10px; padding: 12px 14px; font-size: 13.5px; line-height: 1.5; background: var(--s2); color: var(--text2); }
+.fx-note { white-space: pre-line; border-radius: 10px; padding: 12px 14px; font-size: 13.5px; line-height: 1.5; background: var(--s2); color: var(--text2); }
 .fx-note.legal { border-left: 3px solid var(--text3); font-size: 12.5px; }
 .fx-note.warn { background: var(--warn-soft); color: var(--warn-text); }
 .fx-combo { position: relative; display: flex; flex-direction: column; gap: 4px; }
@@ -7205,3 +7205,13 @@ body:has(.adc) { background: #f4f4f2; }
 /* Quote discount (0163): description and % side by side */
 .q-disc-row { display: flex; gap: 10px; align-items: flex-end; }
 .q-disc-row .field.grow { flex: 1 1 auto; min-width: 0; }
+
+/* A submitted form: the legal wording its signers agreed to (folded up) */
+.fx-legal-signed { border-top: 1px solid var(--line); padding-top: 8px; }
+.fx-legal-signed > summary { cursor: pointer; color: var(--text2); font-weight: 700; }
+.fx-legal-signed .fx-note { margin: 8px 0 0; }
+
+/* Price request: AMBIT's cost and the margin (admins only) */
+.pr-cost { color: var(--text2); }
+.pr-cost b { color: var(--text); }
+.pr-cost b.red { color: var(--red-text); }

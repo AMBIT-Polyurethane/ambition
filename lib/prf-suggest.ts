@@ -22,7 +22,7 @@ export const PRF_SUGGEST: Record<string, number> = { "NOBURN-XD": 300 };
 /** One price box's hint: the fiberglass ranges, the base price, and the cost floor (no suggestion under it). */
 export type PriceHint = { fg?: Record<Truck, [number, number]>; base?: number; floor?: number };
 
-type Item = { id: string; sku: string; name: string; category_id: string | null; list: number | null; sqft_per_unit: number | null };
+export type Item = { id: string; sku: string; name: string; category_id: string | null; list: number | null; sqft_per_unit: number | null };
 
 /** Price at a margin, rounded up so the margin is at least what's asked: 4 decimals per sq ft, cents per bag or item. */
 export function atMargin(cost: number, pct: number, perSqft: boolean): number {
@@ -38,6 +38,25 @@ export function mid(r: [number, number], perSqft: boolean): number {
 }
 
 /**
+ * AMBIT's cost for a fiberglass type, per sq ft (batts) or per bag (blow-in). Priced from Knauf (AMBIT doesn't buy JM
+ * any more): the highest Knauf cost in the type, so every Knauf size keeps the margin. Only a type with no Knauf cost
+ * falls back to the others. Null when nothing in the type has a cost.
+ */
+export function fgTypeCost(t: Pick<QuoteType, "basis">, prods: Item[], cost: Map<string, number>): number | null {
+  const costed = (list: Item[]) => list.filter((p) => (cost.get(p.id) ?? 0) > 0 && (t.basis !== "sqft" || (p.sqft_per_unit ?? 0) > 0));
+  const knauf = costed(prods.filter((p) => FG_PRICE_BRAND.test(p.name)));
+  const per = (knauf.length ? knauf : prods)
+    .map((p) => {
+      const c = cost.get(p.id);
+      if (!c || c <= 0) return null;
+      if (t.basis === "sqft") return p.sqft_per_unit && p.sqft_per_unit > 0 ? c / p.sqft_per_unit : null;
+      return c;
+    })
+    .filter((x): x is number => x !== null);
+  return per.length ? Math.max(...per) : null;
+}
+
+/**
  * Hints keyed like the PRF's price boxes: "type:<key>" for foam and fiberglass types, the product id for items.
  * cost = AMBIT's cost per unit (bag, pail, drum); base = base prices ({price, basis}).
  */
@@ -48,20 +67,8 @@ export function priceHints(items: Item[], cost: Map<string, number>, base: Map<s
     if (!prods.length) continue;
     const h: PriceHint = {};
     if (t.line === "fiberglass") {
-      // Priced from Knauf (AMBIT doesn't buy JM any more): the highest Knauf cost per sq ft (or per bag) in the type,
-      // so every Knauf size keeps the margin. Only a type with no Knauf cost falls back to the others.
-      const costed = (list: Item[]) => list.filter((p) => (cost.get(p.id) ?? 0) > 0 && (t.basis !== "sqft" || (p.sqft_per_unit ?? 0) > 0));
-      const knauf = costed(prods.filter((p) => FG_PRICE_BRAND.test(p.name)));
-      const per = (knauf.length ? knauf : prods)
-        .map((p) => {
-          const c = cost.get(p.id);
-          if (!c || c <= 0) return null;
-          if (t.basis === "sqft") return p.sqft_per_unit && p.sqft_per_unit > 0 ? c / p.sqft_per_unit : null;
-          return c;
-        })
-        .filter((x): x is number => x !== null);
-      if (per.length) {
-        const c = Math.max(...per);
+      const c = fgTypeCost(t, prods, cost);
+      if (c !== null) {
         const sq = t.basis === "sqft";
         const kind = t.key === "fg:BLOWIN" ? "blowin" : "batt";
         h.floor = Math.ceil(c * (sq ? 10000 : 100) - 1e-9) / (sq ? 10000 : 100);

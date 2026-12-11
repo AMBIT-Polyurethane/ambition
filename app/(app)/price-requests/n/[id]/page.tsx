@@ -12,6 +12,7 @@ import { PrintButton } from "@/components/print-button";
 import { PriceDecision } from "@/components/price-decision";
 import { ScoreCard } from "@/components/prf/score-card";
 import { withdrawPriceRequest } from "../../native-actions";
+import { fiberglassCosts, marginAt } from "@/lib/prf-cost";
 
 export const dynamic = "force-dynamic";
 // The quality score waits for the AI the first time a request is opened.
@@ -34,11 +35,20 @@ export default async function PriceRequestPage({ params, searchParams }: { param
   const req = r as Req;
   const lines = (lineRows ?? []) as Line[];
   const approver = can(profile, "prf_approve");
-  const [{ data: floors }, { data: branch }, score] = await Promise.all([
+  // Admins only: AMBIT's cost on fiberglass lines and the margin at the asked price (reps never see it).
+  const admin = profile.role === "admin";
+  const [{ data: floors }, { data: branch }, score, fgCost] = await Promise.all([
     approver ? supabase.from("price_floors").select("product_id, floor").in("product_id", lines.map((l) => l.product_id).filter(Boolean) as string[]) : Promise.resolve({ data: [] }),
     req.branch_id ? supabase.from("branches").select("name, state").eq("id", req.branch_id).maybeSingle<{ name: string; state: string }>() : Promise.resolve({ data: null }),
     approver ? savedScore(supabase, req.id) : Promise.resolve(null),
+    admin ? fiberglassCosts(supabase, lines as (Line & { applies_to?: string[] | null })[]) : Promise.resolve(new Map<number, number>()),
   ]);
+  const costText = (l: Line) => {
+    const c = fgCost.get(l.id);
+    if (c === undefined) return null;
+    const m = marginAt(Number(l.requested_price), c);
+    return { cost: c, margin: m };
+  };
   const floorOf = new Map(((floors ?? []) as { product_id: string; floor: number }[]).map((f) => [f.product_id, Number(f.floor)]));
   const off = (l: Line) => (l.list_price ? `${Math.round((1 - Number(l.requested_price) / Number(l.list_price)) * 1000) / 10}% under list` : null);
   const st = PR_STATUS[req.status];
@@ -89,7 +99,7 @@ export default async function PriceRequestPage({ params, searchParams }: { param
   const answered = req.status === "approved" || req.status === "partly" || req.status === "denied";
   const editing = approver && answered && sp.edit === "1";
   const [first, ...rest] = String(req.contact ?? "").trim().split(/\s+/);
-  const decisionLines = lines.map((l) => ({ id: l.id, name: l.name, sku: l.sku, unit: l.unit, list: l.list_price === null ? null : Number(l.list_price), requested: Number(l.requested_price), volume: l.volume, status: l.status, approved: l.approved_price === null ? null : Number(l.approved_price), auto: l.auto, rule: l.rule, floor: l.product_id && (l.basis ?? "unit") === "unit" ? floorOf.get(l.product_id) ?? null : null }));
+  const decisionLines = lines.map((l) => ({ id: l.id, name: l.name, sku: l.sku, unit: l.unit, list: l.list_price === null ? null : Number(l.list_price), requested: Number(l.requested_price), volume: l.volume, status: l.status, approved: l.approved_price === null ? null : Number(l.approved_price), auto: l.auto, rule: l.rule, floor: l.product_id && (l.basis ?? "unit") === "unit" ? floorOf.get(l.product_id) ?? null : null, ...(admin ? { cost: fgCost.get(l.id) ?? null } : {}) }));
   const prices = editing ? (
     <PriceDecision
       id={req.id}
@@ -117,6 +127,17 @@ export default async function PriceRequestPage({ params, searchParams }: { param
               <span className="item2-n">{l.name}</span>
               <span className="tiny faint">{[l.quote_type ? null : l.sku, l.volume ? `Volume: ${l.volume}` : null, off(l)].filter(Boolean).join(" · ")}</span>
               {l.auto ? <span className="tiny" style={{ color: "var(--ok-text)" }}><Sparkles size={11} /> {l.rule}</span> : null}
+              {(() => {
+                const ct = admin ? costText(l) : null;
+                if (!ct) return null;
+                return (
+                  <span className="tiny pr-cost no-print" title="Admins only">
+                    Cost {rate(ct.cost)}{l.unit ? ` / ${l.unit}` : ""}
+                    {ct.margin !== null ? <> · Margin at requested <b className={ct.margin < 0 ? "red" : ""}>{ct.margin.toFixed(1)}%</b></> : null}
+                    {l.status === "approved" && l.approved_price !== null && Number(l.approved_price) !== Number(l.requested_price) ? <> · at approved {marginAt(Number(l.approved_price), ct.cost)?.toFixed(1)}%</> : null}
+                  </span>
+                );
+              })()}
             </div>
             <div className="item2-q">
               <span className="tiny faint">Asked {rate(Number(l.requested_price))}{l.unit ? ` / ${l.unit}` : ""}{l.list_price !== null ? ` · list ${money(Number(l.list_price))}` : ""}</span>

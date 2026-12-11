@@ -8,7 +8,9 @@ import { money, rate } from "@/lib/format";
 import { decidePriceRequest, editPriceRequest } from "@/app/(app)/price-requests/native-actions";
 import type { PrDetails } from "@/lib/pr-details";
 
-type L = { id: number; name: string; sku: string; unit: string | null; list: number | null; requested: number; volume: string | null; status: string; approved: number | null; auto: boolean; rule: string | null; floor: number | null };
+/** cost (admins only): AMBIT's cost on a fiberglass line, per the line's unit, for the margin at the asked price. */
+type L = { id: number; name: string; sku: string; unit: string | null; list: number | null; requested: number; volume: string | null; status: string; approved: number | null; auto: boolean; rule: string | null; floor: number | null; cost?: number | null };
+const marginAt = (price: number, cost: number) => (price > 0 ? ((price - cost) / price) * 100 : null);
 
 type Pick = { status: "approved" | "denied"; price: string };
 const DETAIL_FIELDS: [keyof PrDetails, string, string?][] = [
@@ -97,6 +99,21 @@ export function PriceDecision({ id, lines, edit }: { id: number; lines: L[]; edi
               <span><span className="tiny faint">List</span><b>{l.list !== null ? money(l.list) : "–"}</b></span>
               <span><span className="tiny faint">Floor</span><b>{l.floor !== null ? money(l.floor) : "–"}</b></span>
               <span><span className="tiny faint">Asked</span><b className={off !== null && off > 0 ? "red" : ""}>{rate(l.requested)}</b>{off !== null ? <span className="tiny faint">{off > 0 ? `${off}% under` : "at/above list"}</span> : null}</span>
+              {l.cost !== undefined && l.cost !== null ? (
+                <>
+                  <span title="Admins only"><span className="tiny faint">Cost</span><b>{rate(l.cost)}</b><span className="tiny faint">{l.unit ? `per ${l.unit}` : ""}</span></span>
+                  <span title="Admins only">
+                    <span className="tiny faint">Margin at requested</span>
+                    {(() => { const m = marginAt(l.requested, l.cost); return <b className={m !== null && m < 0 ? "red" : ""}>{m === null ? "–" : `${m.toFixed(1)}%`}</b>; })()}
+                    {(() => {
+                      const at = Number(p.price);
+                      if (p.status !== "approved" || !Number.isFinite(at) || at <= 0 || Math.abs(at - l.requested) < 1e-9) return null;
+                      const m = marginAt(at, l.cost);
+                      return m === null ? null : <span className="tiny faint">{`${m.toFixed(1)}% at ${rate(at)}`}</span>;
+                    })()}
+                  </span>
+                </>
+              ) : null}
             </div>
             {locked ? (
               <span className="tiny muted">Approved by the rules at {rate(l.approved ?? l.requested)}.</span>
