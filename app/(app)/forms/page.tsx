@@ -24,7 +24,13 @@ export default async function FormsPage({ searchParams }: { searchParams: Promis
   const reviews = new Set(revs.filter(([, v]) => v).map(([k]) => k));
   const todo = ((waiting ?? []) as Sub[]).filter((s) => reviews.has(s.form_key) || ((SPECS[s.form_key]?.group === "team") && String(s.data.manager ?? "") === profile.id));
   const dept = (profile as { pulse_dept?: string | null }).pulse_dept ?? null;
-  const tab = sp.t === "mine" ? "mine" : sp.t === "review" ? "review" : "new";
+  const tab = sp.t === "mine" ? "mine" : sp.t === "review" ? "review" : sp.t === "all" && reviews.size ? "all" : "new";
+  // Reviewers: every form they review that's been sent in (waiting, approved, denied), newest first; ?k= one form.
+  const allKeys = [...reviews].filter((k) => !sp.k || k === sp.k);
+  const { data: all } = tab === "all" && allKeys.length
+    ? await supabase.from("form_submissions").select("id, form_key, ref_no, status, data, score, submitted_at, created_at, for_day, submitted_name, decided_at")
+        .in("form_key", allKeys).not("status", "in", "(draft,sent)").order("submitted_at", { ascending: false, nullsFirst: false }).limit(300)
+    : { data: [] };
 
   return (
     <main className="shell wide">
@@ -33,7 +39,16 @@ export default async function FormsPage({ searchParams }: { searchParams: Promis
         <Link href="/forms" className={`chip${tab === "new" ? " on" : ""}`}>Start a form</Link>
         <Link href="/forms?t=review" className={`chip${tab === "review" ? " on" : ""}`}>Waiting on me{todo.length ? <span className="chip-n">{todo.length}</span> : null}</Link>
         <Link href="/forms?t=mine" className={`chip${tab === "mine" ? " on" : ""}`}>Sent by me</Link>
+        {reviews.size ? <Link href="/forms?t=all" className={`chip${tab === "all" ? " on" : ""}`}>All sent in</Link> : null}
       </nav>
+      {tab === "all" ? (
+        <nav className="chips" aria-label="Which form">
+          <Link href="/forms?t=all" className={`chip sm${!sp.k ? " on" : ""}`}>Every form I review</Link>
+          {[...reviews].filter((k) => SPECS[k]?.group === "customer").map((k) => (
+            <Link key={k} href={`/forms?t=all&k=${k}`} className={`chip sm${sp.k === k ? " on" : ""}`}>{SPECS[k].title}</Link>
+          ))}
+        </nav>
+      ) : null}
 
       {tab === "new" ? (
         <>
@@ -63,7 +78,7 @@ export default async function FormsPage({ searchParams }: { searchParams: Promis
           <p className="tiny faint" style={{ margin: 0 }}>Older Jotform submissions are still under <Link href="/admin/forms">Admin › Forms hub</Link>.</p>
         </>
       ) : (
-        <List subs={(tab === "review" ? todo : (mine ?? [])) as Sub[]} empty={tab === "review" ? "Nothing waiting on you." : "You haven't sent any forms yet."} />
+        <List subs={(tab === "review" ? todo : tab === "all" ? all ?? [] : (mine ?? [])) as Sub[]} empty={tab === "review" ? "Nothing waiting on you." : tab === "all" ? "Nothing has been sent in yet." : "You haven't sent any forms yet."} />
       )}
     </main>
   );
