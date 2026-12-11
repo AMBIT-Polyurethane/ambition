@@ -4,7 +4,7 @@ import { CircleCheck, Copy, FileDown, FileText } from "lucide-react";
 import { requireEmployee } from "@/lib/session";
 import { answer, files, isShown, str, visibleSteps, type Data } from "@/lib/forms/engine";
 import { SPECS } from "@/lib/forms/specs";
-import { LEGAL_VERSIONS, legalText, legalVersion } from "@/lib/forms/legal";
+import { LEGAL_VERSIONS, legalText, legalVersion, needsResign } from "@/lib/forms/legal";
 import { STATUS_LABEL, type Sub } from "@/lib/forms/load";
 import { dateTime } from "@/lib/format";
 import { TopBar } from "@/components/ui";
@@ -39,7 +39,7 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
   const version = s.submitted_at ? legalVersion(s.form_key, d as Record<string, unknown>) : null;
   const vLabel = version ? LEGAL_VERSIONS[s.form_key]?.versions[version]?.label ?? null : null;
   // Signed on older wording: offer to send it back for the full terms (and show it if it already went back).
-  const outdated = !!version && version !== LEGAL_VERSIONS[s.form_key]?.current && !["draft", "sent", "closed", "withdrawn"].includes(s.status);
+  const outdated = !!version && needsResign(s.form_key, d as Record<string, unknown>) && !["draft", "sent", "closed", "withdrawn"].includes(s.status);
   const canResend = outdated && (reviewer || profile.role === "admin" || s.created_by === profile.id);
   const { data: kids } = canResend
     ? await supabase.from("form_submissions").select("id, ref_no, status, created_at").eq("parent_id", s.id).order("created_at", { ascending: false }).limit(1)

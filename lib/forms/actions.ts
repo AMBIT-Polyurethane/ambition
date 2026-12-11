@@ -9,7 +9,7 @@ import { sendPush } from "@/lib/push";
 import { currentOrigin } from "@/lib/origin";
 import { check, mask, secretFields, str, tidy, type Data } from "@/lib/forms/engine";
 import { SPECS } from "@/lib/forms/specs";
-import { LEGAL_VERSIONS } from "@/lib/forms/legal";
+import { LEGAL_VERSIONS, needsResign } from "@/lib/forms/legal";
 import { HELD_FORMS, HOLD_MSG, formLive } from "@/lib/forms/hold";
 import { newToken, open, seal } from "@/lib/forms/crypto";
 
@@ -229,7 +229,7 @@ export async function resendForSigning(input: { id: number; email: string; name:
   const row = r as (Row & { parent_id: number | null }) | null;
   if (!row || !LEGAL_VERSIONS[row.form_key]) return { ok: false, error: "That form doesn't need to be signed again." };
   if (["draft", "sent"].includes(row.status)) return { ok: false, error: "They haven't signed this one yet." };
-  if (str(row.data._terms) === LEGAL_VERSIONS[row.form_key].current) return { ok: false, error: "This one was already signed on the current wording." };
+  if (!needsResign(row.form_key, row.data as Record<string, unknown>)) return { ok: false, error: "This one was already signed on the full wording." };
   if (HELD_FORMS[row.form_key] && s.profile.role !== "admin" && !(await formLive(db, row.form_key)).on) return { ok: false, error: HOLD_MSG };
   const email = input.email.trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return { ok: false, error: "Type the customer's email." };
