@@ -5,8 +5,8 @@ import { Empty, TopBar } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { jfDate } from "@/lib/format";
 import { JotformError, jotformReady } from "@/lib/jotform";
-import { KIND_LABEL, formSubmissions, hubForms, reviewable, type HubForm } from "@/lib/forms";
-import { extraForms, reviewsFor } from "./reviews";
+import { KIND_LABEL, hubForms, reviewable, type HubForm } from "@/lib/forms";
+import { extraForms } from "./reviews";
 import { addHubForm } from "./actions";
 import { Submit } from "@/components/forms";
 
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 const ICON: Record<HubForm["kind"], string> = { credit: "card", account: "building", prf: "tag", other: "form" };
 
-/** Admins: every Jotform form in one place. Credit applications and account setups wait here for a decision. */
+/** Admins: every Jotform form in one place, with an optional approve/decline on credit applications and account setups. */
 export default async function FormsHubPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const { supabase } = await requireAdmin();
@@ -37,28 +37,11 @@ export default async function FormsHubPage({ searchParams }: { searchParams: Pro
     error = e instanceof JotformError ? e.message : "Couldn't load the forms from Jotform.";
   }
 
-  // Exact "waiting" counts for the forms that need a decision.
-  const reviews = await reviewsFor(supabase);
-  const waiting = new Map<string, number>();
-  await Promise.all(
-    forms
-      .filter((f) => reviewable(f.kind))
-      .map(async (f) => {
-        try {
-          const subs = await formSubmissions(f.id, 60);
-          waiting.set(f.id, subs.filter((s) => !reviews.has(s.id)).length);
-        } catch {
-          /* show the form without a count */
-        }
-      }),
-  );
-
   const apps = forms.filter((f) => reviewable(f.kind));
   const prf = forms.filter((f) => f.kind === "prf");
   const others = forms.filter((f) => f.kind === "other");
 
   const row = (f: HubForm) => {
-    const w = waiting.get(f.id) ?? 0;
     const href = f.kind === "prf" ? "/price-requests/approvals" : `/admin/forms/${f.id}`;
     return (
       <Link key={f.id} className="item" href={href}>
@@ -66,7 +49,6 @@ export default async function FormsHubPage({ searchParams }: { searchParams: Pro
         <div className="grow" style={{ minWidth: 0 }}>
           <div className="row between" style={{ gap: 8 }}>
             <span className="t">{f.title}</span>
-            {reviewable(f.kind) ? (w ? <span className="pill warn">{w} waiting</span> : <span className="pill ok">All reviewed</span>) : null}
           </div>
           <div className="s ellipsis">
             {f.kind === "other" ? "" : `${KIND_LABEL[f.kind]} · `}

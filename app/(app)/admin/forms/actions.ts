@@ -65,7 +65,7 @@ async function saveFormReview(form: FormData, decision: "approved" | "declined")
   back("msg", decision === "approved" ? "Approved. It's on the PDF now." : "Marked as declined.");
 }
 
-/** Admin: undo a decision so the submission is waiting again. */
+/** Admin: undo a decision (the submission goes back to having no status). */
 export async function clearFormReview(form: FormData) {
   const { supabase } = await requireAdmin();
   const formId = String(form.get("form_id") ?? "");
@@ -73,7 +73,7 @@ export async function clearFormReview(form: FormData) {
   await supabase.from("form_reviews").delete().eq("submission_id", id);
   revalidatePath(`/admin/forms/${formId}`);
   revalidatePath("/admin/forms");
-  redirect(`/admin/forms/${formId}/${id}?msg=${encodeURIComponent("Decision cleared. It's waiting again.")}`);
+  redirect(`/admin/forms/${formId}/${id}?msg=${encodeURIComponent("Decision cleared.")}`);
 }
 
 const KINDS = ["credit", "account", "other"];

@@ -86,9 +86,7 @@ export default async function FormSubmissionPage({
       <section className="card col" style={{ gap: 6 }}>
         <div className="row between" style={{ alignItems: "flex-start", gap: 10 }}>
           <div className="eyebrow">{form.title}</div>
-          {review ? (
-            rv?.status === "approved" ? <span className="pill ok">Approved</span> : rv?.status === "declined" ? <span className="pill red">Declined</span> : <span className="pill warn">Waiting</span>
-          ) : null}
+          {rv?.status === "approved" ? <span className="pill ok">Approved</span> : rv?.status === "declined" ? <span className="pill red">Declined</span> : null}
         </div>
         <div className="h2">{title}</div>
         {subtitle ? <div className="small muted">{subtitle}</div> : null}
@@ -104,7 +102,7 @@ export default async function FormSubmissionPage({
 
       {review ? (
         <section className="section">
-          <div className="eyebrow">AMBIT decision</div>
+          {rv ? <div className="eyebrow">AMBIT decision</div> : null}
           {rv ? (
             <div className="card col" style={{ gap: 10 }}>
               <dl className="kv wide" style={{ margin: 0 }}>
@@ -133,12 +131,15 @@ export default async function FormSubmissionPage({
                 <form action={clearFormReview} style={{ marginTop: 10 }}>
                   <input type="hidden" name="form_id" value={formId} />
                   <input type="hidden" name="id" value={subId} />
-                  <button className="linkbtn tiny" type="submit">Clear the decision (back to waiting)</button>
+                  <button className="linkbtn tiny" type="submit">Clear the decision</button>
                 </form>
               </details>
             </div>
           ) : (
-            <div className="card">{decisionForm}</div>
+            <details className="card">
+              <summary className="small"><b>Record a decision</b> <span className="muted">· optional: credit limit, terms, approve or decline</span></summary>
+              <div style={{ marginTop: 12 }}>{decisionForm}</div>
+            </details>
           )}
         </section>
       ) : null}

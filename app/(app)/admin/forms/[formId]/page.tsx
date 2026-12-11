@@ -14,11 +14,12 @@ import { removeHubForm, setHubFormKind } from "../actions";
 export const metadata = { title: "Form submissions" };
 export const dynamic = "force-dynamic";
 
+// No "waiting" status: most of these came over from Jotform and were handled there. A pill shows only when
+// someone recorded a decision in A.I.
 const TABS = [
-  ["waiting", "Waiting"],
+  ["all", "All"],
   ["approved", "Approved"],
   ["declined", "Declined"],
-  ["all", "All"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -65,12 +66,12 @@ export default async function FormSubmissionsPage({
 
   const review = reviewable(form.kind);
   const reviews = review ? await reviewsFor(supabase, formId) : new Map();
-  const statusOf = (id: string): Tab => (reviews.get(id)?.status as Tab | undefined) ?? "waiting";
-  const tab: Tab = review ? (TABS.some(([k]) => k === sp.tab) ? (sp.tab as Tab) : "waiting") : "all";
+  const statusOf = (id: string): Tab => (reviews.get(id)?.status as Tab | undefined) ?? "all";
+  const tab: Tab = review && TABS.some(([k]) => k === sp.tab) ? (sp.tab as Tab) : "all";
   const q = searchSafe(sp.q).toLowerCase();
   const counts = Object.fromEntries(TABS.map(([k]) => [k, k === "all" ? rows.length : rows.filter((r) => statusOf(r.id) === k).length])) as Record<Tab, number>;
   const shown = rows.filter((r) => tab === "all" || statusOf(r.id) === tab).filter((r) => !q || `${r.title} ${r.sub}`.toLowerCase().includes(q));
-  if (tab === "waiting") shown.reverse(); // oldest first, so nothing sits at the bottom forever
+  const decided = counts.approved + counts.declined;
   const base = `/admin/forms/${formId}`;
 
   return (
@@ -110,7 +111,7 @@ export default async function FormSubmissionsPage({
         </form>
       </details>
 
-      {review ? (
+      {review && decided ? (
         <div className="chips">
           {TABS.map(([k, label]) => (
             <Link key={k} href={`${base}?tab=${k}${q ? `&q=${encodeURIComponent(q)}` : ""}`} className={`chip${tab === k ? " on" : ""}`}>
@@ -126,7 +127,7 @@ export default async function FormSubmissionsPage({
       </form>
 
       {shown.length === 0 ? (
-        <Empty icon="form" title={tab === "waiting" ? "Nothing waiting for review" : "No submissions match"} />
+        <Empty icon="form" title="No submissions match" />
       ) : (
         <div className="list">
           {shown.map((r) => {
@@ -137,9 +138,7 @@ export default async function FormSubmissionsPage({
                 <div className="grow" style={{ minWidth: 0 }}>
                   <div className="row between" style={{ gap: 8 }}>
                     <span className="t ellipsis">{r.title}</span>
-                    {review ? (
-                      rv?.status === "approved" ? <span className="pill ok">Approved</span> : rv?.status === "declined" ? <span className="pill red">Declined</span> : <span className="pill warn">Waiting</span>
-                    ) : null}
+                    {rv?.status === "approved" ? <span className="pill ok">Approved</span> : rv?.status === "declined" ? <span className="pill red">Declined</span> : null}
                   </div>
                   {r.sub ? <div className="s ellipsis">{r.sub}</div> : null}
                   <div className="tiny faint">

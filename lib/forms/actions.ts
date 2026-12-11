@@ -19,7 +19,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const day = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
 
 type Row = { id: number; form_key: string; ref_no: string | null; status: string; data: Data; secrets: string | null; company_id: string | null; price_request_id: number | null;
-  public_token: string | null; token_expires: string | null; submitted_by: string | null; submitted_name?: string | null; submitted_at?: string | null; created_by: string | null; for_day: string | null };
+  public_token: string | null; token_expires: string | null; submitted_by: string | null; submitted_name?: string | null; submitted_at?: string | null; created_by: string | null; for_day: string | null;
+  parent_id?: number | null };
 
 /** Pull SSN / bank / license numbers out of the answers, encrypt them, and leave only "•••• 1234" behind. */
 function splitSecrets(key: string, data: Data, keep: Record<string, string>) {
@@ -129,6 +130,10 @@ export async function saveForm(input: { key: string; data: Data; id?: number; to
   // The AMBIT-only section (staff fill it in) survives a customer saving their part.
   const data = { ...split.data };
   if (row?.data && !staff) for (const st of spec.steps) if (st.staffOnly) for (const f of st.fields) if (f.k in row.data) data[f.k] = row.data[f.k];
+  // Sent back to sign the full terms (resendForSigning): AMBIT's section comes over from the copy they signed first.
+  // (It never goes into the customer's link, so they don't see it.)
+  const parent = row?.parent_id && !input.draft ? ((await db.from("form_submissions").select("id, status, data, ref_no").eq("id", row.parent_id).maybeSingle()).data as { id: number; status: string; data: Data; ref_no: string | null } | null) : null;
+  if (parent?.data) for (const st of spec.steps) if (st.staffOnly) for (const f of st.fields) if (f.k in parent.data && !(f.k in data)) data[f.k] = parent.data[f.k];
   // The legal wording they signed (lib/forms/legal.ts): stamped when it's sent in, kept when AMBIT fills in its part.
   if (LEGAL_VERSIONS[input.key]) {
     const had = typeof row?.data?._terms === "string" ? (row.data._terms as string) : null;
@@ -157,6 +162,13 @@ export async function saveForm(input: { key: string; data: Data; id?: number; to
     const { data: ins, error } = await db.from("form_submissions").insert({ ...patch, form_key: input.key, ref_no: ref, created_by: uid }).select("*").single();
     if (error) return { ok: false, error: /form_submissions/.test(error.message) ? "Forms need the 0068 database update first." : error.message };
     saved = ins as Row;
+  }
+  // The first copy is done with: it's replaced by this one (only while it was still waiting for a decision).
+  if (parent && parent.status === "submitted") {
+    await db.from("form_submissions").update({
+      status: "closed", decided_by_name: "A.I.", decided_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      decision_note: `Signed again on the full terms as ${saved.ref_no ?? "a new copy"}.`,
+    }).eq("id", parent.id);
   }
   if (!input.draft && !keepSender) await tell(saved, who).catch(() => null);
   revalidatePath("/forms", "layout");
@@ -200,6 +212,51 @@ export async function sendFormLink(input: { key: "credit_app" | "account_setup";
   }).catch(() => ({ status: "failed" as const }));
   revalidatePath("/forms", "layout");
   return { ok: true, id: (row as { id: number }).id, url, emailed: r.status === "sent" };
+}
+
+/**
+ * Staff: a Credit Application signed on older legal wording goes back to the customer to sign the current terms. Their
+ * answers (and the encrypted bank / SSN numbers) are already filled in; only the signatures and dates are blank. The
+ * new link is its own submission, pointing back at the old one (parent_id), so the old one stays as it was signed.
+ */
+export async function resendForSigning(input: { id: number; email: string; name: string }): Promise<Res<{ id: number; url: string; emailed: boolean }>> {
+  const s = await getSession();
+  if (!s?.profile || !isEmployee(s.profile)) return { ok: false, error: "Sign in again." };
+  const { data: seen } = await s.supabase.from("form_submissions").select("id").eq("id", input.id).maybeSingle(); // RLS: theirs, or they review it
+  if (!seen) return { ok: false, error: "Couldn't find that form." };
+  const db = serviceClient();
+  const { data: r } = await db.from("form_submissions").select("*").eq("id", input.id).maybeSingle();
+  const row = r as (Row & { parent_id: number | null }) | null;
+  if (!row || !LEGAL_VERSIONS[row.form_key]) return { ok: false, error: "That form doesn't need to be signed again." };
+  if (["draft", "sent"].includes(row.status)) return { ok: false, error: "They haven't signed this one yet." };
+  if (str(row.data._terms) === LEGAL_VERSIONS[row.form_key].current) return { ok: false, error: "This one was already signed on the current wording." };
+  if (HELD_FORMS[row.form_key] && s.profile.role !== "admin" && !(await formLive(db, row.form_key)).on) return { ok: false, error: HOLD_MSG };
+  const email = input.email.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return { ok: false, error: "Type the customer's email." };
+  const spec = SPECS[row.form_key];
+  const sigs = new Set(spec.steps.flatMap((st) => st.fields).filter((f) => f.t === "signature").map((f) => f.k));
+  const prefill: Data = {};
+  for (const [k, v] of Object.entries(row.data ?? {})) {
+    if (k.startsWith("_") || sigs.has(k) || /^sign\d?_?\d*_date$|_date$/.test(k)) continue;
+    prefill[k] = v;
+  }
+  const token = newToken();
+  const { data: ins, error } = await db.from("form_submissions").insert({
+    form_key: row.form_key, status: "sent", data: tidy(spec, prefill, false), secrets: row.secrets, public_token: token,
+    token_expires: new Date(Date.now() + 30 * 864e5).toISOString(), company_id: row.company_id, price_request_id: row.price_request_id,
+    parent_id: row.id, created_by: s.profile.id, submitted_name: input.name.trim().slice(0, 160) || row.submitted_name || null,
+  }).select("id").single();
+  if (error) return { ok: false, error: error.message };
+  const url = `${await currentOrigin()}/f/${token}`;
+  const rep = s.profile.full_name || "your AMBIT rep";
+  const hi = esc(input.name.trim() || "there");
+  const m = await sendEmail({
+    to: [email], replyTo: s.profile.email, fromName: "AMBIT Polyurethane", subject: `AMBIT ${spec.title}: please sign the full terms`,
+    html: wrapEmail(spec.title, `<p style="margin:0 0 12px;font-size:16px;">Hi ${hi},</p><p style="margin:0 0 16px;">Thanks for filling in AMBIT's ${esc(spec.title.toLowerCase())}. The copy you signed was missing part of our standard terms, so ${esc(rep)} is sending it back for you to sign the complete version. Your answers are already filled in: just check them, read the terms, and sign. It takes about 2 minutes.</p><p><a href="${url}" style="background:#E33527;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700;">Review and sign</a></p><p style="font-size:12px;color:#71717a;">The link works for 30 days. Private numbers (SSN, bank account) stay encrypted and only the last 4 show.</p>`),
+    text: `Thanks for filling in AMBIT's ${spec.title}. The copy you signed was missing part of our standard terms, so ${rep} is sending it back to sign the complete version. Your answers are filled in; check them, read the terms and sign (good for 30 days): ${url}`,
+  }).catch(() => ({ status: "failed" as const }));
+  revalidatePath("/forms", "layout");
+  return { ok: true, id: (ins as { id: number }).id, url, emailed: m.status === "sent" };
 }
 
 /** Reviewers: approve or deny. A credit app can set the customer's line; an account setup can create the customer. */

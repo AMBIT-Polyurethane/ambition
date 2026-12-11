@@ -9,6 +9,7 @@ import { STATUS_LABEL, type Sub } from "@/lib/forms/load";
 import { dateTime } from "@/lib/format";
 import { TopBar } from "@/components/ui";
 import { DecidePanel, Reveal } from "@/components/forms/decide";
+import { ResignBox } from "@/components/forms/resign";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Form" };
@@ -37,6 +38,13 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
   // The legal wording in the version they signed (lib/forms/legal.ts).
   const version = s.submitted_at ? legalVersion(s.form_key, d as Record<string, unknown>) : null;
   const vLabel = version ? LEGAL_VERSIONS[s.form_key]?.versions[version]?.label ?? null : null;
+  // Signed on older wording: offer to send it back for the full terms (and show it if it already went back).
+  const outdated = !!version && version !== LEGAL_VERSIONS[s.form_key]?.current && !["draft", "sent", "closed", "withdrawn"].includes(s.status);
+  const canResend = outdated && (reviewer || profile.role === "admin" || s.created_by === profile.id);
+  const { data: kids } = canResend
+    ? await supabase.from("form_submissions").select("id, ref_no, status, created_at").eq("parent_id", s.id).order("created_at", { ascending: false }).limit(1)
+    : { data: null };
+  const resent = ((kids ?? []) as { id: number; ref_no: string | null; status: string; created_at: string }[])[0] ?? null;
 
   return (
     <main className="shell wide">
@@ -54,6 +62,12 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
           {["draft", "sent", "submitted"].includes(s.status) && (s.created_by === profile.id || s.submitted_by === profile.id || reviewer) ? <Link href={`/forms/${s.form_key}?id=${s.id}`} className="btn sm dark">{s.form_key === "credit_app" && reviewer ? "Fill in AMBIT verification" : "Edit"}</Link> : null}
         </div>
       </section>
+
+      {canResend && resent ? (
+        <div className="alert small"><Copy size={16} /><span>Sent back to sign the full terms {dateTime(resent.created_at)}. <Link href={`/forms/s/${resent.id}`}>{resent.status === "sent" ? "Waiting on them" : `Signed again${resent.ref_no ? ` as ${resent.ref_no}` : ""}`}</Link></span></div>
+      ) : canResend && vLabel ? (
+        <ResignBox id={s.id} email={str(d.ap_email) || str(d.own1_email)} name={str(d.ap_contact) || str(d.own1_name)} label={vLabel} />
+      ) : null}
 
       {s.status === "sent" && s.public_token ? (
         <div className="alert small"><Copy size={16} /><span>Waiting on the customer. Their link: <code>/f/{s.public_token.slice(0, 6)}…</code> (works until {s.token_expires ? dateTime(s.token_expires) : "–"}).</span></div>
