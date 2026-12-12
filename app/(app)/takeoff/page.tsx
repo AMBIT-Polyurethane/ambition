@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BookOpen, CircleAlert, CircleCheck, Copy, Plus, Ruler } from "lucide-react";
+import { BookOpen, CircleAlert, CircleCheck, Copy, Plus, Ruler, Zap } from "lucide-react";
 import { requireTakeoff } from "@/lib/takeoff/access";
 import { TopBar } from "@/components/ui";
 import { ConfirmSubmit, Submit } from "@/components/forms";
@@ -22,6 +22,8 @@ type Row = {
   created_by_name: string | null;
   takeoff_sheets: { count: number }[];
   takeoff_items: { count: number }[];
+  quick?: unknown;
+  notes?: string | null;
 };
 
 const FILTERS = [
@@ -42,18 +44,20 @@ export default async function TakeoffListPage({ searchParams }: { searchParams: 
   const opsV = staff && ws ? (inWs ? "1" : "0") : null;
   const f = FILTERS.some((x) => x.id === sp.f) ? sp.f! : "all";
   const q = (sp.q ?? "").trim().slice(0, 80);
-  let query = supabase
-    .from("takeoffs")
-    .select("id, name, customer, address, due_date, status, updated_at, created_by_name, takeoff_sheets(count), takeoff_items(count)")
-    .order("updated_at", { ascending: false })
-    .limit(300);
-  query = inWs ? query.eq("ops_company_id", ws!.company.id) : query.is("ops_company_id", null);
-  query = query.eq("is_template", false);
-  if (f !== "all") query = query.eq("status", f);
-  if (q) {
-    const like = `%${q.replace(/[\\%_,()]/g, " ")}%`;
-    query = query.or(`name.ilike.${like},customer.ilike.${like},address.ilike.${like}`);
-  }
+  // Quick-Bids (0164) are marked in the list; before that database update the list loads without the mark.
+  const listQuery = (cols: string) => {
+    let query = supabase.from("takeoffs").select(cols).order("updated_at", { ascending: false }).limit(300);
+    query = inWs ? query.eq("ops_company_id", ws!.company.id) : query.is("ops_company_id", null);
+    query = query.eq("is_template", false);
+    if (f !== "all") query = query.eq("status", f);
+    if (q) {
+      const like = `%${q.replace(/[\\%_,()]/g, " ")}%`;
+      query = query.or(`name.ilike.${like},customer.ilike.${like},address.ilike.${like}`);
+    }
+    return query;
+  };
+  const COLS = "id, name, customer, address, due_date, status, updated_at, created_by_name, notes, takeoff_sheets(count), takeoff_items(count)";
+  const query = listQuery(`${COLS}, quick`).then(async (r) => (r.error && /quick/.test(r.error.message) ? listQuery(COLS) : r));
   let tq = supabase.from("takeoffs").select("id, template_name, name, updated_at, takeoff_sheets(count), takeoff_items(count)").eq("is_template", true).order("template_name").limit(200);
   tq = inWs ? tq.eq("ops_company_id", ws!.company.id) : tq.is("ops_company_id", null);
   const [{ data, error }, { data: companies }, { data: tpl }] = await Promise.all([
@@ -86,6 +90,14 @@ export default async function TakeoffListPage({ searchParams }: { searchParams: 
       {sp.msg ? <div className="alert ok" role="status"><CircleCheck size={18} style={{ flex: "none", marginTop: 1 }} /><span>{sp.msg}</span></div> : null}
       {sp.err ? <div className="alert err" role="alert"><CircleAlert size={18} style={{ flex: "none", marginTop: 1 }} /><span>{sp.err}</span></div> : null}
       {error ? <div className="alert warn small">Run supabase/migrations/0019_takeoff.sql in Supabase first (SQL Editor).</div> : null}
+
+      <Link href={`/takeoff/quick${opsV ? `?ops=${opsV}` : ""}`} className="card row to-quick" style={{ gap: 12, alignItems: "center", textDecoration: "none", color: "inherit" }}>
+        <span className="to-new-ic" aria-hidden="true"><Zap size={20} /></span>
+        <span className="grow col tight">
+          <b>Quick-Bid a metal building</b>
+          <span className="tiny faint">Square, rectangle or Quonset: a few sizes and the foam at each part, and the takeoff is done. No plans needed.</span>
+        </span>
+      </Link>
 
       <details className="card to-new" id="new" open={(rows.length === 0 && !q && f === "all") || Boolean(sp.template)}>
         <summary>
@@ -185,7 +197,7 @@ export default async function TakeoffListPage({ searchParams }: { searchParams: 
               <div key={r.id} className="to-row">
                 <span className="col tight" style={{ minWidth: 0 }}>
                   <Link href={`/takeoff/${r.id}`} className="to-open ellipsis"><b>{r.name}</b></Link>
-                  <span className="tiny faint ellipsis">{r.address || `${r.takeoff_items[0]?.count ?? 0} items measured`}</span>
+                  <span className="tiny faint ellipsis">{r.quick ? <span className="pill info" style={{ marginRight: 6 }}>Quick-Bid</span> : null}{r.address || (r.quick ? r.notes : null) || `${r.takeoff_items[0]?.count ?? 0} items measured`}</span>
                 </span>
                 <span className="ellipsis muted">{r.customer || "–"}</span>
                 <span className="muted">{r.takeoff_sheets[0]?.count ?? 0}</span>

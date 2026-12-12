@@ -53,6 +53,7 @@ export async function copyTakeoff(db: SupabaseClient, srcId: string, f: Fields, 
   const extra: Record<string, unknown> = {};
   if ("setup" in src) extra.setup = f.setup !== undefined ? f.setup : src.setup;
   if ("pricing" in src) extra.pricing = src.pricing;
+  if ("quick" in src) extra.quick = src.quick;
   const { setup: _s, ...fields } = f;
   void _s;
   const { data: made, error } = await db

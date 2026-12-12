@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CircleAlert, FileSignature, Ruler, SquareKanban } from "lucide-react";
+import { CircleAlert, FileSignature, Ruler, SquareKanban, Zap } from "lucide-react";
 import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { CLOSED, stageName } from "@/lib/ops/defaults";
@@ -42,6 +42,15 @@ export default async function NewQuotePage({ searchParams }: { searchParams: Pro
     <main className="shell">
       <TopBar title="New quote" back={L ? `/ops/leads/${L.id}` : "/ops/quotes"} />
       {sp.err ? <div className="alert err" role="alert"><CircleAlert size={18} style={{ flex: "none", marginTop: 1 }} /><span>{sp.err}</span></div> : null}
+      {!takeoffId ? (
+        <Link href={`/takeoff/quick?then=quote${L ? `&lead=${L.id}` : ""}`} className="card row" style={{ gap: 12, alignItems: "center", textDecoration: "none", color: "inherit" }}>
+          <span className="ops-q-ic" aria-hidden="true"><Zap size={17} /></span>
+          <span className="grow col tight">
+            <b className="small">Metal building? Quick-Bid it</b>
+            <span className="tiny faint">Square, rectangle or Quonset: type the sizes and the foam at each part, and the quote fills in.</span>
+          </span>
+        </Link>
+      ) : null}
 
       {L ? (
         <form action={createQuote} className="card col" style={{ gap: 12 }}>

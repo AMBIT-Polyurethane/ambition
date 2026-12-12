@@ -41,6 +41,8 @@ export type TItem = {
   ai?: boolean;
   /** AMBIT-OPS Cost HUB (0136): what this item is priced with (a package, product or service). */
   cost_ref?: CostRef | null;
+  /** Quick-Bid (0164): square feet worked out from the building's dimensions, used instead of drawn shapes. */
+  fixed_sqft?: number | string | null;
 };
 
 export type CostRef = { kind: "package" | "product" | "service"; id: string };
@@ -166,6 +168,9 @@ export function itemTotals(item: TItem, marks: TMark[], sheets: Map<string, TShe
   }
   const out: Totals = { sqft: null, lf: null, count: null, bf: null, perim: item.kind === "area" ? perim : null, marks: mine.length, unscaled };
   if (item.kind === "area") out.sqft = Math.max(0, area) * pitchFactor(item.pitch);
+  // A Quick-Bid item: its square feet are already worked out (openings out, panel factor in).
+  const fixed = item.fixed_sqft === null || item.fixed_sqft === undefined || item.fixed_sqft === "" ? null : Number(item.fixed_sqft);
+  if (item.kind === "area" && fixed !== null && Number.isFinite(fixed) && !onlySheet) out.sqft = Math.max(0, fixed);
   if (item.kind === "linear") {
     out.lf = Math.max(0, lf);
     if (item.shape === "gable") {

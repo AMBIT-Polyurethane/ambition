@@ -7,14 +7,19 @@ import type { ComponentRow, SheetWithAi } from "@/lib/takeoff/ai-apply";
 import { defaultPricing, laborPerSet, readPricing, type TakeoffPricing } from "@/lib/takeoff/pricing";
 import { loadCostBook } from "@/lib/ops/cost-hub-server";
 import { FOAM_LABOR_SET, stockCost } from "@/lib/ops/cost-hub";
+import Link from "next/link";
+import { FileText } from "lucide-react";
+import { TopBar } from "@/components/ui";
+import { QuickBidForm } from "@/components/takeoff/quick-bid";
 
 export const metadata = { title: "Takeoff" };
 export const dynamic = "force-dynamic";
 // Reading a plan sheet with the AI can take a few minutes (the AI buttons run on this page).
 export const maxDuration = 800;
 
-export default async function TakeoffPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function TakeoffPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { id } = await params;
+  const sp = await searchParams;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const { supabase, ws, staff } = await requireTakeoff();
   const { data: t } = await supabase
@@ -25,6 +30,32 @@ export default async function TakeoffPage({ params }: { params: Promise<{ id: st
     .maybeSingle<TakeoffInfo>();
   if (!t) notFound();
   const mine = Boolean(t.ops_company_id && ws && ws.company.id === t.ops_company_id);
+
+  // A Quick-Bid (0164): its own screen, no plans.
+  const quick = (t as { quick?: unknown }).quick;
+  if (quick) {
+    const tt = t as unknown as { name: string; customer: string | null; address: string | null; due_date: string | null; lead_id: string | null; ops_company_id: string | null };
+    const ops = staff && ws ? (tt.ops_company_id ? "1" : "0") : null;
+    const { data: cos } = tt.ops_company_id
+      ? await supabase.from("ops_customers").select("name").eq("company_id", tt.ops_company_id).order("name").limit(2000)
+      : await supabase.from("companies").select("name").eq("active", true).order("name").limit(2000);
+    return (
+      <main className="shell wide">
+        <TopBar title={tt.name} back={`/takeoff${ops ? `?ops=${ops}` : ""}`} right={<Link href={`/takeoff/${id}/report`} className="btn sm dark"><FileText size={15} /> Report</Link>} />
+        {sp.msg ? <div className="alert ok" role="status">{sp.msg}</div> : null}
+        <QuickBidForm
+          id={id}
+          initial={quick}
+          info={{ name: tt.name, customer: tt.customer ?? "", address: tt.address ?? "", due: tt.due_date ?? "" }}
+          customers={((cos ?? []) as { name: string }[]).map((c) => c.name)}
+          ops={ops}
+          lead={tt.lead_id}
+          then={null}
+          canQuote={mine}
+        />
+      </main>
+    );
+  }
 
   const [{ data: files }, { data: sheets }, { data: items }, { data: marks }, { data: comps }] = await Promise.all([
     supabase.from("takeoff_files").select("id, path, file_name, size, pages").eq("takeoff_id", id).order("created_at"),
