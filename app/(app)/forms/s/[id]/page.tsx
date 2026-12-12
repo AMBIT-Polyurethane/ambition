@@ -34,6 +34,8 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
   const seesSecrets = profile.role === "admin" || (profile.perms ?? []).includes("credit_check");
   const st = STATUS_LABEL[s.status] ?? STATUS_LABEL.submitted;
   const sc = spec.score?.(d);
+  // A bank account number saved on it (shown masked): admins and Accounting can print it in full for a bank reference.
+  const hasBank = spec.steps.some((st) => st.fields.some((f) => f.t === "secret" && f.kind === "bank" && str(d[f.k]).startsWith("••••")));
   const company = co.data as { id: string; name: string; terms: string | null } | null;
   // The legal wording in the version they signed (lib/forms/legal.ts).
   const version = s.submitted_at ? legalVersion(s.form_key, d as Record<string, unknown>) : null;
@@ -59,6 +61,7 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
         </div>
         <div className="row wrap" style={{ gap: 8 }}>
           {s.submitted_at ? <a href={`/forms/s/${s.id}/pdf`} target="_blank" rel="noopener" className="btn sm dark"><FileDown size={15} /> PDF</a> : null}
+          {s.submitted_at && seesSecrets && hasBank ? <a href={`/forms/s/${s.id}/pdf?bank=1`} target="_blank" rel="noopener" className="btn sm dark" title="For a bank reference: prints the full bank account number"><FileDown size={15} /> PDF with bank account #</a> : null}
           {["draft", "sent", "submitted"].includes(s.status) && (s.created_by === profile.id || s.submitted_by === profile.id || reviewer) ? <Link href={`/forms/${s.form_key}?id=${s.id}`} className="btn sm dark">{s.form_key === "credit_app" && reviewer ? "Fill in AMBIT verification" : "Edit"}</Link> : null}
         </div>
       </section>

@@ -79,7 +79,7 @@ export const creditApp: Spec = {
     ] },
     { key: "docs", title: "Documents", sub: "Photos from your phone are fine.", fields: [
       { t: "file", k: "photo_id", label: "Photo ID (front and back)", req: true, multi: true, accept: "image/*,application/pdf" },
-      { t: "file", k: "ein_docs", label: "EIN letter or incorporation documents", req: true, multi: true, accept: "image/*,application/pdf" },
+      { t: "file", k: "ein_docs", label: "EIN letter or incorporation documents (optional)", multi: true, accept: "image/*,application/pdf" },
     ] },
     { key: "ambit", title: "AMBIT verification", sub: "Accounting fills this in. The customer never sees it.", staffOnly: true, fields: [
       { t: "note", k: "verify", tone: "info", text: CREDIT_VERIFY },

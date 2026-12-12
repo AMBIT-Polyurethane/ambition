@@ -36,10 +36,19 @@ export default async function FillFormPage({ params, searchParams }: { params: P
             company_state: c.state, company_zip: c.zip, rep: r.created_by as string, ship_contact: name, ship_phone: c.phone, ship_email: c.email };
     }
   }
+  // AMBIT-only steps (the Credit Application's verification) open only once it's been sent in, for whoever reviews it.
+  let internal = false;
   if (sp.id && /^\d+$/.test(sp.id)) {
     const { data } = await supabase.from("form_submissions").select("*").eq("id", Number(sp.id)).maybeSingle();
-    if (data) initial = (data as Sub).data as Data;
+    if (data) {
+      initial = (data as Sub).data as Data;
+      if ((data as Sub).status === "submitted" && spec.steps.some((st) => st.staffOnly)) {
+        const { data: rev } = await supabase.rpc("form_reviewer", { p_key: key });
+        internal = rev === true || profile.role === "admin";
+      }
+    }
   }
+  const startAt = internal ? spec.steps.find((st) => st.staffOnly)?.key : undefined;
   if (spec.group === "pulse") {
     const { data } = await supabase.from("form_submissions").select("data").eq("form_key", key).eq("submitted_by", profile.id).eq("for_day", sp.day ?? today()).maybeSingle();
     if (data) initial = (data as { data: Data }).data;
@@ -61,7 +70,7 @@ export default async function FillFormPage({ params, searchParams }: { params: P
         <SendLink formKey={key as "credit_app" | "account_setup"} prf={prf} company={company} prefill={initial}
           email={String(initial.ap_email ?? initial.company_email ?? "")} name={String(initial.ap_contact ?? initial.purchaser ?? "")} title={spec.title} />
       ) : null}
-      {blocked && !sp.id ? null : <FormRunner formKey={key} initial={initial} id={sp.id ? Number(sp.id) : undefined} staff people={lists.people} customers={lists.customers} prf={prf} company={company}
+      {blocked && !sp.id ? null : <FormRunner formKey={key} initial={initial} id={sp.id ? Number(sp.id) : undefined} staff internal={internal} startAt={startAt} people={lists.people} customers={lists.customers} prf={prf} company={company}
         forDay={spec.group === "pulse" ? sp.day ?? today() : undefined}
         after={prf && key === "credit_app" ? [{ label: "Next: Account Setup", href: `/forms/account_setup?prf=${prf}` }] : undefined} />}
     </main>

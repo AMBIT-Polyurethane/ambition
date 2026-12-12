@@ -8,7 +8,7 @@ import type { Spec } from "@/lib/forms/engine";
 
 // A submitted in-app form (Credit Application, Account Setup, RMA ...) as a printable PDF, for the file: every answer,
 // the signatures, and the legal wording exactly as the signers saw it (the version they signed, lib/forms/legal.ts).
-// Private numbers print masked (•••• 1234); files print by name.
+// Private numbers print masked (•••• 1234), except a bank account an admin or Accounting asks for in full; files print by name.
 
 const INK = "#1d1d1f";
 const GRAY = "#5b5f66";
@@ -66,6 +66,8 @@ export type FormPdfInput = {
   decisionNote: string | null;
   /** Names for "staff" (people) and "customer" (company) answers, by id. */
   names: Map<string, string>;
+  /** Private numbers printed in full (the bank account, for a bank reference), by field key. Everything else stays masked. */
+  reveal?: Record<string, string>;
 };
 
 type Item = { kind: "head"; text: string } | { kind: "legal" | "info"; text: string } | { kind: "field"; label: string; value: string; sig?: string; wide: boolean };
@@ -91,6 +93,7 @@ function itemsOf(d: FormPdfInput, fields: Field[], version: string | null): Item
     if (f.t === "signature") out.push({ kind: "field", label: f.label || "Signature", value: "", sig: raw.startsWith("data:image/") ? raw : undefined, wide: true });
     else if (f.t === "file") out.push({ kind: "field", label: f.label, value: files(d.data[f.k]).map((x) => x.name).join("\n"), wide: true });
     else if (f.t === "staff" || f.t === "customer") out.push({ kind: "field", label: f.label, value: d.names.get(raw) ?? a, wide: false });
+    else if (f.t === "secret" && d.reveal?.[f.k]) out.push({ kind: "field", label: f.label, value: d.reveal[f.k], wide: false });
     else out.push({ kind: "field", label: f.label || "Agreed", value: a, wide: f.t === "textarea" || f.w === 6 || a.length > 60 });
   }
   // A sub-heading with nothing under it (an optional third reference, say) is left out.
@@ -209,7 +212,7 @@ export async function renderFormPdf(d: FormPdfInput): Promise<Buffer> {
         ) : null}
         {vLabel ? <Text style={s.fine}>{`Signed on ${vLabel}. The wording above is exactly what the signers were shown.`}</Text> : null}
         <View style={s.foot} fixed>
-          <Text>{`${d.spec.title} ${ref} · filled in and signed electronically in AMBIT Intelligence · private numbers are masked`}</Text>
+          <Text>{`${d.spec.title} ${ref} · filled in and signed electronically in AMBIT Intelligence · ${d.reveal && Object.keys(d.reveal).length ? "bank account # in full for a bank reference, other private numbers masked" : "private numbers are masked"}`}</Text>
         </View>
         <Text style={s.pageNo} fixed render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
       </Page>

@@ -165,19 +165,24 @@ function Input({ f, d, set, err, ctx }: { f: Field; d: Data; set: (k: string, v:
  * Fills in any form: one short step at a time, with a progress bar, checks as you go, a review page and a score
  * (Daily Pulse). The same component runs for staff in the app and for customers on an emailed link.
  */
-export function FormRunner({ formKey, initial = {}, id, token, staff, people = [], customers = [], prf, company, forDay, after, intro }: {
+export function FormRunner({ formKey, initial = {}, id, token, staff, internal = false, startAt, people = [], customers = [], prf, company, forDay, after, intro }: {
   formKey: string; initial?: Data; id?: number; token?: string; staff: boolean; people?: Person[]; customers?: Cust[]; prf?: number | null; company?: string | null;
+  /** AMBIT-only steps (the Credit Application's verification): shown only once the form has been sent in, to reviewers. */
+  internal?: boolean;
+  /** Open on this step (by key), e.g. straight to AMBIT verification. */
+  startAt?: string;
   forDay?: string; after?: { label: string; href: string; note?: string }[]; intro?: React.ReactNode;
 }) {
   const spec = SPECS[formKey];
   const [d, setD] = useState<Data>(initial);
-  const [at, setAt] = useState(0);
+  const inside = staff && internal;
+  const [at, setAt] = useState(() => (startAt ? Math.max(0, visibleSteps(spec, initial, inside).findIndex((s) => s.key === startAt)) : 0));
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState("");
   const [done, setDone] = useState<{ id: number; ref: string | null } | null>(null);
   const [pending, go] = useTransition();
   const top = useRef<HTMLDivElement>(null);
-  const steps = useMemo(() => visibleSteps(spec, d, staff), [spec, d, staff]);
+  const steps = useMemo(() => visibleSteps(spec, d, inside), [spec, d, inside]);
   const review = at >= steps.length;
   const step = steps[Math.min(at, steps.length - 1)];
   const score = spec.score?.(d);
@@ -190,7 +195,7 @@ export function FormRunner({ formKey, initial = {}, id, token, staff, people = [
   const scrollTop = () => setTimeout(() => top.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 30);
 
   function next() {
-    const e = check(spec, d, { staff, step: step.key, secretsKept: Object.entries(d).filter(([, v]) => str(v).startsWith("••••")).map(([k]) => k) });
+    const e = check(spec, d, { staff: inside, step: step.key, secretsKept: Object.entries(d).filter(([, v]) => str(v).startsWith("••••")).map(([k]) => k) });
     setErrs(e);
     if (Object.keys(e).length) { setMsg("Fill in the boxes marked in red."); return; }
     setMsg("");
