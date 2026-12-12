@@ -10,7 +10,8 @@ import { quickSummary, type QuickBid } from "@/lib/takeoff/quick";
 
 /** Made from a Quick-Bid: the customer's building in 3D, color coded by its foam, and a slice through each wall and roof. */
 function EnvelopeCover({ q }: { q: QuickBid }) {
-  const scene = useMemo(() => buildingScene(q, { view: 0 }), [q]);
+  // The angle the contractor turned it to on the Building Envelope Report.
+  const scene = useMemo(() => buildingScene(q, { az: q.cam?.az, el: q.cam?.el }), [q]);
   return (
     <section className="prop-env col" style={{ gap: 12 }}>
       <span className="col tight">

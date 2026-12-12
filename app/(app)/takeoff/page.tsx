@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { QuickDraftNotice } from "@/components/takeoff/quick-draft-notice";
 import { BookOpen, CircleAlert, CircleCheck, Copy, Plus, Ruler, Zap } from "lucide-react";
 import { requireTakeoff } from "@/lib/takeoff/access";
 import { TopBar } from "@/components/ui";
@@ -98,6 +99,7 @@ export default async function TakeoffListPage({ searchParams }: { searchParams: 
           <span className="tiny faint">Square, rectangle or Quonset: a few sizes and the foam at each part, and the takeoff is done. No plans needed.</span>
         </span>
       </Link>
+      <QuickDraftNotice href={`/takeoff/quick${opsV ? `?ops=${opsV}` : ""}`} />
 
       <details className="card to-new" id="new" open={(rows.length === 0 && !q && f === "all") || Boolean(sp.template)}>
         <summary>

@@ -1,7 +1,7 @@
 import "server-only";
-import { Document, Font, Image, Link, Page, Polygon, Polyline, StyleSheet, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { Document, Font, G, Image, Link, Page, Polygon, Polyline, StyleSheet, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import { groupByArea, isLump, scopeText, type Proposal } from "@/lib/ops/proposal";
-import { buildingScene, cutout, type Prim } from "@/lib/takeoff/quick-3d";
+import { buildingScene, cutout, type Label, type Prim } from "@/lib/takeoff/quick-3d";
 import { colorOf, layersText, panelLabel, quickAreas, quickSummary, systemColors, type QuickBid, type QuickPart } from "@/lib/takeoff/quick";
 
 // The contractor's proposal as a PDF: their logo and colors (not AMBIT's), the options and add-ons,
@@ -67,9 +67,26 @@ function Prims({ prims }: { prims: Prim[] }) {
   );
 }
 
+/** The dimensions on the drawing, as text in the drawing's own units (rotated along their dimension line). */
+function Labels({ labels }: { labels: Label[] }) {
+  return (
+    <>
+      {labels.map((l, i) => {
+        const t = (
+          <Text key={i} x={l.x} y={l.y} textAnchor={l.anchor} fill="#374151" style={{ fontSize: l.size, fontFamily: l.bold ? "Helvetica-Bold" : "Helvetica" }}>
+            {l.text}
+          </Text>
+        );
+        return l.rot ? <G key={i} transform={`rotate(${l.rot.toFixed(2)} ${l.x.toFixed(2)} ${l.y.toFixed(2)})`}>{t}</G> : t;
+      })}
+    </>
+  );
+}
+
 /** The cover for a quote made from a Quick-Bid: the building in 3D, the legend, and a slice through each wall and roof. */
 function EnvelopePage({ p, env, logo, color }: { p: Proposal; env: QuickBid; logo: string | null; color: string }) {
-  const scene = buildingScene(env, { view: 0, labels: false });
+  // The angle they turned it to on the Building Envelope Report.
+  const scene = buildingScene(env, { az: env.cam?.az, el: env.cam?.el });
   const [bx, by, bw, bh] = scene.box;
   const W3 = 532, H3 = Math.min(n2(env) ? 255 : 300, (W3 * bh) / bw);
   const colors = systemColors(env);
@@ -107,9 +124,10 @@ function EnvelopePage({ p, env, logo, color }: { p: Proposal; env: QuickBid; log
       <Text style={[s.kicker, { color }]}>BUILDING ENVELOPE · PROPOSAL #{p.quote.number}</Text>
       <Text style={s.h1}>{p.quote.title || `${p.customer?.name ?? "Your"} building`}</Text>
       <Text style={s.sub}>{quickSummary(env)}</Text>
-      <View style={{ marginTop: 10, borderRadius: 8, backgroundColor: "#eef2f6", alignItems: "center", paddingVertical: 6 }}>
+      <View style={{ marginTop: 10, borderRadius: 4, borderWidth: 0.7, borderColor: RULE, backgroundColor: "#fbfcfd", alignItems: "center", paddingVertical: 6 }}>
         <Svg viewBox={`${bx} ${by} ${bw} ${bh}`} style={{ width: W3, height: H3 }}>
           <Prims prims={scene.prims} />
+          <Labels labels={scene.labels} />
         </Svg>
       </View>
       <View style={{ marginTop: 8, flexDirection: "row", flexWrap: "wrap" }}>
@@ -124,22 +142,23 @@ function EnvelopePage({ p, env, logo, color }: { p: Proposal; env: QuickBid; log
       <View style={{ marginTop: 10, flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" }}>
         {cuts.map((c) => {
           const k = cutout(c.part, c.panel);
-          const [cx, cy, cw, ch] = k.box;
-          const w = 140, h = Math.min(54, (w * ch) / cw);
+          const [cx, cy, cw0, ch] = k.box;
+          const cw = cw0 + 2.2; // room for the thickness dimensions at the right
+          const w = 130, h = Math.min(54, (w * ch) / cw);
           return (
             <View key={c.title} wrap={false} style={{ width: "49%", borderWidth: 0.7, borderColor: RULE, borderRadius: 6, padding: 6, marginBottom: 6 }}>
-              <Text style={{ fontSize: 8.6, fontFamily: "Helvetica-Bold" }}>{cap(c.title)}<Text style={{ fontFamily: "Helvetica", color: GRAY }}> · {panelLabel(c.panel)}</Text></Text>
+              <Text style={{ fontSize: 7.6, fontFamily: "Helvetica-Bold", letterSpacing: 0.6 }}>{c.title.toUpperCase()} SECTION<Text style={{ fontFamily: "Helvetica", color: GRAY, letterSpacing: 0 }}> · {panelLabel(c.panel)}</Text></Text>
               <View style={{ flexDirection: "row", alignItems: "center", marginTop: 4 }}>
                 <Svg viewBox={`${cx} ${cy} ${cw} ${ch}`} style={{ width: w, height: h }}><Prims prims={k.prims} /></Svg>
                 <View style={{ marginLeft: 8, flexShrink: 1 }}>
-                  <Text style={{ fontSize: 6.6, color: FAINT }}>OUTSIDE (metal)</Text>
+                  <Text style={{ fontSize: 6.2, color: FAINT, letterSpacing: 0.5 }}>EXTERIOR · METAL PANEL</Text>
                   {c.part.on ? k.layers.map((l) => (
                     <View key={l.text} style={{ flexDirection: "row", alignItems: "center", marginTop: 3 }}>
-                      <View style={{ width: 7, height: 7, backgroundColor: l.color, borderWidth: 0.5, borderColor: "#b08a2e", marginRight: 4 }} />
-                      <Text style={{ fontSize: 7.6 }}>{l.text}</Text>
+                      <View style={{ width: 7, height: 7, backgroundColor: l.color, borderWidth: 0.5, borderColor: "#5b5340", marginRight: 4 }} />
+                      <Text style={{ fontSize: 7.2 }}><Text style={{ fontFamily: "Helvetica-Bold" }}>{l.dim}</Text> {l.text}</Text>
                     </View>
-                  )) : <Text style={{ fontSize: 7.6, marginTop: 3 }}>No foam here</Text>}
-                  <Text style={{ fontSize: 6.6, color: FAINT, marginTop: 3 }}>INSIDE</Text>
+                  )) : <Text style={{ fontSize: 7.2, marginTop: 3 }}>NO FOAM</Text>}
+                  <Text style={{ fontSize: 6.2, color: FAINT, marginTop: 3, letterSpacing: 0.5 }}>INTERIOR</Text>
                 </View>
               </View>
             </View>

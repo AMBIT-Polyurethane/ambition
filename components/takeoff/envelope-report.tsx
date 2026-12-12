@@ -1,22 +1,28 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { Eye, Hand, RotateCcw, RotateCw, Trash2 } from "lucide-react";
+import { Eye, Hand, Move3d, RotateCcw, RotateCw, Trash2 } from "lucide-react";
 import { BuildingArt, CutoutArt, SystemLegend, cutoutsOf } from "@/components/takeoff/envelope-art";
-import { VIEWS, buildingScene, pickAt } from "@/lib/takeoff/quick-3d";
+import { buildingScene, pickAt } from "@/lib/takeoff/quick-3d";
 import { FACE_LABEL, OPENING_PRESETS, facesOf, place, quickAreas, type FaceKey, type OpeningKind, type QuickBid, type QuickOpening } from "@/lib/takeoff/quick";
 
 const ROOF: FaceKey[] = ["roofL", "roofR", "arch"];
 const isRoof = (f: FaceKey) => ROOF.includes(f);
 const f0 = (x: number) => Math.round(x).toLocaleString("en-US");
-type Drag = { kind: "new"; o: Omit<QuickOpening, "id" | "face" | "u" | "v"> } | { kind: "move"; id: string; moved: boolean };
+type Drag =
+  | { kind: "new"; o: Omit<QuickOpening, "id" | "face" | "u" | "v"> }
+  | { kind: "move"; id: string; moved: boolean }
+  | { kind: "orbit"; x: number; y: number; az: number; el: number; moved: boolean };
+/** Which corner the camera is nearest: for the label under the turn buttons. */
+const corner = (az: number) => ["Front left", "Back left", "Back right", "Front right"][Math.floor((((az % 360) + 360) % 360) / 90)];
 
 /**
  * The Building Envelope Report: the building in 3D, color coded by its foam, with a side bar of doors, windows and
  * skylights drawn to the same scale to drag onto it, and the side cutouts of the walls and roof deck.
  */
 export function EnvelopeReport({ q, setQ }: { q: QuickBid; setQ: (f: (q: QuickBid) => QuickBid) => void }) {
-  const [view, setView] = useState(0);
+  // The camera: drag the empty space around the building to turn it (left and right) and tilt it (up and down).
+  const [cam, setCam] = useState(q.cam);
   const [xray, setXray] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -24,7 +30,9 @@ export function EnvelopeReport({ q, setQ }: { q: QuickBid; setQ: (f: (q: QuickBi
   const [hint, setHint] = useState("");
   const [px, setPx] = useState(8);
   const svg = useRef<SVGSVGElement>(null);
-  const scene = useMemo(() => buildingScene(q, { view, xray, selected: sel }), [q, view, xray, sel]);
+  const scene = useMemo(() => buildingScene(q, { az: cam.az, el: cam.el, xray, selected: sel, fit: "orbit" }), [q, cam, xray, sel]);
+  /** The angle it's left at goes on the quote's cover. */
+  const keepCam = (c: { az: number; el: number }) => { const n = { az: Math.round(((c.az % 360) + 360) % 360), el: Math.round(c.el) }; setCam(n); setQ((x) => ({ ...x, cam: n })); };
   const sceneRef = useRef(scene);
   sceneRef.current = scene;
   const res = quickAreas(q);
@@ -60,6 +68,13 @@ export function EnvelopeReport({ q, setQ }: { q: QuickBid; setQ: (f: (q: QuickBi
   useEffect(() => {
     if (!drag) return;
     const move = (e: PointerEvent) => {
+      if (drag.kind === "orbit") {
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+        if (!drag.moved) setDrag({ ...drag, moved: true });
+        setCam({ az: drag.az - dx * 0.45, el: Math.min(70, Math.max(8, drag.el + dy * 0.3)) });
+        return;
+      }
       setGhost({ x: e.clientX, y: e.clientY });
       if (drag.kind !== "move") return;
       const p = toSvg(e.clientX, e.clientY);
@@ -72,6 +87,12 @@ export function EnvelopeReport({ q, setQ }: { q: QuickBid; setQ: (f: (q: QuickBi
       if (!drag.moved) setDrag({ ...drag, moved: true });
     };
     const up = (e: PointerEvent) => {
+      if (drag.kind === "orbit") {
+        if (drag.moved) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; keepCam({ az: drag.az - dx * 0.45, el: Math.min(70, Math.max(8, drag.el + dy * 0.3)) }); }
+        else setSel(null);
+        setDrag(null);
+        return;
+      }
       if (drag.kind === "new") {
         const p = toSvg(e.clientX, e.clientY);
         const hit = p ? pickAt(sceneRef.current, p[0], p[1]) : null;
@@ -96,11 +117,11 @@ export function EnvelopeReport({ q, setQ }: { q: QuickBid; setQ: (f: (q: QuickBi
 
   const onSvgDown = (e: RPointerEvent<SVGSVGElement>) => {
     const id = (e.target as Element).getAttribute?.("data-opening");
+    e.preventDefault();
     if (id) {
-      e.preventDefault();
       setSel(id);
       setDrag({ kind: "move", id, moved: false });
-    } else setSel(null);
+    } else setDrag({ kind: "orbit", x: e.clientX, y: e.clientY, az: cam.az, el: cam.el, moved: false });
   };
   const startNew = (e: RPointerEvent, o: Omit<QuickOpening, "id" | "face" | "u" | "v">) => {
     e.preventDefault();
@@ -131,9 +152,11 @@ export function EnvelopeReport({ q, setQ }: { q: QuickBid; setQ: (f: (q: QuickBi
     <div className="qb-env">
       <div className="qb-env-main col" style={{ gap: 12, minWidth: 0 }}>
         <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
-          <button type="button" className="btn sm dark" onClick={() => setView((v) => (v + 3) % 4)} aria-label="Turn the building left"><RotateCcw size={15} /></button>
-          <span className="small" style={{ minWidth: 92, textAlign: "center" }}><b>{VIEWS[view]}</b></span>
-          <button type="button" className="btn sm dark" onClick={() => setView((v) => (v + 1) % 4)} aria-label="Turn the building right"><RotateCw size={15} /></button>
+          <button type="button" className="btn sm dark" onClick={() => keepCam({ az: cam.az + 45, el: cam.el })} aria-label="Turn the building left"><RotateCcw size={15} /></button>
+          <span className="small" style={{ minWidth: 92, textAlign: "center" }}><b>{corner(cam.az)}</b></span>
+          <button type="button" className="btn sm dark" onClick={() => keepCam({ az: cam.az - 45, el: cam.el })} aria-label="Turn the building right"><RotateCw size={15} /></button>
+          <button type="button" className="btn sm dark" onClick={() => keepCam({ az: 40, el: 24 })}>Reset view</button>
+          <span className="tiny faint qb-orbit-hint"><Move3d size={13} style={{ verticalAlign: -2 }} /> Drag the building to turn and tilt it</span>
           <span className="grow" />
           <label className="row small" style={{ gap: 8, alignItems: "center" }}>
             <Eye size={15} /> See through
@@ -142,7 +165,7 @@ export function EnvelopeReport({ q, setQ }: { q: QuickBid; setQ: (f: (q: QuickBi
         </div>
         {strip}
         <div className="qb-stage">
-          <BuildingArt scene={scene} svgRef={svg} onPointerDown={onSvgDown} className="qb-3d" style={{ aspectRatio: `${bw} / ${bh}` }} />
+          <BuildingArt scene={scene} svgRef={svg} onPointerDown={onSvgDown} className={`qb-3d${drag?.kind === "orbit" ? " turning" : ""}`} style={{ aspectRatio: `${bw} / ${bh}` }} />
         </div>
         {hint ? <div className="alert warn small" role="status">{hint}</div> : null}
         <SystemLegend q={q} />

@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Box, CircleAlert, Copy, FileSignature, Plus, Save, Trash2, Zap } from "lucide-react";
+import { ArrowLeft, Box, CircleAlert, Copy, FileSignature, History, Plus, Save, Trash2, Zap } from "lucide-react";
 import {
-  FACE_LABEL, OPENING_PRESETS, PANELS, SHAPES, cleanQuick, facesOf, panelFactor, place, quickAreas, quickBoardFeet, quickItems, roofFace,
-  type FaceKey, type QuickBid, type QuickFoam, type QuickPart, type QuickShape, type QuickZone,
+  FACE_LABEL, KINDS, KIND_LABEL, OPENING_PRESETS, PANELS, SHAPES, cleanQuick, facesOf, panelFactor, place, quickAreas, quickBoardFeet, quickItems, roofFace,
+  type FaceKey, type OpeningKind, type QuickBid, type QuickFoam, type QuickPart, type QuickShape, type QuickZone,
 } from "@/lib/takeoff/quick";
+import { clearDraft, draftKey, draftTime, readDraft, writeDraft, type QuickDraft } from "@/lib/takeoff/quick-draft";
 import { saveQuickBid } from "@/app/(app)/takeoff/quick-actions";
 import { EnvelopeReport } from "@/components/takeoff/envelope-report";
 
@@ -141,7 +142,88 @@ export function QuickBidForm({ id, initial, info, customers, ops, lead, then, ca
   const [job, setJob] = useState<QuickInfo>(info);
   const [err, setErr] = useState("");
   const [mode, setMode] = useState<"numbers" | "envelope">("numbers");
+  const [cust, setCust] = useState<{ kind: OpeningKind; w: number; h: number }>({ kind: "overhead", w: 0, h: 0 });
   const [pending, go] = useTransition();
+
+  // ---- Never lose work: keep a copy on this device until it's saved.
+  const key = draftKey(id);
+  const base = useRef(JSON.stringify({ q: cleanQuick(initial), job: info }));
+  const snap = JSON.stringify({ q, job });
+  const dirty = snap !== base.current;
+  const [back, setBack] = useState<{ d: QuickDraft; mine: boolean } | null>(null);
+  const [looked, setLooked] = useState(false);
+  useEffect(() => {
+    setLooked(true);
+    const d = readDraft(key);
+    if (!d) return;
+    const dq = JSON.stringify({ q: cleanQuick(d.q), job: d.job });
+    if (dq === base.current) { clearDraft(key); return; }
+    // Same starting point as this page: bring it straight back. Saved again since then (another device): let them pick.
+    if (d.base === base.current) { setQ(cleanQuick(d.q)); setJob(d.job); setBack({ d, mine: true }); }
+    else setBack({ d, mine: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const waiting = Boolean(back && !back.mine);
+  useEffect(() => {
+    if (!looked || waiting) return; // don't write over a copy before it's been looked at, or until they pick
+    if (!dirty) { clearDraft(key); return; }
+    const t = window.setTimeout(() => writeDraft(key, { q, job, at: Date.now(), base: base.current }), 400);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snap, dirty, waiting, looked, key]);
+  // Closing the tab or refreshing with unsaved work: the browser asks first.
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  function startOver() {
+    clearDraft(key);
+    setQ(cleanQuick(initial));
+    setJob(info);
+    setBack(null);
+  }
+  function useOther() {
+    if (!back) return;
+    setQ(cleanQuick(back.d.q));
+    setJob(back.d.job);
+    setBack({ d: back.d, mine: true });
+  }
+
+  // ---- The report is its own step: the phone's or browser's Back, and the arrow at the top, come back to the numbers.
+  const openReport = () => {
+    setMode("envelope");
+    try { window.history.pushState({ qbReport: true }, ""); } catch { /* old browser: the buttons still work */ }
+    window.scrollTo({ top: 0 });
+  };
+  const closeReport = useCallback(() => {
+    let st: unknown = null;
+    try { st = window.history.state; } catch { /* ignore */ }
+    if (st && typeof st === "object" && (st as { qbReport?: boolean }).qbReport) window.history.back();
+    else setMode("numbers");
+    window.scrollTo({ top: 0 });
+  }, []);
+  useEffect(() => {
+    const onPop = () => {
+      const st = window.history.state as { qbReport?: boolean } | null;
+      setMode(st && st.qbReport ? "envelope" : "numbers");
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  useEffect(() => {
+    if (mode !== "envelope") return;
+    const onClick = (e: MouseEvent) => {
+      const t = e.target as Element | null;
+      if (!t || typeof t.closest !== "function" || !t.closest('.topbar a[aria-label="Back"]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeReport();
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [mode, closeReport]);
   const res = useMemo(() => quickAreas(q), [q]);
   const items = useMemo(() => quickItems(q), [q]);
   const bf = quickBoardFeet(items);
@@ -158,6 +240,8 @@ export function QuickBidForm({ id, initial, info, customers, ops, lead, then, ca
     go(async () => {
       const r = await saveQuickBid({ id, name: job.name, customer: job.customer, address: job.address, due: job.due, ops, lead, quick: q });
       if (!r.ok) { setErr(r.error); return; }
+      clearDraft(key);
+      base.current = snap;
       if (toQuote) router.push(`/ops/quotes/new?takeoff=${r.id}${lead ? `&lead=${lead}` : ""}`);
       else router.replace(`/takeoff/${r.id}?msg=${encodeURIComponent("Quick-Bid saved.")}`);
       router.refresh();
@@ -176,11 +260,30 @@ export function QuickBidForm({ id, initial, info, customers, ops, lead, then, ca
     </>
   );
 
+  const draftNote = back ? (
+    <div className={`alert ${back.mine ? "info" : "warn"} small qb-draft`} role="status">
+      <History size={16} style={{ flex: "none", marginTop: 1 }} />
+      {back.mine ? (
+        <span className="grow">Brought back the work you hadn&apos;t saved yet, from {draftTime(back.d.at)}. Save it to keep it.</span>
+      ) : (
+        <span className="grow">There&apos;s an unsaved copy of this Quick-Bid on this device from {draftTime(back.d.at)}.</span>
+      )}
+      {back.mine ? (
+        <button type="button" className="linkbtn small" onClick={startOver}>Start over instead</button>
+      ) : (
+        <span className="row" style={{ gap: 10 }}>
+          <button type="button" className="linkbtn small" onClick={useOther}>Use that copy</button>
+          <button type="button" className="linkbtn small" onClick={() => { clearDraft(key); setBack(null); }}>Keep this one</button>
+        </span>
+      )}
+    </div>
+  ) : null;
+
   if (mode === "envelope") {
     return (
       <div className="col" style={{ gap: 12 }}>
         <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
-          <button type="button" className="btn sm dark" onClick={() => setMode("numbers")}><ArrowLeft size={15} /> Back to the numbers</button>
+          <button type="button" className="btn sm dark" onClick={closeReport}><ArrowLeft size={15} /> Back to the numbers</button>
           <span className="grow col tight" style={{ minWidth: 0 }}>
             <b>Building Envelope Report</b>
             <span className="tiny faint">{f0(total)} sq ft of spray footage · {q.deduct ? `${f0(res.openings.taken)} sq ft of openings taken out` : "openings shown, not taken out"}</span>
@@ -188,6 +291,7 @@ export function QuickBidForm({ id, initial, info, customers, ops, lead, then, ca
           <div className="row wrap" style={{ gap: 8 }}>{saveButtons}</div>
         </div>
         {err ? <div className="alert err small" role="alert">{err}</div> : null}
+        {dirty ? <span className="tiny faint">Not saved yet. A copy stays on this device until you save.</span> : null}
         <EnvelopeReport q={q} setQ={(f) => setQ((x) => f(x))} />
       </div>
     );
@@ -207,6 +311,7 @@ export function QuickBidForm({ id, initial, info, customers, ops, lead, then, ca
   return (
     <div className="qb-grid">
       <div className="col" style={{ gap: 16, minWidth: 0 }}>
+        {draftNote}
         <section className="card col" style={{ gap: 10 }}>
           <div className="eyebrow">The job</div>
           <div className="grid2">
@@ -325,33 +430,55 @@ export function QuickBidForm({ id, initial, info, customers, ops, lead, then, ca
               <button type="button" className="switch" role="switch" aria-checked={q.deduct} aria-label="Take doors and windows out of the footage" onClick={() => set({ deduct: !q.deduct })} />
             </label>
           </div>
+          <span className="tiny faint">Standard sizes</span>
           <div className="fx-pills">
-            {OPENING_PRESETS.filter((o, i, a) => a.findIndex((x) => x.name === o.name) === i).map((o) => (
-              <button key={o.name} type="button" onClick={() => setQ((x) => ({ ...x, openings: [...x.openings, place(x, { id: crypto.randomUUID(), name: o.name, kind: o.kind, w: o.w, h: o.h, face: o.roof ? roofFace(x) : "front", u: 0, v: 0 }, true)] }))}>
+            {OPENING_PRESETS.map((o) => (
+              <button key={`${o.name}-${o.w}x${o.h}`} type="button" onClick={() => setQ((x) => ({ ...x, openings: [...x.openings, place(x, { id: crypto.randomUUID(), name: o.name, kind: o.kind, w: o.w, h: o.h, face: o.roof ? roofFace(x) : "front", u: 0, v: 0 }, true)] }))}>
                 <Plus size={14} /> {o.name} {o.w}&apos;×{o.h}&apos;
               </button>
             ))}
           </div>
+          <div className="qb-custom" role="group" aria-label="Add a custom size">
+            <label className="field qb-open-name"><span className="label">Custom size</span>
+              <select className="select" value={cust.kind} onChange={(e) => setCust({ ...cust, kind: e.target.value as OpeningKind })}>
+                {KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+              </select>
+            </label>
+            <Num id="qb-cw" label="Width" value={cust.w} onValue={(n) => setCust((c) => ({ ...c, w: n }))} />
+            <Num id="qb-ch" label={cust.kind === "skylight" ? "Length" : "Height"} value={cust.h} onValue={(n) => setCust((c) => ({ ...c, h: n }))} />
+            <button type="button" className="btn sm" disabled={!(cust.w > 0 && cust.h > 0)}
+              onClick={() => setQ((x) => ({ ...x, openings: [...x.openings, place(x, { id: crypto.randomUUID(), name: KIND_LABEL[cust.kind], kind: cust.kind, w: cust.w, h: cust.h, face: cust.kind === "skylight" ? roofFace(x) : "front", u: 0, v: 0 }, true)] }))}>
+              <Plus size={15} /> Add {cust.w > 0 && cust.h > 0 ? `${cust.w}'×${cust.h}'` : "it"}
+            </button>
+          </div>
           {q.openings.map((o) => {
             const up = (patch: Partial<typeof o>) => setQ((x) => ({ ...x, openings: x.openings.map((y) => (y.id === o.id ? place(x, { ...y, ...patch }) : y)) }));
             const roofKind = o.kind === "skylight";
+            const setKind = (k: OpeningKind) => {
+              const toRoof = k === "skylight";
+              up({ kind: k, name: KIND_LABEL[k], ...(toRoof !== roofKind ? { face: toRoof ? roofFace(q) : ("front" as FaceKey), u: 0, v: 0 } : {}) });
+            };
             return (
               <div key={o.id} className="qb-open">
-                <label className="field qb-open-name"><span className="label">What</span><input className="input" value={o.name} onChange={(e) => up({ name: e.target.value })} /></label>
+                <label className="field qb-open-name"><span className="label">Type</span>
+                  <select className="select" value={o.kind} onChange={(e) => setKind(e.target.value as OpeningKind)}>
+                    {KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+                  </select>
+                </label>
                 <label className="field"><span className="label">On the</span>
                   <select className="select" value={o.face} onChange={(e) => up({ face: e.target.value as FaceKey })}>
                     {facesOf(q).filter((f) => (["roofL", "roofR", "arch"].includes(f)) === roofKind).map((f) => <option key={f} value={f}>{FACE_LABEL[f]}</option>)}
                   </select>
                 </label>
                 <Num id={`qb-ow-${o.id}`} label="Width" value={o.w} onValue={(n) => up({ w: n })} />
-                <Num id={`qb-oh-${o.id}`} label="Height" value={o.h} onValue={(n) => up({ h: n })} />
+                <Num id={`qb-oh-${o.id}`} label={roofKind ? "Length" : "Height"} value={o.h} onValue={(n) => up({ h: n })} />
                 <span className="tiny faint qb-open-sf">{q.deduct ? "−" : ""}{f0(o.w * o.h)} sq ft</span>
                 <button type="button" className="iconbtn" aria-label={`Another ${o.name}`} onClick={() => setQ((x) => ({ ...x, openings: [...x.openings, place(x, { ...o, id: crypto.randomUUID() }, true)] }))}><Copy size={16} /></button>
                 <button type="button" className="iconbtn" aria-label={`Remove ${o.name}`} onClick={() => setQ((x) => ({ ...x, openings: x.openings.filter((y) => y.id !== o.id) }))}><Trash2 size={16} /></button>
               </div>
             );
           })}
-          <span className="tiny faint">{q.openings.length ? "Drag them to exactly where they go on the Building Envelope Report." : "None yet. Tap one above, or drag them onto the building on the Building Envelope Report."}</span>
+          <span className="tiny faint">{q.openings.length ? "Type any size in the boxes. Drag them to exactly where they go on the Building Envelope Report." : "None yet. Tap a standard size, add a custom size, or drag them onto the building on the Building Envelope Report."}</span>
         </section>
 
         {q.split ? (
@@ -419,12 +546,13 @@ export function QuickBidForm({ id, initial, info, customers, ops, lead, then, ca
             </div>
           </details>
           {err ? <div className="alert err small" role="alert">{err}</div> : null}
-          <button type="button" className="btn ms" disabled={!res.ok} onClick={() => { setMode("envelope"); window.scrollTo({ top: 0 }); }}>
+          <button type="button" className="btn ms" disabled={!res.ok} onClick={openReport}>
             <Box size={16} /> See Building Envelope Report
           </button>
           <div className="col" style={{ gap: 8 }}>
             {saveButtons}
             {res.ok && !items.length ? <span className="tiny faint">Turn on foam at the walls, roof or floor.</span> : null}
+            {dirty ? <span className="tiny faint">Not saved yet. A copy stays on this device until you save.</span> : null}
           </div>
           {canQuote ? <span className="tiny faint">The quote prices each layer with your own products and labor{q.cover ? ", with the 3D building on the front" : ""}.</span> : null}
         </section>

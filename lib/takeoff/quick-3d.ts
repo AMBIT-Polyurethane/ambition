@@ -13,12 +13,14 @@ export type P2 = [number, number];
 export type Prim =
   | { t: "poly"; pts: P2[]; fill: string; stroke?: string; sw?: number; op?: number; opening?: string }
   | { t: "line"; pts: P2[]; stroke: string; sw: number; op?: number };
-export type Label = { x: number; y: number; text: string; size: number; anchor: "start" | "middle" | "end"; bold?: boolean };
+export type Label = { x: number; y: number; text: string; size: number; anchor: "start" | "middle" | "end"; bold?: boolean; rot?: number };
 /** Where a face is on screen: screen = o + u·U + (v - v0)·V (an arch is cut into strips, each with its own v0). */
 export type PickFace = { face: FaceKey; poly: P2[]; o: P2; U: P2; V: P2; v0: number };
 export type Scene = { prims: Prim[]; labels: Label[]; box: [number, number, number, number]; pick: PickFace[] };
 
 export const VIEWS = ["Front left", "Back left", "Back right", "Front right"];
+/** 40.5 -> 40'-6" (how a drawing writes it). */
+export const ftIn = (x: number) => { const t = Math.round(x * 12); const f = Math.floor(t / 12), i = t - f * 12; return `${f}'-${i}"`; };
 
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const norm = (a: V3): V3 => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
@@ -31,16 +33,23 @@ export function shade(hex: string, f: number) {
   return `#${((1 << 24) | (Math.min(255, r) << 16) | (Math.min(255, g) << 8) | Math.min(255, b)).toString(16).slice(1)}`;
 }
 
-const OPEN_FILL: Record<QuickOpening["kind"], string> = { overhead: "#e2e8f0", walk: "#475569", window: "#bae6fd", skylight: "#bae6fd", other: "#94a3b8" };
+const OPEN_FILL: Record<QuickOpening["kind"], string> = { overhead: "#e7ebef", walk: "#6b7785", window: "#cfdfeb", skylight: "#cfdfeb", other: "#a3adb8" };
+const INK = "#2f3a46";
+const DIM = "#4b5563";
 
 type Face3 = { key: FaceKey | "ceiling"; pts: V3[]; n: V3; fill: string; zone: number; ribs?: V3[][]; op?: number; inner?: boolean };
 
-/** The building as polygons, seen from corner `view` (0 front left, 1 back left, 2 back right, 3 front right). */
-export function buildingScene(q: QuickBid, opts: { view: number; xray?: boolean; selected?: string | null; labels?: boolean }): Scene {
+/**
+ * The building as polygons. The camera: az = degrees around the building (45 = from the front left corner, 135 back
+ * left, 225 back right, 315 front right), el = degrees above the ground (8 to 70). fit "orbit" keeps the same scale
+ * whatever the angle (for turning it by hand); "tight" fits the drawing (a printed page).
+ */
+export function buildingScene(q: QuickBid, opts: { az?: number; el?: number; view?: number; xray?: boolean; selected?: string | null; labels?: boolean; fit?: "tight" | "orbit" }): Scene {
   const W = Math.max(q.width, 1), L = Math.max(q.length, 1);
   const cx = W / 2, cy = L / 2;
-  const az = Math.PI / 4 + ((((opts.view % 4) + 4) % 4) * Math.PI) / 2;
-  const el = (28 * Math.PI) / 180;
+  const azDeg = opts.az ?? 45 + 90 * (opts.view ?? 0);
+  const az = (azDeg * Math.PI) / 180;
+  const el = (Math.min(70, Math.max(8, opts.el ?? 26)) * Math.PI) / 180;
   const d: V3 = [Math.cos(el) * Math.sin(az), Math.cos(el) * Math.cos(az), -Math.sin(el)];
   const right: V3 = [Math.cos(az), -Math.sin(az), 0];
   const up: V3 = [Math.sin(el) * Math.sin(az), Math.sin(el) * Math.cos(az), Math.cos(el)];
@@ -48,7 +57,8 @@ export function buildingScene(q: QuickBid, opts: { view: number; xray?: boolean;
   const depth = (p: V3) => dot([p[0] - cx, p[1] - cy, p[2]], d);
   // Light from over the viewer's left shoulder: the same look from every corner.
   const light = norm([-right[0] * 0.55 - d[0] * 0.5 + up[0] * 0.7, -right[1] * 0.55 - d[1] * 0.5 + up[1] * 0.7, -right[2] * 0.55 - d[2] * 0.5 + up[2] * 0.7]);
-  const lit = (fill: string, n: V3) => shade(fill, 0.62 + 0.5 * Math.max(0, dot(n, light)));
+  // Soft, even shading: a technical illustration, not a cartoon.
+  const lit = (fill: string, n: V3) => shade(fill, 0.8 + 0.26 * Math.max(0, dot(n, light)));
 
   const colors = systemColors(q);
   const split = q.split && q.split > 0 && q.split < L ? q.split : null;
@@ -117,24 +127,26 @@ export function buildingScene(q: QuickBid, opts: { view: number; xray?: boolean;
   }
   if (split && opts.xray) faces.push({ key: "divider", pts: section(split), n: [0, -1, 0], fill: colorOf(q, q.divider, colors), zone: 0, inner: true });
 
-  // Shadow on the ground: every corner pushed down along the sun's rays, then the outline around them.
-  const ray = norm([0.55, 0.35, -1]);
-  const ground: P2[] = [];
-  for (const f of faces) for (const p of f.pts) { const t = p[2] / -ray[2]; const g: V3 = [p[0] + ray[0] * t, p[1] + ray[1] * t, 0]; ground.push(P(g)); }
-  for (const p of [[0, 0, 0], [W, 0, 0], [W, L, 0], [0, L, 0]] as V3[]) ground.push(P(p));
-  const prims: Prim[] = [{ t: "poly", pts: hull(ground), fill: "#0f172a", op: 0.16 }];
+  // The ground: a faint grid (10 ft squares, 5 ft on a small building) around the building, like a CAD model.
+  const prims: Prim[] = [];
+  const g = Math.max(W, L) > 80 ? 10 : 5;
+  const m = Math.ceil((Math.max(W, L) * 0.22) / g) * g;
+  const gw = Math.max(W, L) / 900;
+  for (let x = -m; x <= W + m + 0.01; x += g) prims.push({ t: "line", pts: [P([x, -m, 0]), P([x, L + m, 0])], stroke: "#cfd6de", sw: gw, op: x % (g * 2) === 0 ? 0.9 : 0.55 });
+  for (let y = -m; y <= L + m + 0.01; y += g) prims.push({ t: "line", pts: [P([-m, y, 0]), P([W + m, y, 0])], stroke: "#cfd6de", sw: gw, op: y % (g * 2) === 0 ? 0.9 : 0.55 });
+  const gridCount = prims.length;
 
   // Painter's order: farthest first. Without x-ray, only the faces turned toward the viewer (it's a closed shape).
   const shown = faces
     .map((f) => ({ f, front: dot(f.n, d) < 0 || f.inner, dep: f.pts.reduce((t, p) => t + depth(p), 0) / f.pts.length }))
     .filter((x) => opts.xray || x.front)
     .sort((x, y) => y.dep - x.dep);
-  const sw = Math.max(W, L) / 420;
+  const sw = Math.max(W, L) / 620;
   for (const { f, front } of shown) {
     const fill = lit(f.fill, f.n.map((c) => (front ? c : -c)) as V3);
     const op = opts.xray ? (f.key === "divider" ? 0.9 : front ? 0.5 : 0.38) : f.op ?? 1;
-    prims.push({ t: "poly", pts: f.pts.map(P), fill, stroke: shade(f.fill, 0.55), sw, op });
-    if (!opts.xray && f.ribs) for (const r of f.ribs) prims.push({ t: "line", pts: r.map(P), stroke: shade(f.fill, 0.45), sw: sw * 0.6, op: 0.45 });
+    prims.push({ t: "poly", pts: f.pts.map(P), fill, stroke: INK, sw, op });
+    if (!opts.xray && f.ribs) for (const r of f.ribs) prims.push({ t: "line", pts: r.map(P), stroke: shade(f.fill, 0.5), sw: sw * 0.55, op: 0.35 });
   }
   // Doors, windows and skylights on top, where their wall faces the viewer (all of them in x-ray). The building is
   // a closed, convex shape, so nothing in front can cover a face that's turned toward the viewer.
@@ -146,21 +158,50 @@ export function buildingScene(q: QuickBid, opts: { view: number; xray?: boolean;
     prims.push(...openingPrims(q, o, P, sw, o.id === opts.selected));
   }
 
+  // Dimensions, drawn the way a drawing does: extension lines, a dimension line with ticks, the size written along it.
   const labels: Label[] = [];
   if (opts.labels !== false) {
-    const fs = Math.max(W, L) / 26;
+    const big = Math.max(W, L);
+    const fs = big / 42;
+    const off = big * 0.07;
+    const tick = big * 0.012;
+    const mid2 = P([W / 2, L / 2, ridge / 2]);
+    const dimLine = (a: V3, b: V3, out: V3, text: string) => {
+      const a2: V3 = [a[0] + out[0] * off, a[1] + out[1] * off, a[2] + out[2] * off];
+      const b2: V3 = [b[0] + out[0] * off, b[1] + out[1] * off, b[2] + out[2] * off];
+      const ext = (p: V3): P2[] => [P([p[0] + out[0] * off * 0.15, p[1] + out[1] * off * 0.15, p[2] + out[2] * off * 0.15]), P([p[0] + out[0] * off * 1.15, p[1] + out[1] * off * 1.15, p[2] + out[2] * off * 1.15])];
+      prims.push({ t: "line", pts: ext(a), stroke: DIM, sw: sw * 0.8 }, { t: "line", pts: ext(b), stroke: DIM, sw: sw * 0.8 });
+      const A = P(a2), B = P(b2);
+      prims.push({ t: "line", pts: [A, B], stroke: DIM, sw: sw * 0.9 });
+      for (const [x, y] of [A, B]) prims.push({ t: "line", pts: [[x - tick, y + tick], [x + tick, y - tick]], stroke: DIM, sw: sw * 1.4 });
+      let rot = (Math.atan2(B[1] - A[1], B[0] - A[0]) * 180) / Math.PI;
+      if (rot > 90) rot -= 180;
+      if (rot < -90) rot += 180;
+      const r = (rot * Math.PI) / 180;
+      // The size goes on the side away from the building, so it never sits on a wall.
+      const nx = Math.sin(r), ny = -Math.cos(r), cx = (A[0] + B[0]) / 2, cy = (A[1] + B[1]) / 2;
+      const k = nx * (cx - mid2[0]) + ny * (cy - mid2[1]) >= 0 ? fs * 0.7 : -fs * 1.45;
+      labels.push({ x: cx + nx * k, y: cy + ny * k, text, size: fs, anchor: "middle", rot });
+    };
+    const frontSeen = dot([0, -1, 0], d) < 0, leftSeen = dot([-1, 0, 0], d) < 0;
+    const yE = frontSeen ? 0 : L, xS = leftSeen ? 0 : W;
+    dimLine([0, yE, 0], [W, yE, 0], [0, frontSeen ? -1 : 1, 0], ftIn(q.width));
+    dimLine([xS, 0, 0], [xS, L, 0], [leftSeen ? -1 : 1, 0, 0], ftIn(q.length));
+    // Height at the near corner: the eave (or the straight sidewall), and the peak over the end wall.
+    // The height goes on the corner at the edge of the drawing (the outline), where it's clear of the walls.
+    if (eave > 0) {
+      const cs: [number, number][] = [[0, 0], [W, 0], [0, L], [W, L]];
+      const [ex, ey] = cs.reduce((b, c) => (P([c[0], c[1], 0])[0] < P([b[0], b[1], 0])[0] ? c : b));
+      dimLine([ex, ey, 0], [ex, ey, eave], [ex ? 0.7 : -0.7, ey ? 0.7 : -0.7, 0], `${ftIn(eave)} ${q.shape === "gable" ? "EAVE" : "WALL"}`);
+    }
+    const [px, py] = P([W / 2, yE, ridge]);
+    labels.push({ x: px, y: py - fs * 0.9, text: `${ftIn(ridge)} PEAK`, size: fs * 0.9, anchor: "middle" });
     if (split) {
       for (const [y0, y1, zi] of zoneSpans) {
-        const [x, y] = P([W / 2, (y0 + y1) / 2, ridge + Math.max(W, L) / 30]);
-        labels.push({ x, y, text: zone(zi).name.toUpperCase(), size: fs, anchor: "middle", bold: true });
+        const [x, y] = P([W / 2, (y0 + y1) / 2, ridge + big / 22]);
+        labels.push({ x, y, text: zone(zi).name.toUpperCase(), size: fs * 1.15, anchor: "middle", bold: true });
       }
     }
-    const v = (((opts.view % 4) + 4) % 4);
-    const frontY = v === 0 || v === 3 ? 0 : L, sideX = v === 0 || v === 1 ? 0 : W;
-    const [wx, wy] = P([W / 2, frontY, 0]);
-    labels.push({ x: wx, y: wy + fs * 1.5, text: `${q.width}' wide`, size: fs * 0.85, anchor: "middle" });
-    const [lx, ly] = P([sideX, L / 2, 0]);
-    labels.push({ x: lx, y: ly + fs * 1.5, text: `${q.length}' long`, size: fs * 0.85, anchor: "middle" });
   }
 
   // Faces a door can be dropped on: the ones facing the viewer (and the separation wall in x-ray).
@@ -195,12 +236,19 @@ export function buildingScene(q: QuickBid, opts: { view: number; xray?: boolean;
     }
   }
 
-  // The drawing's box, around everything.
+  // The drawing's box. Turning by hand: the same size from every angle (a sphere around the building), so it turns
+  // in place instead of growing and shrinking. Printed: around the building and its dimensions (the grid runs off).
+  if (opts.fit === "orbit") {
+    const H = Math.max(ridge, 1);
+    const R = 0.5 * Math.sqrt(W * W + L * L + H * H) * 1.17;
+    const [ox, oy] = P([W / 2, L / 2, H / 2]);
+    return { prims, labels, box: [ox - R * 1.15, oy - R, R * 2.3, R * 2], pick };
+  }
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const take = (x: number, y: number) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
-  for (const p of prims) for (const [x, y] of p.pts) take(x, y);
+  prims.forEach((p, i) => { if (i >= gridCount) for (const [x, y] of p.pts) take(x, y); });
   for (const l of labels) { take(l.x - l.size * l.text.length * 0.32, l.y - l.size); take(l.x + l.size * l.text.length * 0.32, l.y + l.size * 0.4); }
-  const pad = Math.max(x1 - x0, y1 - y0) * 0.04;
+  const pad = Math.max(x1 - x0, y1 - y0) * 0.05;
   return { prims, labels, box: [x0 - pad, y0 - pad, x1 - x0 + pad * 2, y1 - y0 + pad * 2], pick };
 }
 
@@ -213,24 +261,13 @@ function openingPrims(q: QuickBid, o: QuickOpening, P: (p: V3) => P2, sw: number
     for (let k = 0; k <= n; k++) outline.push(at(o.u, o.v + (o.h * k) / n));
     for (let k = n; k >= 0; k--) outline.push(at(o.u + o.w, o.v + (o.h * k) / n));
   } else outline.push(at(o.u, o.v), at(o.u + o.w, o.v), at(o.u + o.w, o.v + o.h), at(o.u, o.v + o.h));
-  out.push({ t: "poly", pts: outline, fill: OPEN_FILL[o.kind], stroke: selected ? "#e33527" : "#1e293b", sw: selected ? sw * 3 : sw * 1.2, op: o.kind === "skylight" ? 0.9 : 1, opening: o.id });
-  if (o.kind === "overhead") for (let v = 2; v < o.h - 0.5; v += 2) out.push({ t: "line", pts: [at(o.u, o.v + v), at(o.u + o.w, o.v + v)], stroke: "#64748b", sw: sw * 0.7 });
-  if (o.kind === "window") {
-    out.push({ t: "line", pts: [at(o.u + o.w / 2, o.v), at(o.u + o.w / 2, o.v + o.h)], stroke: "#334155", sw: sw * 0.8 });
-    out.push({ t: "line", pts: [at(o.u, o.v + o.h / 2), at(o.u + o.w, o.v + o.h / 2)], stroke: "#334155", sw: sw * 0.8 });
+  out.push({ t: "poly", pts: outline, fill: OPEN_FILL[o.kind], stroke: selected ? "#e33527" : INK, sw: selected ? sw * 3.2 : sw, op: o.kind === "skylight" ? 0.92 : 1, opening: o.id });
+  if (o.kind === "overhead") for (let v = 2; v < o.h - 0.5; v += 2) out.push({ t: "line", pts: [at(o.u, o.v + v), at(o.u + o.w, o.v + v)], stroke: "#9aa5b1", sw: sw * 0.6 });
+  if (o.kind === "window" || o.kind === "skylight") {
+    out.push({ t: "line", pts: [at(o.u + o.w / 2, o.v), at(o.u + o.w / 2, o.v + o.h)], stroke: "#5c6b7a", sw: sw * 0.6 });
+    if (o.kind === "window") out.push({ t: "line", pts: [at(o.u, o.v + o.h / 2), at(o.u + o.w, o.v + o.h / 2)], stroke: "#5c6b7a", sw: sw * 0.6 });
   }
   return out;
-}
-
-/** The smallest convex outline around the points (monotone chain). */
-function hull(pts: P2[]): P2[] {
-  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  if (p.length < 3) return p;
-  const cross = (o: P2, a: P2, b: P2) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lo: P2[] = [], hi: P2[] = [];
-  for (const x of p) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], x) <= 0) lo.pop(); lo.push(x); }
-  for (const x of [...p].reverse()) { while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], x) <= 0) hi.pop(); hi.push(x); }
-  return [...lo.slice(0, -1), ...hi.slice(0, -1)];
 }
 
 /** Where a point on screen lands on the building: the face and (u, v) on it, or null. */
@@ -256,12 +293,15 @@ function inside(poly: P2[], x: number, y: number) {
 }
 
 // ------------------------------------------------------------------ side cutouts
-export const FOAM_FILL: Record<string, string> = { closed_cell: "#f2b632", open_cell: "#fbe7a8" };
-export type Cutout = { prims: Prim[]; box: [number, number, number, number]; layers: { y: number; text: string; color: string }[]; panelY: number; insideY: number };
+/** Section fills, drafted: closed cell a muted ochre with 45° hatch, open cell a pale sand with a stipple. */
+export const FOAM_FILL: Record<string, string> = { closed_cell: "#dcc690", open_cell: "#efe7d2" };
+const FOAM_HATCH: Record<string, string> = { closed_cell: "#9c8550", open_cell: "#b3a37c" };
+export type Cutout = { prims: Prim[]; box: [number, number, number, number]; layers: { y: number; text: string; dim: string; color: string }[]; panelY: number; insideY: number; dimX: number };
 
 /**
- * A slice through the panel with the foam on it, in inches (4 ft wide): the outside at the top, the foam sprayed
- * on the inside face of the panel (the first layer fills the ribs), the layers drawn to their depths.
+ * A wall or roof section through the panel with the foam on it, in inches (24" wide): the outside at the top, the
+ * foam sprayed on the inside face of the panel (the first layer fills the ribs), each layer drawn to its depth with
+ * its thickness dimensioned at the right.
  */
 export function cutout(p: QuickPart, panel: string): Cutout {
   const Wd = 24;
@@ -271,33 +311,47 @@ export function cutout(p: QuickPart, panel: string): Cutout {
   const rib = panel === "flat" ? 0 : panel === "deep72" ? 2.5 : panel === "quonset" ? 2.6 : panel === "corr78" ? 0.875 : panel === "corr12" ? 0.5 : panel === "seam" ? 1.6 : panel === "u" || panel === "ag" ? 0.9 : 1.25;
   const wave = panel === "corr78" || panel === "corr12" || panel === "quonset";
   if (panel === "flat") prof.push([0, 0], [Wd, 0]);
-  else if (wave) for (let x = 0; x <= Wd; x += 0.5) prof.push([x, (rib / 2) * (1 - Math.cos((x / (panel === "quonset" ? 6 : 2.67)) * Math.PI * 2))]);
+  else if (wave) for (let x = 0; x <= Wd; x += 0.25) prof.push([x, (rib / 2) * (1 - Math.cos((x / (panel === "quonset" ? 6 : 2.67)) * Math.PI * 2))]);
   else {
     const per = panel === "seam" ? 16 : panel === "deep72" ? 7.2 : 12, top = panel === "seam" ? 0.6 : per * 0.18, sl = panel === "seam" ? 0.4 : per * 0.12;
     for (let x0 = -per; x0 < Wd + per; x0 += per) prof.push([x0, rib], [x0 + (per - top) / 2 - sl, rib], [x0 + (per - top) / 2, 0], [x0 + (per + top) / 2, 0], [x0 + (per + top) / 2 + sl, rib]);
   }
   const profile = prof.map(([x, y]) => [Math.min(Wd, Math.max(0, x)), y] as P2);
-  const t = panel === "flat" ? 0.6 : 0.12;
+  const t = panel === "flat" ? 0.6 : 0.1;
   let y = rib + t;
   const layers: Cutout["layers"] = [];
-  // Space above for "outside", below for "inside".
-  const top0 = -3;
+  const top0 = -2.2;
+  const hair = 0.07;
   if (p.on) {
     p.layers.forEach((l, i) => {
       const y1 = y + l.inches;
       const upper: P2[] = i === 0 ? profile.map(([x, yy]) => [x, yy + t] as P2) : [[0, y], [Wd, y]];
-      prims.push({ t: "poly", pts: [...upper, [Wd, y1], [0, y1]], fill: FOAM_FILL[l.foam], stroke: shade(FOAM_FILL[l.foam], 0.7), sw: 0.12 });
-      // A little texture: closed cell gets fine speckles, open cell soft cells.
-      for (let k = 0; k < Math.min(120, l.inches * 14); k++) {
-        const sx = ((k * 37.13) % Wd), sy = y + 0.25 + (((k * 11.7) % 10) / 10) * Math.max(0.2, l.inches - 0.5);
-        prims.push({ t: "line", pts: [[sx, sy], [sx + (l.foam === "open_cell" ? 0.5 : 0.18), sy]], stroke: shade(FOAM_FILL[l.foam], 0.78), sw: l.foam === "open_cell" ? 0.22 : 0.16 });
+      prims.push({ t: "poly", pts: [...upper, [Wd, y1], [0, y1]], fill: FOAM_FILL[l.foam], stroke: "#5b5340", sw: hair });
+      // Drafting hatch, inside the flat part of the layer.
+      const ya = i === 0 ? rib + t : y, yb = y1;
+      if (l.foam === "closed_cell") {
+        for (let c = -(yb - ya); c < Wd; c += 0.55) {
+          const x0 = Math.max(0, c), x1 = Math.min(Wd, c + (yb - ya));
+          if (x1 > x0) prims.push({ t: "line", pts: [[x0, yb - (x0 - c)], [x1, yb - (x1 - c)]], stroke: FOAM_HATCH[l.foam], sw: 0.045, op: 0.8 });
+        }
+      } else {
+        for (let k = 0; k < Math.min(260, l.inches * 40); k++) {
+          const sx = ((k * 7.31) % Wd), sy = ya + 0.15 + (((k * 0.618) % 1) * Math.max(0.1, yb - ya - 0.3));
+          prims.push({ t: "line", pts: [[sx, sy], [sx + 0.08, sy]], stroke: FOAM_HATCH[l.foam], sw: 0.09 });
+        }
       }
-      layers.push({ y: (y + y1) / 2, text: `${l.inches}" ${l.foam === "open_cell" ? "open cell" : "closed cell"}${p.layers.length > 1 ? (i === 0 ? " (first layer)" : " (over it)") : ""}`, color: FOAM_FILL[l.foam] });
+      const pass = p.layers.length > 1 ? (i === 0 ? " (1ST LAYER)" : " (2ND LAYER)") : "";
+      layers.push({ y: (y + y1) / 2, text: `${l.foam === "open_cell" ? "OPEN-CELL" : "CLOSED-CELL"} SPF${pass}`, dim: `${l.inches}"`, color: FOAM_FILL[l.foam] });
+      // Its thickness, dimensioned at the right.
+      const dx = Wd + 1;
+      prims.push({ t: "line", pts: [[Wd + 0.2, y], [dx + 0.6, y]], stroke: "#4b5563", sw: 0.05 }, { t: "line", pts: [[Wd + 0.2, y1], [dx + 0.6, y1]], stroke: "#4b5563", sw: 0.05 });
+      prims.push({ t: "line", pts: [[dx, y], [dx, y1]], stroke: "#4b5563", sw: 0.06 });
+      for (const yy of [y, y1]) prims.push({ t: "line", pts: [[dx - 0.25, yy + 0.25], [dx + 0.25, yy - 0.25]], stroke: "#4b5563", sw: 0.09 });
       y = y1;
     });
   }
-  // The panel on top of the foam.
-  prims.push({ t: "poly", pts: [...profile, ...[...profile].reverse().map(([x, yy]) => [x, yy + t] as P2)], fill: "#94a3b8", stroke: "#475569", sw: 0.14 });
-  const bottom = y + 3;
-  return { prims, box: [-0.5, top0, Wd + 1, bottom - top0], layers, panelY: rib / 2, insideY: bottom - 1 };
+  // The metal panel, outside the foam.
+  prims.push({ t: "poly", pts: [...profile, ...[...profile].reverse().map(([x, yy]) => [x, yy + t] as P2)], fill: "#c3cbd3", stroke: INK, sw: hair * 1.2 });
+  const bottom = y + 2.2;
+  return { prims, box: [-0.4, top0, Wd + 0.8, bottom - top0], layers, panelY: rib / 2, insideY: bottom - 0.8, dimX: Wd + 1.6 };
 }

@@ -22,7 +22,9 @@ export function BuildingArt({ scene, svgRef, onPointerDown, style, className, ti
         ),
       )}
       {scene.labels.map((l, i) => (
-        <text key={`l${i}`} x={l.x} y={l.y} fontSize={l.size} textAnchor={l.anchor} fontWeight={l.bold ? 800 : 600} fill="#334155" stroke="#fff" strokeWidth={l.size * 0.18} paintOrder="stroke" pointerEvents="none" style={{ letterSpacing: l.bold ? "0.06em" : undefined }}>{l.text}</text>
+        <text key={`l${i}`} x={l.x} y={l.y} fontSize={l.size} textAnchor={l.anchor} fontWeight={l.bold ? 700 : 500} fill="#374151" stroke="#fff" strokeWidth={l.size * 0.12} paintOrder="stroke"
+          transform={l.rot ? `rotate(${l.rot.toFixed(2)} ${l.x.toFixed(2)} ${l.y.toFixed(2)})` : undefined} pointerEvents="none"
+          style={{ fontFamily: "Inter, 'Helvetica Neue', Arial, sans-serif", letterSpacing: "0.04em" }}>{l.text}</text>
       ))}
     </svg>
   );
@@ -32,21 +34,23 @@ export function BuildingArt({ scene, svgRef, onPointerDown, style, className, ti
 export function CutoutArt({ part, panel, title, sub }: { part: QuickPart; panel: string; title: string; sub?: string }) {
   const c = cutout(part, panel);
   const [x, y, w, h] = c.box;
-  const right = 22;
+  const right = 17;
   return (
     <figure className="qb-cut">
-      <figcaption><b>{title}</b>{sub ? <span className="tiny faint"> · {sub}</span> : null}</figcaption>
+      <figcaption><b>{title.toUpperCase()} SECTION</b>{sub ? <span className="faint"> · {panelLabel(panel)}</span> : null}</figcaption>
       <svg viewBox={`${x} ${y} ${w + right} ${h}`} role="img" aria-label={`${title}: ${part.on ? layersText(part) : "no foam"} on ${panelLabel(panel)}`}>
         {c.prims.map((p, i) => (p.t === "poly" ? <polygon key={i} points={pts(p.pts)} fill={p.fill} stroke={p.stroke ?? "none"} strokeWidth={p.sw ?? 0} /> : <polyline key={i} points={pts(p.pts)} fill="none" stroke={p.stroke} strokeWidth={p.sw} />))}
-        <text x={0} y={-1} fontSize={1.3} fill="#64748b" fontWeight={700}>OUTSIDE · {panelLabel(panel).toUpperCase()}</text>
-        <text x={0} y={c.insideY + 0.5} fontSize={1.3} fill="#64748b" fontWeight={700}>INSIDE</text>
-        {c.layers.map((l, i) => (
-          <g key={i}>
-            <line x1={24.3} y1={l.y} x2={25.6} y2={l.y} stroke="#64748b" strokeWidth={0.1} />
-            <text x={26} y={l.y + 0.5} fontSize={1.4} fill="#1e293b" fontWeight={700}>{l.text}</text>
-          </g>
-        ))}
-        {!part.on ? <text x={0} y={c.insideY - 1.5} fontSize={1.4} fill="#64748b">No foam here</text> : null}
+        <g style={{ fontFamily: "Inter, 'Helvetica Neue', Arial, sans-serif" }}>
+          <text x={0} y={-0.8} fontSize={0.95} fill="#6b7280" letterSpacing={0.08}>EXTERIOR · METAL PANEL</text>
+          <text x={0} y={c.insideY + 0.35} fontSize={0.95} fill="#6b7280" letterSpacing={0.08}>INTERIOR</text>
+          {c.layers.map((l, i) => (
+            <g key={i}>
+              <text x={c.dimX} y={l.y + 0.38} fontSize={1.05} fill="#111827" fontWeight={700}>{l.dim}</text>
+              <text x={c.dimX + 2} y={l.y + 0.38} fontSize={0.95} fill="#374151" letterSpacing={0.04}>{l.text}</text>
+            </g>
+          ))}
+          {!part.on ? <text x={0} y={c.insideY - 1} fontSize={1.05} fill="#6b7280">NO FOAM</text> : null}
+        </g>
       </svg>
     </figure>
   );

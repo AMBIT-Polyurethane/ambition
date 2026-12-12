@@ -52,6 +52,8 @@ export type QuickBid = {
   divider: QuickPart;
   /** The 3D envelope goes on the front of the quote. */
   cover: boolean;
+  /** The angle it was last turned to on the Building Envelope Report (degrees around, and above the ground); the cover uses it. */
+  cam: { az: number; el: number };
 };
 
 /** Ribbed panels spray like more square feet than they cover (the spreadsheet's Panel types tab). */
@@ -100,6 +102,7 @@ export function newQuick(): QuickBid {
     ],
     divider: part("open_cell", 3.5),
     cover: true,
+    cam: { az: 40, el: 24 },
   };
 }
 
@@ -120,7 +123,8 @@ function cleanPart(v: unknown, d: QuickPart): QuickPart {
   return { on: o.on === undefined ? d.on : Boolean(o.on), layers: layers.length ? layers : d.layers };
 }
 
-const KINDS: OpeningKind[] = ["overhead", "walk", "window", "skylight", "other"];
+export const KINDS: OpeningKind[] = ["overhead", "walk", "window", "skylight", "other"];
+export const KIND_LABEL: Record<OpeningKind, string> = { overhead: "Overhead door", walk: "Walk door", window: "Window", skylight: "Skylight", other: "Other opening" };
 const FACES: FaceKey[] = ["front", "back", "left", "right", "roofL", "roofR", "arch", "divider"];
 const kindOf = (name: string): OpeningKind => (/overhead|garage|roll/i.test(name) ? "overhead" : /walk|man|entry/i.test(name) ? "walk" : /sky/i.test(name) ? "skylight" : /window/i.test(name) ? "window" : "other");
 
@@ -156,6 +160,7 @@ export function cleanQuick(v: unknown): QuickBid {
     zones: [d.zones[0], d.zones[1]],
     divider: cleanPart(o.divider, d.divider),
     cover: o.cover !== false,
+    cam: { az: r2(((num(obj<{ az: number }>(o.cam).az, -100000, 100000, d.cam.az) % 360) + 360) % 360), el: r2(num(obj<{ el: number }>(o.cam).el, 8, 70, d.cam.el)) },
   };
   const zs = Array.isArray(o.zones) ? o.zones : [];
   q.zones = [0, 1].map((i) => {
@@ -377,8 +382,10 @@ export function quickAreas(q: QuickBid): QuickResult {
 
 // ------------------------------------------------------------------ colors and takeoff items
 /** One color per foam system (the same layers), in the order they first appear: the drawing, legend and items share it. */
-export const SYSTEM_COLORS = ["#f59e0b", "#3b82f6", "#10b981", "#a855f7", "#ec4899", "#14b8a6", "#ef4444", "#84cc16"];
-export const BARE = "#cbd5e1";
+// Muted, drafting-style tones (steel blue, ochre, sage, slate violet, terracotta, teal gray, olive, dusty rose):
+// readable side by side, in print and in grayscale, without looking like a toy.
+export const SYSTEM_COLORS = ["#5b7fa6", "#c9a04e", "#6e9c7e", "#8a7aa8", "#b9735a", "#5e9a9e", "#9a9a55", "#b07c8f"];
+export const BARE = "#d5dbe1";
 const sysKey = (p: QuickPart) => p.layers.map((l) => `${l.foam}:${l.inches}`).join("+");
 export function systemColors(q: QuickBid): Map<string, string> {
   const m = new Map<string, string>();
