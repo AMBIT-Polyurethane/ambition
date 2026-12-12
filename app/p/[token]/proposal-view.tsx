@@ -4,6 +4,25 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, CircleCheck, Clock, Eraser, FileDown, FileText, Layers, Mail, Phone } from "lucide-react";
 import { groupByArea, isExpired, isLump, scopeText, type Proposal } from "@/lib/ops/proposal";
 import { declineProposal, signProposal } from "./actions";
+import { BuildingArt, CutoutArt, SystemLegend, cutoutsOf } from "@/components/takeoff/envelope-art";
+import { buildingScene } from "@/lib/takeoff/quick-3d";
+import { quickSummary, type QuickBid } from "@/lib/takeoff/quick";
+
+/** Made from a Quick-Bid: the customer's building in 3D, color coded by its foam, and a slice through each wall and roof. */
+function EnvelopeCover({ q }: { q: QuickBid }) {
+  const scene = useMemo(() => buildingScene(q, { view: 0 }), [q]);
+  return (
+    <section className="prop-env col" style={{ gap: 12 }}>
+      <span className="col tight">
+        <span className="eyebrow">Your building envelope</span>
+        <span className="small muted">{quickSummary(q)}</span>
+      </span>
+      <div className="qb-stage"><BuildingArt scene={scene} className="prop-env-3d" title={`Your building in 3D: ${quickSummary(q)}`} /></div>
+      <SystemLegend q={q} />
+      <div className="qb-cuts">{cutoutsOf(q).map((c) => <CutoutArt key={c.key} part={c.part} panel={c.panel} title={c.title} sub={c.sub} />)}</div>
+    </section>
+  );
+}
 
 const money = (n: number | null | undefined) => (n === null || n === undefined ? "–" : n.toLocaleString("en-US", { style: "currency", currency: "USD" }));
 const day = (d: string | null) => (d ? new Date(d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : "");
@@ -85,6 +104,8 @@ export function ProposalView({ p, token, logo, docs }: { p: Proposal; token: str
       ) : expired ? (
         <div className="alert warn"><span>This proposal ran out on {day(q.valid_until)}. Contact {p.company.name}{p.company.phone ? ` at ${p.company.phone}` : ""} for an updated one.</span></div>
       ) : null}
+
+      {p.envelope ? <EnvelopeCover q={p.envelope} /> : null}
 
       {q.intro ? <p className="prop-intro">{q.intro}</p> : null}
 

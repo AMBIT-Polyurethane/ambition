@@ -65,6 +65,8 @@ export type Proposal = {
   property: { street: string | null; city: string | null; state: string | null; zip: string | null } | null;
   options: { id: string; name: string; note: string | null; scope?: string | null }[];
   lines: PLine[];
+  /** Made from a Quick-Bid (0164): the building for the cover (the 3D envelope and the cutouts). Added by the server. */
+  envelope?: import("@/lib/takeoff/quick").QuickBid | null;
 };
 
 export function proposalOf(raw: unknown): Proposal | null {

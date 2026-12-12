@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CircleAlert, FileSignature, Plus, Save, Trash2, Zap } from "lucide-react";
+import { ArrowLeft, Box, CircleAlert, Copy, FileSignature, Plus, Save, Trash2, Zap } from "lucide-react";
 import {
-  OPENING_PRESETS, PANELS, SHAPES, cleanQuick, panelFactor, quickAreas, quickBoardFeet, quickItems,
-  type QuickBid, type QuickFoam, type QuickPart, type QuickShape,
+  FACE_LABEL, OPENING_PRESETS, PANELS, SHAPES, cleanQuick, facesOf, panelFactor, place, quickAreas, quickBoardFeet, quickItems, roofFace,
+  type FaceKey, type QuickBid, type QuickFoam, type QuickPart, type QuickShape, type QuickZone,
 } from "@/lib/takeoff/quick";
 import { saveQuickBid } from "@/app/(app)/takeoff/quick-actions";
+import { EnvelopeReport } from "@/components/takeoff/envelope-report";
 
 const f0 = (x: number) => Math.round(x).toLocaleString("en-US");
 
@@ -111,7 +112,27 @@ function FoamPart({ title, part, spray, onChange, optional }: { title: string; p
 
 export type QuickInfo = { name: string; customer: string; address: string; due: string };
 
-/** The Quick-Bid screen: a metal building's takeoff from its dimensions. */
+/** The building from above: where the separation wall is, and which part is which. */
+function PlanStrip({ q }: { q: QuickBid }) {
+  const W = 300, H = 150, pad = 18;
+  const k = Math.min((W - 2 * pad) / Math.max(q.length, 1), (H - 2 * pad - 14) / Math.max(q.width, 1));
+  const l = q.length * k, w = q.width * k, x0 = (W - l) / 2, y0 = pad;
+  const sx = x0 + (q.split ?? 0) * k;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="qb-plan" role="img" aria-label={`From above: ${q.zones[0].name} is the first ${q.split} feet from the front, ${q.zones[1].name} the rest`}>
+      <rect x={x0} y={y0} width={sx - x0} height={w} className="qb-plan-a" />
+      <rect x={sx} y={y0} width={x0 + l - sx} height={w} className="qb-plan-b" />
+      <line x1={sx} x2={sx} y1={y0 - 4} y2={y0 + w + 4} className="qb-plan-wall" />
+      <text x={(x0 + sx) / 2} y={y0 + w / 2 + 4} textAnchor="middle">{q.zones[0].name}</text>
+      <text x={(sx + x0 + l) / 2} y={y0 + w / 2 + 4} textAnchor="middle">{q.zones[1].name}</text>
+      <text x={x0} y={y0 + w + 14} textAnchor="start">Front end</text>
+      <text x={sx} y={y0 - 7} textAnchor="middle">{q.split}&apos; from the front</text>
+      <text x={x0 + l} y={y0 + w + 14} textAnchor="end">Back end</text>
+    </svg>
+  );
+}
+
+/** The Quick-Bid screen: a metal building's takeoff from its dimensions, then its Building Envelope Report. */
 export function QuickBidForm({ id, initial, info, customers, ops, lead, then, canQuote }: {
   id?: string; initial?: unknown; info: QuickInfo; customers: string[]; ops: "0" | "1" | null; lead: string | null; then: "quote" | null; canQuote: boolean;
 }) {
@@ -119,14 +140,18 @@ export function QuickBidForm({ id, initial, info, customers, ops, lead, then, ca
   const [q, setQ] = useState<QuickBid>(() => cleanQuick(initial));
   const [job, setJob] = useState<QuickInfo>(info);
   const [err, setErr] = useState("");
+  const [mode, setMode] = useState<"numbers" | "envelope">("numbers");
   const [pending, go] = useTransition();
   const res = useMemo(() => quickAreas(q), [q]);
   const items = useMemo(() => quickItems(q), [q]);
   const bf = quickBoardFeet(items);
-  const set = (patch: Partial<QuickBid>) => setQ((x) => ({ ...x, ...patch }));
+  // Sizes changed: doors and windows stay on their walls (cleanQuick keeps them inside).
+  const set = (patch: Partial<QuickBid>) => setQ((x) => cleanQuick({ ...x, ...patch }));
+  const setZone = (i: 0 | 1, patch: Partial<QuickZone>) => setQ((x) => ({ ...x, zones: x.zones.map((z, j) => (j === i ? { ...z, ...patch } : z)) as [QuickZone, QuickZone] }));
   const gable = q.shape === "gable";
-  const roofTitle = gable ? (q.top === "ceiling" ? "Ceiling" : "Roof") : "Arch (roof)";
-  const total = (q.walls.on ? res.walls.spray : 0) + (q.roof.on ? res.roof.spray : 0) + (q.floor.on ? res.floor.spray : 0);
+  const roofWord = gable ? (q.top === "ceiling" ? "Ceiling" : "Roof") : "Arch (roof)";
+  const total = res.zones.reduce((t, z, i) => t + (q.zones[i].walls.on ? z.walls.spray : 0) + (q.zones[i].roof.on ? z.roof.spray : 0) + (q.zones[i].floor.on ? z.floor.spray : 0), 0) + (res.divider && q.divider.on ? res.divider.spray : 0);
+  const ends = q.endA && q.endB ? "both" : q.endA ? "front" : q.endB ? "back" : "none";
 
   function save(toQuote: boolean) {
     setErr("");
@@ -138,6 +163,46 @@ export function QuickBidForm({ id, initial, info, customers, ops, lead, then, ca
       router.refresh();
     });
   }
+  const saveButtons = (
+    <>
+      {canQuote ? (
+        <button type="button" className="btn" disabled={pending || !res.ok || !items.length} onClick={() => save(true)}>
+          <FileSignature size={16} /> {pending ? "Saving…" : then === "quote" ? "Save and make the quote" : "Save and start a quote"}
+        </button>
+      ) : null}
+      <button type="button" className={`btn${canQuote ? " dark" : ""}`} disabled={pending || !res.ok || !items.length} onClick={() => save(false)}>
+        <Save size={16} /> {pending ? "Saving…" : "Save the takeoff"}
+      </button>
+    </>
+  );
+
+  if (mode === "envelope") {
+    return (
+      <div className="col" style={{ gap: 12 }}>
+        <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+          <button type="button" className="btn sm dark" onClick={() => setMode("numbers")}><ArrowLeft size={15} /> Back to the numbers</button>
+          <span className="grow col tight" style={{ minWidth: 0 }}>
+            <b>Building Envelope Report</b>
+            <span className="tiny faint">{f0(total)} sq ft of spray footage · {q.deduct ? `${f0(res.openings.taken)} sq ft of openings taken out` : "openings shown, not taken out"}</span>
+          </span>
+          <div className="row wrap" style={{ gap: 8 }}>{saveButtons}</div>
+        </div>
+        {err ? <div className="alert err small" role="alert">{err}</div> : null}
+        <EnvelopeReport q={q} setQ={(f) => setQ((x) => f(x))} />
+      </div>
+    );
+  }
+
+  const zoneParts = (i: 0 | 1) => {
+    const z = q.zones[i], r = res.zones[i];
+    return (
+      <>
+        <FoamPart title="Walls" part={z.walls} spray={r?.walls.spray ?? 0} onChange={(p) => setZone(i, { walls: p })} />
+        <FoamPart title={roofWord} part={z.roof} spray={r?.roof.spray ?? 0} onChange={(p) => setZone(i, { roof: p })} />
+        <FoamPart title="Floor" part={z.floor} spray={r?.floor.spray ?? 0} onChange={(p) => setZone(i, { floor: p })} optional="Only if the floor gets foam" />
+      </>
+    );
+  };
 
   return (
     <div className="qb-grid">
@@ -156,10 +221,10 @@ export function QuickBidForm({ id, initial, info, customers, ops, lead, then, ca
         <section className="card col" style={{ gap: 12 }}>
           <div className="eyebrow">The building</div>
           <div className="fx-cards">
-            {SHAPES.map((s) => (
-              <button key={s.key} type="button" className={q.shape === s.key ? "on" : ""} aria-pressed={q.shape === s.key} onClick={() => set({ shape: s.key })}>
-                <Shape k={s.key} />
-                <span className="col tight" style={{ textAlign: "left" }}><b>{s.label}</b><span className="tiny faint">{s.sub}</span></span>
+            {SHAPES.map((sh) => (
+              <button key={sh.key} type="button" className={q.shape === sh.key ? "on" : ""} aria-pressed={q.shape === sh.key} onClick={() => set({ shape: sh.key })}>
+                <Shape k={sh.key} />
+                <span className="col tight" style={{ textAlign: "left" }}><b>{sh.label}</b><span className="tiny faint">{sh.sub}</span></span>
               </button>
             ))}
           </div>
@@ -189,7 +254,9 @@ export function QuickBidForm({ id, initial, info, customers, ops, lead, then, ca
           <div className="field">
             <span className="label">End walls being sprayed</span>
             <div className="seg" role="group" aria-label="End walls being sprayed">
-              {([2, 1, 0] as const).map((n) => <button key={n} type="button" className={q.ends === n ? "on" : ""} aria-pressed={q.ends === n} onClick={() => set({ ends: n })}>{n === 2 ? "Both ends" : n === 1 ? "One end" : "Neither"}</button>)}
+              {([["both", "Both ends", true, true], ["front", "Front only", true, false], ["back", "Back only", false, true], ["none", "Neither", false, false]] as const).map(([k, label, a, b]) => (
+                <button key={k} type="button" className={ends === k ? "on" : ""} aria-pressed={ends === k} onClick={() => set({ endA: a, endB: b })}>{label}</button>
+              ))}
             </div>
           </div>
           {gable ? (
@@ -223,40 +290,87 @@ export function QuickBidForm({ id, initial, info, customers, ops, lead, then, ca
         </section>
 
         <section className="card col" style={{ gap: 10 }}>
-          <div className="eyebrow">Doors, windows and skylights (taken out)</div>
+          <div className="row between" style={{ gap: 10, alignItems: "center" }}>
+            <span className="col tight">
+              <b>Split into two spaces</b>
+              <span className="tiny faint">Part shop, part living, with a separation wall between them and different foam on each side</span>
+            </span>
+            <button type="button" className="switch" role="switch" aria-checked={Boolean(q.split)} aria-label="Split the building into two spaces"
+              onClick={() => set({ split: q.split ? null : Math.round(q.length / 2) })} />
+          </div>
+          {q.split ? (
+            <>
+              <div className="qb-dims">
+                <div className="col" style={{ gap: 8 }}>
+                  <Num id="qb-split" label="Separation wall: feet from the front end" value={q.split} onValue={(n) => set({ split: n > 0 && n < q.length ? n : q.split })} />
+                  <div className="grid2">
+                    <label className="field"><span className="label">Front part</span><input className="input" value={q.zones[0].name} maxLength={24} onChange={(e) => setZone(0, { name: e.target.value })} /></label>
+                    <label className="field"><span className="label">Back part</span><input className="input" value={q.zones[1].name} maxLength={24} onChange={(e) => setZone(1, { name: e.target.value })} /></label>
+                  </div>
+                </div>
+                <PlanStrip q={q} />
+              </div>
+            </>
+          ) : null}
+        </section>
+
+        <section className="card col" style={{ gap: 10 }}>
+          <div className="row between" style={{ gap: 10, alignItems: "center" }}>
+            <span className="col tight">
+              <b>Doors, windows and skylights</b>
+              <span className="tiny faint">{q.deduct ? "Taken out of the footage" : "Shown on the drawing, not taken out of the footage"}</span>
+            </span>
+            <label className="row small" style={{ gap: 8, alignItems: "center" }}>
+              Take them out
+              <button type="button" className="switch" role="switch" aria-checked={q.deduct} aria-label="Take doors and windows out of the footage" onClick={() => set({ deduct: !q.deduct })} />
+            </label>
+          </div>
           <div className="fx-pills">
-            {OPENING_PRESETS.map((o) => (
-              <button key={o.name} type="button" onClick={() => set({ openings: [...q.openings, { ...o, id: crypto.randomUUID() }] })}>
+            {OPENING_PRESETS.filter((o, i, a) => a.findIndex((x) => x.name === o.name) === i).map((o) => (
+              <button key={o.name} type="button" onClick={() => setQ((x) => ({ ...x, openings: [...x.openings, place(x, { id: crypto.randomUUID(), name: o.name, kind: o.kind, w: o.w, h: o.h, face: o.roof ? roofFace(x) : "front", u: 0, v: 0 }, true)] }))}>
                 <Plus size={14} /> {o.name} {o.w}&apos;×{o.h}&apos;
               </button>
             ))}
           </div>
-          {q.openings.map((o, i) => {
-            const up = (patch: Partial<typeof o>) => set({ openings: q.openings.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+          {q.openings.map((o) => {
+            const up = (patch: Partial<typeof o>) => setQ((x) => ({ ...x, openings: x.openings.map((y) => (y.id === o.id ? place(x, { ...y, ...patch }) : y)) }));
+            const roofKind = o.kind === "skylight";
             return (
               <div key={o.id} className="qb-open">
                 <label className="field qb-open-name"><span className="label">What</span><input className="input" value={o.name} onChange={(e) => up({ name: e.target.value })} /></label>
-                <label className="field"><span className="label">In the</span>
-                  <select className="select" value={o.where} onChange={(e) => up({ where: e.target.value === "roof" ? "roof" : "wall" })}><option value="wall">Walls</option><option value="roof">{gable ? "Roof" : "Arch"}</option></select>
+                <label className="field"><span className="label">On the</span>
+                  <select className="select" value={o.face} onChange={(e) => up({ face: e.target.value as FaceKey })}>
+                    {facesOf(q).filter((f) => (["roofL", "roofR", "arch"].includes(f)) === roofKind).map((f) => <option key={f} value={f}>{FACE_LABEL[f]}</option>)}
+                  </select>
                 </label>
-                <Num id={`qb-oq-${o.id}`} label="How many" unit="" value={o.qty} onValue={(n) => up({ qty: Math.round(n) })} />
                 <Num id={`qb-ow-${o.id}`} label="Width" value={o.w} onValue={(n) => up({ w: n })} />
                 <Num id={`qb-oh-${o.id}`} label="Height" value={o.h} onValue={(n) => up({ h: n })} />
-                <span className="tiny faint qb-open-sf">−{f0(o.qty * o.w * o.h)} sq ft</span>
-                <button type="button" className="iconbtn" aria-label={`Remove ${o.name}`} onClick={() => set({ openings: q.openings.filter((_, j) => j !== i) })}><Trash2 size={16} /></button>
+                <span className="tiny faint qb-open-sf">{q.deduct ? "−" : ""}{f0(o.w * o.h)} sq ft</span>
+                <button type="button" className="iconbtn" aria-label={`Another ${o.name}`} onClick={() => setQ((x) => ({ ...x, openings: [...x.openings, place(x, { ...o, id: crypto.randomUUID() }, true)] }))}><Copy size={16} /></button>
+                <button type="button" className="iconbtn" aria-label={`Remove ${o.name}`} onClick={() => setQ((x) => ({ ...x, openings: x.openings.filter((y) => y.id !== o.id) }))}><Trash2 size={16} /></button>
               </div>
             );
           })}
-          {!q.openings.length ? <span className="tiny faint">None yet. Tap one above to add it, then change the size if it&apos;s different.</span> : null}
+          <span className="tiny faint">{q.openings.length ? "Drag them to exactly where they go on the Building Envelope Report." : "None yet. Tap one above, or drag them onto the building on the Building Envelope Report."}</span>
         </section>
 
-        <div className="eyebrow">Foam at each part</div>
-        <FoamPart title="Walls" part={q.walls} spray={res.walls.spray} onChange={(p) => set({ walls: p })} />
-        <FoamPart title={roofTitle} part={q.roof} spray={res.roof.spray} onChange={(p) => set({ roof: p })} />
-        <FoamPart title="Floor" part={q.floor} spray={res.floor.spray} onChange={(p) => set({ floor: p })} optional="Only if the floor gets foam" />
+        {q.split ? (
+          <>
+            <div className="eyebrow">Foam in the {q.zones[0].name.toLowerCase()} (front part)</div>
+            {zoneParts(0)}
+            <div className="eyebrow">Foam in the {q.zones[1].name.toLowerCase()} (back part)</div>
+            {zoneParts(1)}
+            <div className="eyebrow">The separation wall</div>
+            <FoamPart title="Separation wall" part={q.divider} spray={res.divider?.spray ?? 0} onChange={(p) => set({ divider: p })} optional="Not sprayed" />
+          </>
+        ) : (
+          <>
+            <div className="eyebrow">Foam at each part</div>
+            {zoneParts(0)}
+          </>
+        )}
       </div>
 
-      {/* Phones: the totals ride along at the bottom while the sizes are typed. */}
       <a href="#qb-side" className="qb-bar">
         <span className="col tight"><span className="tiny faint">Spray footage</span><b>{f0(total)} sq ft</b></span>
         <span className="small">See the takeoff ↓</span>
@@ -268,9 +382,18 @@ export function QuickBidForm({ id, initial, info, customers, ops, lead, then, ca
             <div className="alert warn small" role="status"><CircleAlert size={16} style={{ flex: "none", marginTop: 1 }} /><span>{res.problems.join(" ")}</span></div>
           ) : null}
           <dl className="kv qb-kv">
-            {q.walls.on ? <><dt>Walls</dt><dd>{f0(res.walls.spray)} sq ft</dd></> : null}
-            {q.roof.on ? <><dt>{roofTitle}</dt><dd>{f0(res.roof.spray)} sq ft</dd></> : null}
-            {q.floor.on ? <><dt>Floor</dt><dd>{f0(res.floor.spray)} sq ft</dd></> : null}
+            {res.zones.map((z, i) => {
+              const zq = q.zones[i];
+              const pre = q.split ? `${zq.name} ` : "";
+              return (
+                <span key={i} style={{ display: "contents" }}>
+                  {zq.walls.on ? <><dt>{pre}walls</dt><dd>{f0(z.walls.spray)} sq ft</dd></> : null}
+                  {zq.roof.on ? <><dt>{pre}{roofWord.toLowerCase()}</dt><dd>{f0(z.roof.spray)} sq ft</dd></> : null}
+                  {zq.floor.on ? <><dt>{pre}floor</dt><dd>{f0(z.floor.spray)} sq ft</dd></> : null}
+                </span>
+              );
+            })}
+            {res.divider && q.divider.on ? <><dt>Separation wall</dt><dd>{f0(res.divider.spray)} sq ft</dd></> : null}
             <dt><b>Spray footage</b></dt><dd><b>{f0(total)} sq ft</b></dd>
             {bf.closed_cell ? <><dt>Closed cell</dt><dd>{f0(bf.closed_cell)} bd ft</dd></> : null}
             {bf.open_cell ? <><dt>Open cell</dt><dd>{f0(bf.open_cell)} bd ft</dd></> : null}
@@ -283,29 +406,27 @@ export function QuickBidForm({ id, initial, info, customers, ops, lead, then, ca
           <details className="small">
             <summary className="linkbtn small">How it&apos;s worked out</summary>
             <div className="col" style={{ gap: 8, marginTop: 8 }}>
-              {[{ t: "Walls", a: res.walls }, { t: roofTitle, a: res.roof }].map(({ t, a }) => (
+              {res.zones.flatMap((z, i) => [{ t: `${q.split ? `${q.zones[i].name} ` : ""}walls`, a: z.walls }, { t: `${q.split ? `${q.zones[i].name} ` : ""}${roofWord.toLowerCase()}`, a: z.roof }]).map(({ t, a }) => (
                 <dl key={t} className="kv qb-kv">
+                  <dt><b>{t.charAt(0).toUpperCase() + t.slice(1)}</b></dt><dd />
                   {a.rows.map((r) => <span key={r.label} style={{ display: "contents" }}><dt>{r.label}</dt><dd>{f0(r.sqft)}</dd></span>)}
                   {a.openings ? <><dt>Less openings</dt><dd>−{f0(a.openings)}</dd></> : null}
                   <dt>Net × {a.factor} panel factor</dt><dd><b>{f0(a.spray)}</b></dd>
                 </dl>
               ))}
+              {res.divider ? <span className="tiny faint">Separation wall: one cross-section of the building, {f0(res.divider.gross)} sq ft{res.divider.openings ? `, less ${f0(res.divider.openings)} of openings` : ""}.</span> : null}
               {res.arch ? <span className="tiny faint">Arch: {res.arch.radius.toFixed(1)}&apos; radius, {res.arch.curve.toFixed(1)}&apos; over the top, side to side.</span> : null}
             </div>
           </details>
           {err ? <div className="alert err small" role="alert">{err}</div> : null}
+          <button type="button" className="btn ms" disabled={!res.ok} onClick={() => { setMode("envelope"); window.scrollTo({ top: 0 }); }}>
+            <Box size={16} /> See Building Envelope Report
+          </button>
           <div className="col" style={{ gap: 8 }}>
-            {canQuote ? (
-              <button type="button" className="btn" disabled={pending || !res.ok || !items.length} onClick={() => save(true)}>
-                <FileSignature size={16} /> {pending ? "Saving…" : then === "quote" ? "Save and make the quote" : "Save and start a quote"}
-              </button>
-            ) : null}
-            <button type="button" className={`btn${canQuote ? " dark" : ""}`} disabled={pending || !res.ok || !items.length} onClick={() => save(false)}>
-              <Save size={16} /> {pending ? "Saving…" : "Save the takeoff"}
-            </button>
+            {saveButtons}
             {res.ok && !items.length ? <span className="tiny faint">Turn on foam at the walls, roof or floor.</span> : null}
           </div>
-          {canQuote ? <span className="tiny faint">The quote prices each layer with your own products and labor.</span> : null}
+          {canQuote ? <span className="tiny faint">The quote prices each layer with your own products and labor{q.cover ? ", with the 3D building on the front" : ""}.</span> : null}
         </section>
       </aside>
     </div>

@@ -1,6 +1,8 @@
 import "server-only";
-import { Document, Font, Image, Link, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { Document, Font, Image, Link, Page, Polygon, Polyline, StyleSheet, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import { groupByArea, isLump, scopeText, type Proposal } from "@/lib/ops/proposal";
+import { buildingScene, cutout, type Prim } from "@/lib/takeoff/quick-3d";
+import { colorOf, layersText, panelLabel, quickAreas, quickSummary, systemColors, type QuickBid, type QuickPart } from "@/lib/takeoff/quick";
 
 // The contractor's proposal as a PDF: their logo and colors (not AMBIT's), the options and add-ons,
 // totals, terms, and the signature once it's signed.
@@ -48,6 +50,110 @@ const s = StyleSheet.create({
   foot: { position: "absolute", bottom: 24, left: 40, right: 40, flexDirection: "row", justifyContent: "space-between", fontSize: 7, color: FAINT },
 });
 
+/** Split in two: four cutouts, so the drawing gives up a little room. */
+const n2 = (env: QuickBid) => Boolean(env.split);
+const ptsOf = (pts: [number, number][]) => pts.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+function Prims({ prims }: { prims: Prim[] }) {
+  return (
+    <>
+      {prims.map((p, i) =>
+        p.t === "poly" ? (
+          <Polygon key={i} points={ptsOf(p.pts)} fill={p.fill} fillOpacity={p.op ?? 1} stroke={p.stroke ?? "none"} strokeWidth={p.sw ?? 0} />
+        ) : (
+          <Polyline key={i} points={ptsOf(p.pts)} fill="none" stroke={p.stroke} strokeWidth={p.sw} strokeOpacity={p.op ?? 1} />
+        ),
+      )}
+    </>
+  );
+}
+
+/** The cover for a quote made from a Quick-Bid: the building in 3D, the legend, and a slice through each wall and roof. */
+function EnvelopePage({ p, env, logo, color }: { p: Proposal; env: QuickBid; logo: string | null; color: string }) {
+  const scene = buildingScene(env, { view: 0, labels: false });
+  const [bx, by, bw, bh] = scene.box;
+  const W3 = 532, H3 = Math.min(n2(env) ? 255 : 300, (W3 * bh) / bw);
+  const colors = systemColors(env);
+  const res = quickAreas(env);
+  const ceiling = env.shape === "gable" && env.top === "ceiling";
+  const roofWord = env.shape === "gable" ? (ceiling ? "ceiling" : "roof deck") : "arch";
+  const legend: { c: string; label: string; foam: string; sqft: number }[] = [];
+  const add = (part: QuickPart, label: string, sqft: number) => { if (part.on && sqft > 0) legend.push({ c: colorOf(env, part, colors), label, foam: layersText(part), sqft }); };
+  res.zones.forEach((z, i) => {
+    const pre = env.split ? `${env.zones[i].name} ` : "";
+    add(env.zones[i].walls, `${pre}walls`, z.walls.spray);
+    add(env.zones[i].roof, `${pre}${roofWord}`, z.roof.spray);
+    add(env.zones[i].floor, `${pre}floor`, z.floor.spray);
+  });
+  if (res.divider) add(env.divider, "Separation wall", res.divider.spray);
+  const cuts: { part: QuickPart; panel: string; title: string }[] = [];
+  const n = env.split ? 2 : 1;
+  for (let i = 0; i < n; i++) {
+    const pre = env.split ? `${env.zones[i].name} ` : "";
+    cuts.push({ part: env.zones[i].walls, panel: env.wallPanel, title: `${pre}wall` });
+    cuts.push({ part: env.zones[i].roof, panel: ceiling ? "flat" : env.roofPanel, title: `${pre}${ceiling ? "ceiling" : env.shape === "gable" ? "roof deck" : "arch"}` });
+  }
+  const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+  return (
+    <Page size="LETTER" style={s.page}>
+      <View style={[s.bar, { backgroundColor: color }]} fixed />
+      <View style={s.head}>
+        {/* eslint-disable-next-line jsx-a11y/alt-text */}
+        {logo ? <Image src={logo} style={s.logo} /> : <Text style={s.brand}>{p.company.name}</Text>}
+        <View style={s.contact}>
+          {p.company.phone ? <Text>{p.company.phone}</Text> : null}
+          {p.company.email ? <Text>{p.company.email}</Text> : null}
+        </View>
+      </View>
+      <Text style={[s.kicker, { color }]}>BUILDING ENVELOPE · PROPOSAL #{p.quote.number}</Text>
+      <Text style={s.h1}>{p.quote.title || `${p.customer?.name ?? "Your"} building`}</Text>
+      <Text style={s.sub}>{quickSummary(env)}</Text>
+      <View style={{ marginTop: 10, borderRadius: 8, backgroundColor: "#eef2f6", alignItems: "center", paddingVertical: 6 }}>
+        <Svg viewBox={`${bx} ${by} ${bw} ${bh}`} style={{ width: W3, height: H3 }}>
+          <Prims prims={scene.prims} />
+        </Svg>
+      </View>
+      <View style={{ marginTop: 8, flexDirection: "row", flexWrap: "wrap" }}>
+        {legend.map((l) => (
+          <View key={l.label} style={{ width: "50%", flexDirection: "row", alignItems: "center", paddingVertical: 2.5, paddingRight: 8 }}>
+            <View style={{ width: 9, height: 9, borderRadius: 2, backgroundColor: l.c, marginRight: 6 }} />
+            <Text style={{ fontSize: 8.6, flexGrow: 1 }}><Text style={{ fontFamily: "Helvetica-Bold" }}>{cap(l.label)}</Text> · {l.foam}</Text>
+            <Text style={{ fontSize: 8, color: GRAY }}>{Math.round(l.sqft).toLocaleString("en-US")} sq ft</Text>
+          </View>
+        ))}
+      </View>
+      <View style={{ marginTop: 10, flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" }}>
+        {cuts.map((c) => {
+          const k = cutout(c.part, c.panel);
+          const [cx, cy, cw, ch] = k.box;
+          const w = 140, h = Math.min(54, (w * ch) / cw);
+          return (
+            <View key={c.title} wrap={false} style={{ width: "49%", borderWidth: 0.7, borderColor: RULE, borderRadius: 6, padding: 6, marginBottom: 6 }}>
+              <Text style={{ fontSize: 8.6, fontFamily: "Helvetica-Bold" }}>{cap(c.title)}<Text style={{ fontFamily: "Helvetica", color: GRAY }}> · {panelLabel(c.panel)}</Text></Text>
+              <View style={{ flexDirection: "row", alignItems: "center", marginTop: 4 }}>
+                <Svg viewBox={`${cx} ${cy} ${cw} ${ch}`} style={{ width: w, height: h }}><Prims prims={k.prims} /></Svg>
+                <View style={{ marginLeft: 8, flexShrink: 1 }}>
+                  <Text style={{ fontSize: 6.6, color: FAINT }}>OUTSIDE (metal)</Text>
+                  {c.part.on ? k.layers.map((l) => (
+                    <View key={l.text} style={{ flexDirection: "row", alignItems: "center", marginTop: 3 }}>
+                      <View style={{ width: 7, height: 7, backgroundColor: l.color, borderWidth: 0.5, borderColor: "#b08a2e", marginRight: 4 }} />
+                      <Text style={{ fontSize: 7.6 }}>{l.text}</Text>
+                    </View>
+                  )) : <Text style={{ fontSize: 7.6, marginTop: 3 }}>No foam here</Text>}
+                  <Text style={{ fontSize: 6.6, color: FAINT, marginTop: 3 }}>INSIDE</Text>
+                </View>
+              </View>
+            </View>
+          );
+        })}
+      </View>
+      <View style={s.foot} fixed>
+        <Text>{p.company.name} · Proposal #{p.quote.number}</Text>
+        <Text render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
+      </View>
+    </Page>
+  );
+}
+
 function ProposalPdf({ p, logo, link }: { p: Proposal; logo: string | null; link: string | null }) {
   const q = p.quote;
   const color = p.company.color && /^#[0-9a-f]{6}$/i.test(p.company.color) ? p.company.color : "#e33527";
@@ -73,6 +179,7 @@ function ProposalPdf({ p, logo, link }: { p: Proposal; logo: string | null; link
     : 0;
   return (
     <Document title={`Proposal ${q.number} - ${p.company.name}`} author={p.company.name}>
+      {p.envelope ? <EnvelopePage p={p} env={p.envelope} logo={logo} color={color} /> : null}
       <Page size="LETTER" style={s.page} wrap>
         <View style={[s.bar, { backgroundColor: color }]} fixed />
         <View style={s.head}>

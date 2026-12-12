@@ -3,9 +3,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadQuote } from "@/lib/ops/quotes";
 import { proposalOf, type Proposal } from "@/lib/ops/proposal";
 import type { Workspace } from "@/lib/ops/server";
+import { quickCover } from "@/lib/takeoff/quick-server";
 
-/** The proposal for one of the contractor's own quotes (also a draft that has no link yet). */
+/** The proposal for one of the contractor's own quotes (also a draft that has no link yet), with its Quick-Bid cover. */
 export async function proposalForQuote(supabase: SupabaseClient, ws: Workspace, id: string): Promise<{ p: Proposal; token: string | null } | null> {
+  const r = await proposalOnly(supabase, ws, id);
+  if (r) r.p.envelope = await quickCover(supabase, { quoteId: id }).catch(() => null);
+  return r;
+}
+
+async function proposalOnly(supabase: SupabaseClient, ws: Workspace, id: string): Promise<{ p: Proposal; token: string | null } | null> {
   const loaded = await loadQuote(supabase, id);
   if (!loaded) return null;
   const q = loaded.quote;
