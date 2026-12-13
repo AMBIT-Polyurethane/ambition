@@ -34,7 +34,7 @@ export function BuildingArt({ scene, svgRef, onPointerDown, style, className, ti
 export function CutoutArt({ part, panel, title, sub }: { part: QuickPart; panel: string; title: string; sub?: string }) {
   const c = cutout(part, panel);
   const [x, y, w, h] = c.box;
-  const right = 17;
+  const right = 21.5; // room for the longest layer label, "CLOSED-CELL SPF (1ST LAYER)"
   return (
     <figure className="qb-cut">
       <figcaption><b>{title.toUpperCase()} SECTION</b>{sub ? <span className="faint"> · {panelLabel(panel)}</span> : null}</figcaption>
