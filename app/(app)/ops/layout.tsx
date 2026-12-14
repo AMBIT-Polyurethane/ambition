@@ -62,7 +62,7 @@ export default async function OpsLayout({ children }: { children: React.ReactNod
           </form>
         </div>
       ) : null}
-      {!opsCan.fieldOnly(ws.role) ? <OpsNav crm={opsCan.crm(ws.role)} manage={opsCan.manage(ws.role)} costing={opsCan.costing(ws.role)} board={(beta && opsCan.manage(ws.role)) || ws.support} /> : null}
+      {!opsCan.fieldOnly(ws.role) ? <OpsNav crm={opsCan.crm(ws.role)} manage={opsCan.manage(ws.role)} costing={opsCan.costing(ws.role)} board={(beta && opsCan.manage(ws.role)) || ws.support} proServ={opsCan.proServ(ws.role)} /> : null}
       {children}
       {beta || ws.support ? <Presence /> : null}
       {/* 0157: who else is in here, live updates, and AMBIT's "View as contractor" pop-up / visit bar. */}

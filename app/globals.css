@@ -7295,3 +7295,68 @@ body:has(.adc) { background: #f4f4f2; }
 .qb-3d { cursor: grab; }
 .qb-3d.turning { cursor: grabbing; }
 @media (max-width: 640px) { .qb-orbit-hint { display: none; } }
+
+/* ---------- Pro Serv (AMBIT-OPS, 0166): energy and HVAC design projects ---------- */
+.pv-hero .to-new-ic { flex: none; }
+@media (max-width: 640px) { .pv-hero { flex-wrap: wrap; } .pv-hero .btn { width: 100%; } }
+.pv-banner { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, #7c3aed 22%, var(--s1)); border: 1px solid color-mix(in srgb, #7c3aed 60%, var(--line)); color: var(--text); text-decoration: none; }
+.pv-banner b { color: #c4b5fd; }
+:root[data-theme="light"] .pv-banner b { color: #6d28d9; }
+.pill.pv-pill-ask { background: color-mix(in srgb, #7c3aed 30%, transparent); color: #e9d5ff; }
+:root[data-theme="light"] .pill.pv-pill-ask { color: #5b21b6; }
+.item.pv-ask { border-left: 3px solid #7c3aed; }
+.pv-offers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 640px) { .pv-offers { grid-template-columns: 1fr; } }
+.pv-offer { display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); color: var(--text); cursor: pointer; text-align: left; font: inherit; }
+.pv-offer:hover { border-color: var(--line-hover); }
+.pv-offer.on { border-color: var(--b, var(--red)); background: color-mix(in srgb, var(--b, var(--red)) 12%, var(--s1)); }
+.pv-tick { flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 6px; border: 2px solid var(--line-hover); }
+.pv-offer.on .pv-tick { background: var(--b, var(--red)); border-color: var(--b, var(--red)); box-shadow: inset 0 0 0 3px var(--s1); }
+.pv-price { margin-left: auto; font-weight: 800; white-space: nowrap; }
+.pv-total { font-size: 20px; }
+.pv-flag { border-color: var(--warn) !important; }
+.pv-drop { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 16px; border: 2px dashed var(--line-hover); border-radius: 14px; text-align: center; cursor: pointer; color: var(--text2); }
+.pv-drop:hover, .pv-drop.over { border-color: var(--b, var(--red)); color: var(--text); background: color-mix(in srgb, var(--b, var(--red)) 7%, transparent); }
+.pv-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pv-files li { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.pv-files li a { color: var(--text); }
+.pv-progress { height: 8px; border-radius: 999px; background: var(--s2); overflow: hidden; }
+.pv-progress span { display: block; height: 100%; background: var(--b, var(--red)); border-radius: 999px; transition: width .2s; }
+.pv-field { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); scroll-margin: 90px; }
+.pv-field:first-of-type { border-top: 0; padding-top: 0; }
+.pv-field.flag { border-left: 3px solid var(--warn); padding-left: 10px; }
+.pv-q { font-weight: 700; font-size: 14px; }
+.pv-req { color: var(--red-text); }
+.pv-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.pv-choices button { min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); color: var(--text2); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.pv-choices button.on { background: var(--b, var(--red)); border-color: var(--b, var(--red)); color: var(--b-ink, #fff); }
+.pv-choices button.unsure { border-style: dashed; }
+.pv-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 14px; }
+.pv-num { max-width: 220px; }
+.pv-system { display: grid; grid-template-columns: 90px 1.2fr 90px 1.2fr 1fr 40px; gap: 8px; align-items: end; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.pv-system .field { margin: 0; }
+@media (max-width: 760px) { .pv-system { grid-template-columns: 1fr 1fr; } .pv-system > b { grid-column: 1 / -1; } }
+.pv-info-btn { white-space: nowrap; }
+.pv-pop { position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, .55); display: grid; place-items: center; padding: 16px; }
+.pv-pop-in { max-width: 520px; width: 100%; max-height: 80vh; overflow: auto; }
+.pv-missing { margin: 0; padding-left: 18px; }
+.pv-send { border-color: var(--line-hover); }
+.pv-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; counter-reset: s; }
+.pv-steps li { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: 10px 12px 10px; border-top: 4px solid var(--line); color: var(--text3); font-size: 13px; font-weight: 700; }
+.pv-steps li.on { border-top-color: var(--b, var(--red)); color: var(--text); }
+.pv-steps .dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: var(--s2); }
+.pv-steps li.on .dot { background: var(--b, var(--red)); color: var(--b-ink, #fff); }
+.pv-steps.off li { opacity: .5; }
+@media (max-width: 520px) { .pv-steps li { font-size: 11px; padding: 8px 4px; } }
+.pv-question { border-color: color-mix(in srgb, #7c3aed 60%, var(--line)); scroll-margin: 90px; }
+.pv-chat { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-height: 520px; overflow: auto; }
+.pv-chat li { display: flex; flex-direction: column; gap: 3px; max-width: 86%; }
+.pv-chat li.me { align-self: flex-end; align-items: flex-end; }
+.pv-chat li.ev { display: block; align-self: center; max-width: 100%; text-align: center; font-size: 12px; color: var(--text3); }
+.pv-chat .bubble { padding: 10px 12px; border-radius: 12px; background: var(--s2); line-height: 1.45; font-size: 14px; }
+.pv-chat li.me .bubble { background: color-mix(in srgb, var(--b, var(--red)) 22%, var(--s1)); }
+.pv-ans { display: block; margin-top: 6px; font-weight: 700; }
+.pv-att { display: inline-flex; gap: 6px; align-items: center; margin-top: 6px; font-size: 13px; }
+.pv-form-card summary { cursor: pointer; list-style: none; }
+.pv-form-card summary::-webkit-details-marker { display: none; }
+.pv-reports { border-color: var(--ok); }

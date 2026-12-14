@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Fragment } from "react";
-import { CalendarRange, ClipboardCheck, Contact, FileSignature, Gauge, House, MessagesSquare, Receipt, Settings, SquareKanban } from "lucide-react";
+import { CalendarRange, ClipboardCheck, Contact, DraftingCompass, FileSignature, Gauge, House, MessagesSquare, Receipt, Settings, SquareKanban } from "lucide-react";
 import { AiNavButton } from "@/components/ops/ai/ai-button";
 
 // AMBIT-OPS: the work in the order it happens, left to right. Steps still being built show when
@@ -23,7 +23,8 @@ const STEPS = [
 /** ai: the pulsing AMBIT Intelligence atom, between Schedule and Work orders. */
 /** costing: the owner, office and accounting see Job costing. */
 /** board: the private beta community board (beta owners and office, and AMBIT). */
-export function OpsNav({ crm, manage, costing = false, board = false, ai = true }: { crm: boolean; manage: boolean; costing?: boolean; board?: boolean; ai?: boolean }) {
+/** proServ: Pro Serv (energy and HVAC design ordered from AMBIT), for the office, sales and dispatch. */
+export function OpsNav({ crm, manage, costing = false, board = false, ai = true, proServ = false }: { crm: boolean; manage: boolean; costing?: boolean; board?: boolean; ai?: boolean; proServ?: boolean }) {
   const path = usePathname() || "/ops";
   const on = (href: string, exact?: boolean, also?: readonly string[]) =>
     exact ? path === href || !!also?.some((a) => path.startsWith(a)) : path === href || path.startsWith(href + "/") || !!also?.some((a) => path.startsWith(a));
@@ -44,6 +45,11 @@ export function OpsNav({ crm, manage, costing = false, board = false, ai = true 
           );
         })}
         {ai && !steps.some((s) => s.href === "/ops/work-orders") ? <AiNavButton /> : null}
+        {proServ ? (
+          <Link href="/ops/pro-serv" className={`ops-step${path.startsWith("/ops/pro-serv") ? " on" : ""}`} aria-current={path.startsWith("/ops/pro-serv") ? "page" : undefined}>
+            <DraftingCompass size={16} /> Pro Serv
+          </Link>
+        ) : null}
         {board ? (
           <Link href="/ops/board" className={`ops-step end${path.startsWith("/ops/board") ? " on" : ""}`}>
             <MessagesSquare size={16} /> Community

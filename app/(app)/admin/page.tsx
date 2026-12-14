@@ -85,6 +85,7 @@ export default async function AdminPage() {
             { key: "expenses", href: "/admin/expenses", icon: "receipt", title: "Expense reports", sub: "Approvals and the Chase statement" },
             { key: "forms", href: "/admin/forms", icon: "form", title: "Forms hub", sub: "Credit apps, account setups" },
             { key: "ops", href: "/admin/ops", icon: "ops", title: "AMBIT-OPS", sub: "Contractor workspaces" },
+            { key: "proserv", href: "/admin/pro-serv", icon: "ruler", title: "Pro Serv", sub: "Energy and HVAC design: prices, billing" },
           ]}
         />
         <TileSection

@@ -43,6 +43,7 @@ export function extraPages(p: Who & { role: string }): PageLink[] {
     admin && { href: "/admin/expenses", label: "Expense reports (admin)", group: "Admin", words: "chase statement approvals" },
     admin && { href: "/admin/forms", label: "Forms hub", group: "Admin", words: "credit apps account setups" },
     admin && { href: "/admin/ops", label: "AMBIT-OPS workspaces", group: "Admin" },
+    admin && { href: "/admin/pro-serv", label: "Pro Serv (prices, billing)", group: "Admin", words: "rescheck manual j energy hvac design" },
     admin && { href: "/admin/assistant", label: "Teach Ask AMBIT", group: "Admin", words: "assistant ai" },
     admin && { href: "/admin/docs", label: "Docs & bulletins", group: "Admin", words: "tsb tds sds" },
     admin && { href: "/admin/academy", label: "Academy courses", group: "Admin", words: "lessons videos" },

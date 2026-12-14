@@ -28,6 +28,10 @@
     {
       "path": "/api/ops/qbo/sync",
       "schedule": "17 * * * *"
+    },
+    {
+      "path": "/api/prorate/sync",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

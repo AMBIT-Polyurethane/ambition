@@ -48,6 +48,10 @@ export const opsCan = {
   costingOrDispatch: (r: string | null | undefined) => has(r, ["owner", "office", "dispatcher", "accounting"]),
   /** Order from AMBIT. */
   order: (r: string | null | undefined) => has(r, ["owner", "office", "dispatcher", "sales", "accounting"]),
+  /** Pro Serv (0166): see the energy and HVAC design projects. */
+  proServ: (r: string | null | undefined) => has(r, ["owner", "office", "dispatcher", "sales", "accounting"]),
+  /** Pro Serv: order one, answer the designer, change the form. */
+  proServOrder: (r: string | null | undefined) => has(r, ["owner", "office", "dispatcher", "sales"]),
 };
 
 /** A contractor's own login that works in their company's AMBIT-OPS workspace. */
