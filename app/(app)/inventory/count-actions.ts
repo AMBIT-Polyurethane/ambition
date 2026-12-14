@@ -106,6 +106,20 @@ export async function startReconcile(form: FormData) {
   redirect(`/inventory/counts/${data}/walk`);
 }
 
+/** 0165: "Take it back": a full count waiting for approval goes back to counting, every number kept (no starting over). */
+export async function takeBackCount(form: FormData) {
+  const s = await staff();
+  if (!s) return;
+  const id = Number(form.get("id"));
+  if (!Number.isInteger(id) || id <= 0) return;
+  const { data: c } = await s.supabase.from("inventory_counts").select("branch_id").eq("id", id).maybeSingle<{ branch_id: string }>();
+  if (!c) done(`/inventory/counts`, "err", "Count not found.");
+  if (!hubAllows(s.profile, c.branch_id)) done(`/inventory/counts/${id}`, "err", HUB_LOCKED_MSG);
+  const { error } = await s.supabase.rpc("count_reopen", { p_count: id });
+  if (error) done(`/inventory/counts/${id}`, "err", /count_reopen|function|schema cache/i.test(error.message) ? "Taking a count back needs database update 0165. Ask Jeremiah to run it." : error.message);
+  done(`/inventory/counts/${id}`, "msg", "Taken back. Every number is still here: fix what's wrong, then tap Send for approval again.");
+}
+
 /** Send a reconciliation in for an admin to approve. */
 export async function submitCount(form: FormData) {
   const s = await staff();

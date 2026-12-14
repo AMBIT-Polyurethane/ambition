@@ -7,7 +7,7 @@ import { dateShort, dateTime } from "@/lib/format";
 import { TopBar } from "@/components/ui";
 import { Submit } from "@/components/forms";
 import { CountSheet } from "@/components/count-input";
-import { approveCount, fixCount, rejectCount, submitCount } from "@/app/(app)/inventory/count-actions";
+import { approveCount, fixCount, rejectCount, submitCount, takeBackCount } from "@/app/(app)/inventory/count-actions";
 
 export const metadata = { title: "Inventory count" };
 
@@ -188,6 +188,16 @@ export default async function CountPage({ params, searchParams }: { params: Prom
             </section>
           ) : count.status === "submitted" ? (
             <div className="alert warn small">Waiting for an admin to approve. Stock changes once it&apos;s approved.</div>
+          ) : null}
+
+          {count.status === "submitted" && !spot ? (
+            <form action={takeBackCount} className="card small col" style={{ gap: 8 }}>
+              <input type="hidden" name="id" value={count.id} />
+              <span>
+                <b>Counted something wrong?</b> Take it back: it goes back to counting with every number kept. Fix what&apos;s wrong, then send it for approval again. No need to start a new count.
+              </span>
+              <Submit className="btn sm dark" pendingText="Taking it back…">Take it back to fix</Submit>
+            </form>
           ) : null}
 
           <div className="tbl-wrap">

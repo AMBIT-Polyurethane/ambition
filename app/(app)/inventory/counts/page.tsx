@@ -8,7 +8,7 @@ import { inventoryBranches } from "@/lib/widgets";
 import { Empty, TopBar } from "@/components/ui";
 import { Submit } from "@/components/forms";
 import { HubNav } from "@/components/inventory/hub-nav";
-import { startReconcile } from "@/app/(app)/inventory/count-actions";
+import { startReconcile, takeBackCount } from "@/app/(app)/inventory/count-actions";
 
 export const metadata = { title: "Inventory counts" };
 
@@ -37,8 +37,11 @@ export default async function CountsPage({ searchParams }: { searchParams: Promi
     .neq("status", "open")
     .order("submitted_at", { ascending: false, nullsFirst: false })
     .limit(120);
-  const [{ data: openRec }, { data: once }] = await Promise.all([
-    supabase.from("inventory_counts").select("id, started_at, started_by_name").eq("branch_id", branch.id).eq("kind", "reconcile").eq("status", "open").maybeSingle(),
+  const [{ data: openRec }, { data: waitRec }, { data: once }] = await Promise.all([
+    supabase.from("inventory_counts").select("id, started_at, started_by_name").eq("branch_id", branch.id).eq("kind", "reconcile").eq("status", "open").order("id", { ascending: false }).limit(1).maybeSingle(),
+    // 0165: one waiting for approval: take it back to fix a number, never start over (that made duplicates).
+    supabase.from("inventory_counts").select("id, submitted_at, submitted_by_name").eq("branch_id", branch.id).eq("kind", "reconcile").eq("status", "submitted").order("id", { ascending: false }).limit(1)
+      .maybeSingle<{ id: number; submitted_at: string | null; submitted_by_name: string | null }>(),
     // 0159: one time per location, approving the full count archives the spot checks still waiting there.
     supabase.from("count_full_override").select("used_at").eq("branch_id", branch.id).maybeSingle<{ used_at: string | null }>(),
   ]);
@@ -70,6 +73,20 @@ export default async function CountsPage({ searchParams }: { searchParams: Promi
         </span>
         {openRec ? (
           <Link href={`/inventory/counts/${openRec.id}/walk`} className="btn" style={{ alignSelf: "flex-start" }}>Carry on counting (started {dateShort(openRec.started_at)})</Link>
+        ) : waitRec ? (
+          <div className="col" style={{ gap: 8 }}>
+            <span className="small">
+              <b>Waiting for approval:</b> sent in{waitRec.submitted_by_name ? ` by ${waitRec.submitted_by_name}` : ""}{waitRec.submitted_at ? `, ${dateShort(waitRec.submitted_at)}` : ""}.
+              Something counted wrong? Take it back: every number is kept, fix it and send it in again. No need to start over.
+            </span>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              <Link href={`/inventory/counts/${waitRec.id}`} className="btn sm">Open it</Link>
+              <form action={takeBackCount}>
+                <input type="hidden" name="id" value={waitRec.id} />
+                <Submit className="btn sm dark" pendingText="Taking it back…">Take it back to fix</Submit>
+              </form>
+            </div>
+          </div>
         ) : (
           <form action={startReconcile}>
             <input type="hidden" name="branch" value={branch.id} />
