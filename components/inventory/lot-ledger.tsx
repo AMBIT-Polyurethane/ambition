@@ -37,12 +37,14 @@ const FILTERS = [
  * Change product and Dates on each lot. Changes go onto the spreadsheet within 2 minutes.
  */
 export function LotLedger({
-  branchName, lots, products, fixLevel, canChange, canDecide, waiting, changesWeek, pick,
+  branchName, lots, products, fixLevel, canChange, canDecide, waiting, changesWeek, pick, emptyTotes = null,
 }: {
   branchName: string; lots: LedgerLot[]; products: LedgerProduct[];
   /** full: any amount; limited: 2 drums at a time, more waits for an admin; null: look only. */
   fixLevel: "full" | "limited" | null;
   canChange: boolean; canDecide: boolean; waiting: WaitingFix[]; changesWeek: number; pick: number | null;
+  /** 0167: the location's empty totes (New Tote (empty)), taken off the shelf when drums are poured into totes. */
+  emptyTotes?: { id: string; sku: string; onHand: number } | null;
 }) {
   const router = useRouter();
   const [find, setFind] = useState("");
@@ -52,6 +54,8 @@ export function LotLedger({
   const [fix, setFix] = useState<Fix>("count");
   const [qty, setQty] = useState("");
   const [to, setTo] = useState("");
+  const [into, setInto] = useState("");
+  const [useEmpties, setUseEmpties] = useState(true);
   const [note, setNote] = useState("");
   const [exp, setExp] = useState("");
   const [mfg, setMfg] = useState("");
@@ -76,8 +80,16 @@ export function LotLedger({
   const soonN = live.filter((l) => l.soon).reduce((s, l) => s + l.left, 0);
 
   const cur = lots.find((l) => l.id === open) ?? null;
-  const targets = cur ? products.filter((p) => p.id !== cur.product_id && (p.unit ?? "").toLowerCase() === (cur.unit ?? "").toLowerCase() && isIso(p.sku) === isIso(cur.sku)) : [];
+  // Same size first (one for one), then other sizes (drums poured into totes: so many out, so many in).
+  const unitOf = (p: { unit: string | null }) => (p.unit ?? "").toLowerCase();
+  const targetsFor = (l: LedgerLot) => products.filter((p) => p.id !== l.product_id && isIso(p.sku) === isIso(l.sku));
+  const targets = cur ? targetsFor(cur) : [];
+  const sameSize = cur ? targets.filter((p) => unitOf(p) === unitOf(cur)) : [];
+  const otherSize = cur ? targets.filter((p) => unitOf(p) !== unitOf(cur)) : [];
   const target = targets.find((p) => p.id === to) ?? null;
+  const repack = !!cur && !!target && unitOf(target) !== unitOf(cur);
+  const intoN = Number(into.replace(/,/g, ""));
+  const empties = repack && emptyTotes && unitOf(target!) === "tote" && useEmpties ? emptyTotes : null;
   const sameLot = (pid: string) => (cur ? lots.find((l) => l.product_id === pid && key(l.lot_no) === key(cur.lot_no) && key(cur.lot_no) !== "") ?? null : null);
   const n = Number(qty.replace(/,/g, ""));
   const delta = cur && qty.trim() !== "" && n >= 0 ? (fix === "count" ? n - cur.left : -n) : null;
@@ -87,8 +99,9 @@ export function LotLedger({
     setOpen(l.id); setMode(m); setMsg(null); setNote(""); setFix("count");
     setQty(m === "product" ? (l.free ? q2(l.free) : "") : "");
     setExp(l.exp ?? ""); setMfg(l.mfg ?? "");
-    const ok = products.filter((p) => p.id !== l.product_id && (p.unit ?? "").toLowerCase() === (l.unit ?? "").toLowerCase() && isIso(p.sku) === isIso(l.sku));
-    setTo((ok.find((p) => /^ALPHA/i.test(p.sku)) ?? ok[0])?.id ?? "");
+    const ok = targetsFor(l).filter((p) => unitOf(p) === unitOf(l));
+    setTo((ok.find((p) => /^ALPHA/i.test(p.sku)) ?? ok[0] ?? targetsFor(l)[0])?.id ?? "");
+    setInto(""); setUseEmpties(true);
   };
   const finish = (r: { ok: true; msg: string } | { ok: false; error: string }) => {
     if (!r.ok) return setMsg({ ok: false, text: r.error });
@@ -101,14 +114,14 @@ export function LotLedger({
       if (!cur) return;
       setMsg(null);
       if (mode === "fix") return finish(await fixLot({ lot: cur.id, reason: fix, qty, note }));
-      if (mode === "product") return finish(await switchLot({ lot: cur.id, qty, product: to, note }));
+      if (mode === "product") return finish(await switchLot({ lot: cur.id, qty, product: to, note, ...(repack ? { into, empties: empties?.id ?? null } : {}) }));
       finish(await fixLotDates({ lot: cur.id, exp: exp !== (cur.exp ?? "") ? exp : "", mfg: mfg !== (cur.mfg ?? "") ? mfg : "", note }));
     });
   const decide = (id: number, ok: boolean) => go(async () => { setMsg(null); finish(await decideLotFix({ id, ok, note: why[id] ?? "" })); });
 
   const canSave =
     mode === "fix" ? delta !== null && delta !== 0 && (cur?.left ?? 0) + delta >= 0 && (fix === "count" || note.trim().length > 2)
-    : mode === "product" ? !!cur && n > 0 && n <= cur.free && !!to && note.trim().length > 2
+    : mode === "product" ? !!cur && n > 0 && n <= cur.free && !!to && note.trim().length > 2 && (!repack || (intoN > 0 && (!empties || intoN <= empties.onHand)))
     : !!cur && ((!!exp && exp !== (cur.exp ?? "")) || (!!mfg && mfg !== (cur.mfg ?? "")));
 
   const panel = (l: LedgerLot) => (
@@ -150,25 +163,49 @@ export function LotLedger({
       ) : mode === "product" ? (
         <>
           <div className="ldg-grid">
-            <label className="field"><span className="label">How many {l.unit ?? "drum"}s</span>
+            <label className="field"><span className="label">How many {l.unit ?? "drum"}s{repack ? " out" : ""}</span>
               <input className="input" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value.replace(/[^\d.]/g, ""))} aria-label={`How many ${l.unit ?? "drum"}s`} aria-describedby={`ldg-f-${l.id}`} />
               <span className="tiny faint" id={`ldg-f-${l.id}`}>{q2(l.free)} free{l.promised + l.held ? ` (${q2(l.promised + l.held)} on orders or held)` : ""}</span>
             </label>
             <label className="field"><span className="label">Change to</span>
-              <select className="input" value={to} onChange={(e) => setTo(e.target.value)} aria-label="Change to">
+              <select className="input" value={to} onChange={(e) => { setTo(e.target.value); setInto(""); }} aria-label="Change to">
                 {targets.length ? null : <option value="">No product to change to here</option>}
-                {targets.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}
+                {sameSize.length ? (
+                  <optgroup label={`Same size (${l.unit ?? "drum"} for ${l.unit ?? "drum"})`}>
+                    {sameSize.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}
+                  </optgroup>
+                ) : null}
+                {otherSize.length ? (
+                  <optgroup label={`Poured into another size (${[...new Set(otherSize.map((p) => `${p.unit ?? "?"}s`))].join(", ")})`}>
+                    {otherSize.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}
+                  </optgroup>
+                ) : null}
               </select>
               <span className="tiny faint">{isIso(l.sku) ? "ISO changes only to another ISO." : "Resin changes only to another resin."}</span>
             </label>
+            {repack && target ? (
+              <label className="field"><span className="label">{target.unit ?? "tote"}s filled</span>
+                <input className="input" inputMode="decimal" value={into} onChange={(e) => setInto(e.target.value.replace(/[^\d.]/g, ""))} aria-label={`How many ${target.unit ?? "tote"}s they fill`} aria-describedby={`ldg-r-${l.id}`} />
+                <span className="tiny faint" id={`ldg-r-${l.id}`}>{n > 0 && intoN > 0 ? `${q2(n / intoN)} ${l.unit ?? "drum"}s a ${target.unit ?? "tote"}` : `Same lot # ${l.lot_no ?? ""}, as ${target.unit ?? "tote"}s`}</span>
+              </label>
+            ) : null}
             <label className="field ldg-why"><span className="label">Why</span>
-              <input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder={target && /^ALPHA/i.test(target.sku) ? `Sold as ${target.name}` : "What happened"} />
+              <input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300}
+                placeholder={repack && target ? `Poured ${n > 0 ? q2(n) : "20"} ${l.unit ?? "drum"}s into ${intoN > 0 ? q2(intoN) : "4"} ${target.unit ?? "tote"}s` : target && /^ALPHA/i.test(target.sku) ? `Sold as ${target.name}` : "What happened"} />
             </label>
           </div>
-          {target && n > 0 ? (
+          {repack && target && emptyTotes && unitOf(target) === "tote" ? (
+            <label className="row small" style={{ gap: 8, alignItems: "center" }}>
+              <input type="checkbox" checked={useEmpties} onChange={(e) => setUseEmpties(e.target.checked)} />
+              <span>Take the empty totes off the shelf ({emptyTotes.sku}: {q2(emptyTotes.onHand)} there now)</span>
+            </label>
+          ) : null}
+          {target && n > 0 && (!repack || intoN > 0) ? (
             <div className="ldg-preview" aria-live="polite">
               <span><b>{l.sku}</b> lot {l.lot_no ?? "(no lot #)"}: {q2(l.left)} <ArrowRight size={13} aria-hidden /> <b>{q2(l.left - n)}</b></span>
-              <span><b>{target.sku}</b> lot {l.lot_no ?? "(no lot #)"}: {q2(sameLot(target.id)?.left ?? 0)} <ArrowRight size={13} aria-hidden /> <b>{q2((sameLot(target.id)?.left ?? 0) + n)}</b>{sameLot(target.id) ? "" : " (new lot row)"}</span>
+              <span><b>{target.sku}</b> lot {l.lot_no ?? "(no lot #)"}: {q2(sameLot(target.id)?.left ?? 0)} <ArrowRight size={13} aria-hidden /> <b>{q2((sameLot(target.id)?.left ?? 0) + (repack ? intoN : n))}</b>{sameLot(target.id) ? "" : " (new lot row)"}</span>
+              {empties ? <span><b>{empties.sku}</b> (empty totes): {q2(empties.onHand)} <ArrowRight size={13} aria-hidden /> <b>{q2(empties.onHand - intoN)}</b></span> : null}
+              {empties && intoN > empties.onHand ? <span className="tiny err-text">Only {q2(empties.onHand)} empty totes on the shelf.</span> : null}
             </div>
           ) : null}
         </>
@@ -185,7 +222,7 @@ export function LotLedger({
       <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
         <button type="button" className="btn" disabled={pending || !canSave} onClick={save}>
           {pending ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}{" "}
-          {mode === "fix" ? (fixLevel === "limited" && delta !== null && Math.abs(delta) > 2 ? "Send for an admin's OK" : "Save the fix") : mode === "product" ? "Move the drums" : "Save the dates"}
+          {mode === "fix" ? (fixLevel === "limited" && delta !== null && Math.abs(delta) > 2 ? "Send for an admin's OK" : "Save the fix") : mode === "product" ? (repack ? `Fill the ${target?.unit ?? "tote"}s` : "Move the drums") : "Save the dates"}
         </button>
         {mode === "product" && n > l.free ? <span className="small err-text">Only {q2(l.free)} free on this lot.</span> : null}
       </div>

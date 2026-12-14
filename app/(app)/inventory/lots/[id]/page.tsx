@@ -85,7 +85,7 @@ export default async function LotHistoryPage({ params }: { params: Promise<{ id:
     evs.push({ at: h.created_at, title: <>Held for {h.company_name} until {us(h.until)}</>, detail: [h.by_name, h.note].filter(Boolean).join(" · "), qty: Number(h.qty), tone: null });
     if (h.released_at) evs.push({ at: h.released_at, title: <>Hold for {h.company_name} let go</>, detail: h.released_by_name ?? undefined, qty: null });
   }
-  type Change = { id: number; kind: string; status?: string; reason?: string | null; from_lot_id: number | null; to_lot_id: number | null; from_sku: string | null; to_sku: string | null; qty: number | null;
+  type Change = { id: number; kind: string; status?: string; reason?: string | null; from_lot_id: number | null; to_lot_id: number | null; from_sku: string | null; to_sku: string | null; qty: number | null; qty_to?: number | null;
     old_exp: string | null; new_exp: string | null; old_mfg: string | null; new_mfg: string | null; note: string | null; by_name: string | null; created_at: string; decided_by_name?: string | null };
   for (const c of (changesRes.error ? [] : changesRes.data ?? []) as Change[]) {
     const who = [c.by_name, c.note, c.decided_by_name ? `${c.status === "denied" ? "turned down" : "OK'd"} by ${c.decided_by_name}` : null].filter(Boolean).join(" · ");
@@ -93,7 +93,13 @@ export default async function LotHistoryPage({ params }: { params: Promise<{ id:
       evs.push({ at: c.created_at, title: <>{REASON[c.reason ?? ""] ?? "Fix"} (Adj){c.status === "waiting" ? <span className="pill2 sm warn" style={{ marginLeft: 6 }}>waiting for an admin</span> : c.status === "denied" ? <span className="pill2 sm" style={{ marginLeft: 6 }}>turned down</span> : null}</>, detail: who, qty: c.status === "done" || !c.status ? Number(c.qty) : null, tone: Number(c.qty) > 0 ? "up" : "down" });
     } else if (c.kind === "product") {
       const out = c.from_lot_id === id;
-      evs.push({ at: c.created_at, title: out ? <>Changed to <b>{c.to_sku}</b></> : <>Changed from <b>{c.from_sku}</b></>, detail: who, qty: out ? -Number(c.qty) : Number(c.qty), tone: out ? "down" : "up" });
+      // 0167: poured into another size (drums into totes): so many out of this lot, so many into the other.
+      const filled = c.qty_to !== null && c.qty_to !== undefined;
+      evs.push({
+        at: c.created_at,
+        title: out ? <>{filled ? "Poured into" : "Changed to"} <b>{c.to_sku}</b>{filled ? ` (${Number(c.qty_to)})` : ""}</> : <>{filled ? "Filled from" : "Changed from"} <b>{c.from_sku}</b>{filled ? ` (${Number(c.qty)})` : ""}</>,
+        detail: who, qty: out ? -Number(c.qty) : Number(filled ? c.qty_to : c.qty), tone: out ? "down" : "up",
+      });
     } else {
       const bits = [c.new_exp && c.new_exp !== c.old_exp ? `expires ${us(c.new_exp)} (was ${c.old_exp ? us(c.old_exp) : "blank"})` : null, c.new_mfg && c.new_mfg !== c.old_mfg ? `made ${us(c.new_mfg)} (was ${c.old_mfg ? us(c.old_mfg) : "blank"})` : null].filter(Boolean).join(", ");
       evs.push({ at: c.created_at, title: <>Dates fixed: {bits}</>, detail: who, qty: null });

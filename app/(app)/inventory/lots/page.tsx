@@ -17,7 +17,7 @@ const REASON: Record<string, string> = { count: "count", damaged: "damaged", use
 
 type Change = {
   id: number; kind: "product" | "dates" | "adjust"; status?: string; reason?: string | null; lot_no: string | null; from_lot_id: number | null;
-  from_sku: string | null; to_sku: string | null; qty: number | null; old_exp: string | null; new_exp: string | null; old_mfg: string | null; new_mfg: string | null;
+  from_sku: string | null; to_sku: string | null; qty: number | null; qty_to?: number | null; old_exp: string | null; new_exp: string | null; old_mfg: string | null; new_mfg: string | null;
   note: string | null; by_name: string | null; created_at: string; decided_by_name?: string | null; decide_note?: string | null;
 };
 
@@ -111,6 +111,15 @@ export default async function FoamLotsPage({ searchParams }: { searchParams: Pro
     ? await supabase.from("products").select("id, sku, name, unit, active, stock_of").in("id", ids).order("sku")
     : { data: [] };
   const products = ((prodRows ?? []) as (LedgerProduct & { active: boolean; stock_of: string | null })[]).filter((p) => p.active || p.stock_of);
+  // 0167: drums poured into totes can take the empty totes off the shelf (New Tote (empty), counted by the each).
+  const { data: emptyRow } = await supabase
+    .from("inventory")
+    .select("product_id, sku, on_hand")
+    .eq("branch_id", branch)
+    .eq("on_sheet", true)
+    .ilike("sku", "TOTE-NEW")
+    .maybeSingle<{ product_id: string; sku: string; on_hand: number | null }>();
+  const emptyTotes = emptyRow && !lotted.has(emptyRow.product_id) ? { id: emptyRow.product_id, sku: emptyRow.sku, onHand: Number(emptyRow.on_hand ?? 0) } : null;
   const changes = (needs0115 ? [] : changesRes.data ?? []) as Change[];
   const waiting = (waitRes.error ? [] : waitRes.data ?? []) as WaitingFix[];
 
@@ -145,7 +154,7 @@ export default async function FoamLotsPage({ searchParams }: { searchParams: Pro
       {lots.length ? (
         <LotLedger
           branchName={branchName(branch)} lots={lots} products={products} fixLevel={fixLevel} canChange={canChange}
-          canDecide={admin && !needs0116} waiting={waiting} changesWeek={weekRes.count ?? 0} pick={Number(sp.lot) || null}
+          canDecide={admin && !needs0116} waiting={waiting} changesWeek={weekRes.count ?? 0} pick={Number(sp.lot) || null} emptyTotes={emptyTotes}
         />
       ) : (
         <p className="small muted" style={{ margin: 0 }}>No foam lots at this location yet.</p>
@@ -158,7 +167,11 @@ export default async function FoamLotsPage({ searchParams }: { searchParams: Pro
               <li key={c.id}>
                 <span className="small">
                   {c.kind === "product" ? (
-                    <><b>{String(Number(c.qty))}</b> of lot <LotLink c={c} branch={branch} />: {c.from_sku} → <b>{c.to_sku}</b></>
+                    c.qty_to !== null && c.qty_to !== undefined ? (
+                      <><b>{String(Number(c.qty))}</b> {c.from_sku} of lot <LotLink c={c} branch={branch} /> → <b>{String(Number(c.qty_to))} {c.to_sku}</b></>
+                    ) : (
+                      <><b>{String(Number(c.qty))}</b> of lot <LotLink c={c} branch={branch} />: {c.from_sku} → <b>{c.to_sku}</b></>
+                    )
                   ) : c.kind === "adjust" ? (
                     <><b>{Number(c.qty) > 0 ? "+" : ""}{String(Number(c.qty))}</b> on lot <LotLink c={c} branch={branch} /> ({c.from_sku}, {REASON[c.reason ?? ""] ?? "fix"})
                       {c.status === "waiting" ? <span className="pill2 sm warn" style={{ marginLeft: 6 }}>waiting for an admin</span> : c.status === "denied" ? <span className="pill2 sm" style={{ marginLeft: 6 }}>turned down</span> : null}</>

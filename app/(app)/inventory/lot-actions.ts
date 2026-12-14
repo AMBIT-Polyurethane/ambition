@@ -37,7 +37,7 @@ function done(branch: string, msg: string): LotRes {
 }
 
 /** Move some of a lot's drums to another product (same lot #). */
-export async function switchLot(input: { lot: number; qty: string; product: string; note: string }): Promise<LotRes> {
+export async function switchLot(input: { lot: number; qty: string; product: string; note: string; into?: string; empties?: string | null }): Promise<LotRes> {
   const lot = Number(input.lot);
   if (!Number.isInteger(lot)) return { ok: false, error: "Pick a lot." };
   const qty = Number(String(input.qty).replace(/,/g, "").trim());
@@ -45,6 +45,17 @@ export async function switchLot(input: { lot: number; qty: string; product: stri
   if (!/^[0-9a-f-]{36}$/i.test(input.product)) return { ok: false, error: "Pick the product the drums are changing to." };
   const g = await gate(lot);
   if ("error" in g) return { ok: false, error: g.error ?? "Not allowed." };
+  // 0167: into another size (drums poured into totes): so many out, so many in, same lot #.
+  if (input.into !== undefined) {
+    const into = Number(String(input.into).replace(/,/g, "").trim());
+    if (!(into > 0)) return { ok: false, error: "Type how many totes they fill." };
+    const empty = input.empties && /^[0-9a-f-]{36}$/i.test(input.empties) ? input.empties : null;
+    const { data, error } = await g.s.supabase.rpc("inventory_lot_repack", { p_lot: lot, p_qty: qty, p_product: input.product, p_into: into, p_note: String(input.note ?? "").slice(0, 300), p_empty: empty });
+    if (error) {
+      return { ok: false, error: /inventory_lot_repack|qty_to/i.test(error.message) && /does not exist|schema cache|function/i.test(error.message) ? "Filling totes needs database update 0167 first (Supabase > SQL Editor)." : clean(error.message) };
+    }
+    return done(g.branch, String(data));
+  }
   const { data, error } = await g.s.supabase.rpc("inventory_lot_switch", { p_lot: lot, p_qty: qty, p_product: input.product, p_note: String(input.note ?? "").slice(0, 300) });
   if (error) return { ok: false, error: clean(error.message) };
   return done(g.branch, String(data));
