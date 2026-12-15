@@ -26,7 +26,9 @@ export type AssemblyKey =
   | "garage_exterior_walls"
   | "sound_walls"
   | "sound_floors"
-  | "attic_gable_walls";
+  | "attic_gable_walls"
+  | "gable"
+  | "garage_gable";
 
 /** line = length x height; area = flat area; sloped = flat area x the pitch factor. */
 export type Measure = "line" | "area" | "sloped";
@@ -161,17 +163,34 @@ export const ASSEMBLIES: Assembly[] = [
     what: "The vertical triangle walls of a sealed attic: a gable end above the top plate, and a dormer's face and cheek walls. Traced on the roof plan along the base of the wall, with the roof's pitch: the triangle comes from it.",
     material: "open_cell", thickness_in: 5.5, area_code: "RL", color: "#ea580c",
   },
+  {
+    key: "gable", n: 23, label: "Gable (GA)", between: "Spray-foamed (sealed) attic ↔ outdoors, above the ceiling line", measure: "area",
+    what: "A gable end (or a dormer face) above the ceiling line of a spray-foamed attic. Measured as an area on a scaled exterior elevation: it's its own shape, so its footage counts (unlike the elevation highlights). A gable of a vaulted, cathedral or sloped room is an exterior wall, not a gable.",
+    material: "open_cell", thickness_in: 5.5, area_code: "GA", color: "#f59e0b",
+  },
+  {
+    key: "garage_gable", n: 24, label: "Garage gable (GGA)", between: "Spray-foamed attic over the garage ↔ outdoors", measure: "area",
+    what: "A gable end above the ceiling line over the garage when the garage attic is foamed. Measured as an area on a scaled exterior elevation.",
+    material: "open_cell", thickness_in: 5.5, area_code: "GGA", color: "#c2410c",
+  },
 ];
+
+/** Measured on the exterior elevations by the estimator (gables), not traced by the AI on the plans. */
+export const ELEVATION_KEYS: AssemblyKey[] = ["gable", "garage_gable"];
 
 /** Walls traced as a line along their base, sized as a triangle from the roof pitch. */
 export const GABLE_KEYS: AssemblyKey[] = ["attic_demising_walls", "attic_gable_walls"];
 export const isGableKey = (k: string | null | undefined) => GABLE_KEYS.includes(k as AssemblyKey);
 
 export const ASSEMBLY_KEYS = ASSEMBLIES.map((a) => a.key) as AssemblyKey[];
+/** What the plan-reading AI may trace (the elevation gables are measured by the estimator). */
+export const AI_ASSEMBLY_KEYS = ASSEMBLY_KEYS.filter((k) => !ELEVATION_KEYS.includes(k));
 export const assemblyOf = (k: string | null | undefined) => ASSEMBLIES.find((a) => a.key === k) ?? null;
 
 /** Items made before items carried their assembly: the assembly from the name ("Exterior walls · 9'-0""). */
 const BY_NAME: [RegExp, AssemblyKey][] = [
+  [/\(GGA\)|^garage gable/i, "garage_gable"],
+  [/\(GA\)|^gables?$/i, "gable"],
   [/^garage roof/i, "garage_roof_line"],
   [/^garage ceiling/i, "garage_ceiling"],
   [/^garage (partition|common|house)/i, "garage_partition_walls"],
@@ -211,7 +230,7 @@ export function colorOf(it: { assembly?: string | null; name: string; color: str
 /** For the prompt: one line per assembly. */
 export function assemblyCatalogText(): string {
   const how = { line: "line (length × height)", area: "polygon (flat area)", sloped: "polygon (flat area × pitch factor)" } as const;
-  return ASSEMBLIES.map((a) => `${a.n}. ${a.key} — ${a.label}. Between: ${a.between}. Traced as: ${how[a.measure]}${a.perimeter ? ", plus its full perimeter" : ""}. ${a.what}`).join("\n");
+  return ASSEMBLIES.filter((a) => !ELEVATION_KEYS.includes(a.key)).map((a) => `${a.n}. ${a.key} — ${a.label}. Between: ${a.between}. Traced as: ${how[a.measure]}${a.perimeter ? ", plus its full perimeter" : ""}. ${a.what}`).join("\n");
 }
 
 export const ASSEMBLY_GUIDE = `An assembly is a surface that separates CONDITIONED space from something that isn't conditioned. Every traced shape belongs to exactly one assembly.
@@ -225,5 +244,7 @@ Picking the assembly. If you're unsure which one fits, work out what is on each 
 - Attic ceiling or garage ceiling: a garage ceiling is only an assembly when the attic above it is sealed. Under a vented attic it doesn't separate conditioned space from anything, so it's skipped.
 - Floor over garage or floor over ambient: check what is below. Garage = floor over garage; outdoors, an open porch, or a crawlspace or basement outside the envelope = floor over ambient.
 - Garage exterior walls, sound walls and sound floors are traced ONLY when the estimator's job answers say so.
+- Gables: a gable facing outdoors from a vaulted, cathedral or sloped room is an exterior wall. A gable above the ceiling line of a spray-foamed attic is a Gable (GA), or a Garage gable (GGA) over the garage; the estimator measures those as areas on the scaled elevations, so don't trace them.
+- Small shed or decorative roofs that kick out past the living space (porch sheds, bay or window roofs) are not insulated: no roof line, demising wall or gable for them.
 
 Default heights and pitches when the plans don't say: 9 ft exterior and garage partition walls; 4 ft knee walls; 6 ft attic demising walls; 8 ft foundation walls; 11.25 in (a 2x12) rim joists; 10/10 pitch (= 12 rise per 12, slope factor 1.414) for vaulted, cathedral and sloped ceilings and roof lines. Always replace a default with the plan's real number, and say in notes when a default was used.`;

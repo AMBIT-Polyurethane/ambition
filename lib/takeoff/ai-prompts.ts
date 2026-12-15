@@ -1,10 +1,10 @@
 import "server-only";
-import { ASSEMBLY_GUIDE, ASSEMBLY_KEYS, assemblyCatalogText } from "@/lib/takeoff/assemblies";
+import { AI_ASSEMBLY_KEYS, ASSEMBLY_GUIDE, assemblyCatalogText } from "@/lib/takeoff/assemblies";
 import { FACT_TOPICS, SHEET_KINDS, type RuleUsed } from "@/lib/takeoff/ai-read";
 
 // The takeoff AI's instructions and answer forms. These are the "base instructions" in the teaching export.
 
-export const PROMPT_VERSION = "2026-12-09a";
+export const PROMPT_VERSION = "2026-12-15a";
 
 /** AMBIT's measuring guide, condensed for reading one sheet (full guide: supabase/knowledge/takeoff-measuring-guide.md). */
 const MEASURING = `Reading the plan set:
@@ -66,6 +66,7 @@ export const CORRECTION_TEMPLATE = `You already read this sheet. Your previous r
 
 export const RECONCILE_SYSTEM = `You are AMBIT Intelligence's takeoff AI. Each sheet of a plan set was read on its own. Below is a short summary of every sheet's reading (no geometry). Put them together:
 - Settle the heights (plate heights per level, ceiling heights, knee wall heights) and the roof and ceiling pitches, naming the sheets they came from.
+- Wall heights are what a crew measures, floor to plate, one per floor, named exactly "First floor walls", "Second floor walls" (and "Third floor walls"), plus "Rim / floor system" for the floor framing between floors. When the floor plans give no wall height, work them out from the level lines and dimension lines on the exterior elevations or sections: FIRST FLOOR 0'-0" and 10' PLATE 10'-1 1/8" make first floor walls 10'-1 1/8"; SECOND FLOOR 11'-1 3/4" and 2ND FLOOR CLG PLATE 20'-2 7/8" make second floor walls 9'-1 1/8"; the first floor plate to the second floor line (10'-1 1/8" to 11'-1 3/4") is the rim, 1'-0 5/8". Give a garage or other wing with its own plate its own named height ("Garage walls", "RV garage walls").
 - List every discrepancy: things that disagree between sheets (a wall height that differs, a scale that doesn't check out, a slab that's about double the first floor, a ceiling type that conflicts), and anything important that's missing (no pitch given, attic type unknown, a level with no ceiling plan). Give each a severity (high = changes the takeoff noticeably, medium = should be checked, low = minor) and the sheets involved.
 - The builder's name if any sheet shows it.
 - A two or three sentence summary of the plan set for the estimator.
@@ -114,7 +115,7 @@ export const SHEET_SCHEMA = {
       items: {
         type: "object",
         properties: {
-          assembly: { type: "string", enum: [...ASSEMBLY_KEYS] },
+          assembly: { type: "string", enum: [...AI_ASSEMBLY_KEYS] },
           instance: { type: "string", description: "A few words naming this one: over garage, north wall, master tray center" },
           points: pts,
           height_ft: { type: "number", description: "Lines: wall height (or joist depth) in feet; 0 for areas" },

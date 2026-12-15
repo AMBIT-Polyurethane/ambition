@@ -273,12 +273,15 @@ export function AlertsTab({
   onSheetName,
   busy,
   onRecheck,
+  onUseHeights,
 }: {
   ai: TakeoffAi | null;
   onCheck: (key: string, on: boolean) => void;
   onSheetName: (name: string) => void;
   busy: boolean;
   onRecheck: () => void;
+  /** Puts these heights on the walls still at the 9' start. */
+  onUseHeights?: () => void;
 }) {
   if (!ai) return <div className="to-hint"><b>No alerts yet.</b><span>After the AI reads the plan set it checks the sheets against each other and lists what disagrees here.</span></div>;
   const rec = ai.reconcile;
@@ -316,6 +319,11 @@ export function AlertsTab({
             {rec.pitches.map((p, i) => <li key={`p${i}`}>{p.where}: <b>{num(p.rise, 1)}/12</b> <span className="faint">({p.sheets.join(", ")})</span></li>)}
             {rec.facts.map((f, i) => <li key={`f${i}`}>{f.value} <span className="faint">({f.sheets.join(", ")})</span></li>)}
           </ul>
+          {onUseHeights && rec.heights.length ? (
+            <button type="button" className="linkbtn tiny" onClick={onUseHeights} title="Walls still at the 9' start take their floor's height; walls you set yourself stay as they are">
+              Put these heights on the walls
+            </button>
+          ) : null}
         </div>
       ) : null}
       <div className="row between">

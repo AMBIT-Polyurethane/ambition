@@ -7367,6 +7367,7 @@ body:has(.adc) { background: #f4f4f2; }
 .to-optmenu > .tiny { padding: 2px 8px 6px; }
 .to-optmenu button { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; white-space: nowrap; }
 .to-optmenu button:hover, .to-optmenu button:focus-visible { background: var(--s2); outline: none; }
+.to-optmenu.down { left: 0; right: auto; top: calc(100% + 6px); bottom: auto; min-width: 220px; }
 .to-bid { display: flex; flex-direction: column; gap: 6px; }
 .to-bid + .to-bid { margin-top: 10px; }
 .to-bid-head { display: flex; align-items: baseline; gap: 8px; padding: 2px 2px 0; font-size: 13px; }

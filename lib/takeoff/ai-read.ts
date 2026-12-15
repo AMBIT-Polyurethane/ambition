@@ -1,7 +1,7 @@
 // What the takeoff AI returns for one plan sheet (shapes in pixels of the picture it was shown), the
 // cross-sheet check, and how a reading is cleaned up. Client-safe: the workspace draws from these.
 
-import { ASSEMBLY_KEYS, assemblyOf, isGableKey, type AssemblyKey } from "@/lib/takeoff/assemblies";
+import { AI_ASSEMBLY_KEYS, assemblyOf, isGableKey, type AssemblyKey } from "@/lib/takeoff/assemblies";
 
 export const SHEET_KINDS = ["floor_plan", "foundation", "elevation", "section", "roof", "schedule", "site", "cover", "mep", "other"] as const;
 export type SheetKind = (typeof SHEET_KINDS)[number];
@@ -249,4 +249,4 @@ export function componentSqft(c: { code: string | null; width_ft: number | null;
   return s ? s.w * s.h * (c.qty ?? 1) : 0;
 }
 
-export const ASSEMBLY_ENUM = ASSEMBLY_KEYS;
+export const ASSEMBLY_ENUM = AI_ASSEMBLY_KEYS;

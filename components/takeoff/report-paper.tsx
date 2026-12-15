@@ -1,7 +1,7 @@
 import { dateShort } from "@/lib/format";
 import { STATUS_TEXT, assembly, num } from "@/lib/takeoff/calc";
 import { assemblyOf, colorOf } from "@/lib/takeoff/assemblies";
-import { paintColor } from "@/lib/takeoff/paint";
+import { paintColor, paintColorKey } from "@/lib/takeoff/paint";
 import type { ReportView } from "@/lib/takeoff/report-view";
 import { PaintedSheet } from "@/components/takeoff/painted-sheet";
 import { Envelope3D } from "@/components/takeoff/envelope-3d";
@@ -202,7 +202,7 @@ function Visuals({ v, customer }: { v: ReportView; customer?: boolean }) {
           )}
           <div className="env3d-legend">
             {[...new Set(v.painted.flatMap((x) => x.faces.map((f) => f.assembly)))].map((k) => (
-              <span key={k}><i style={{ background: paintColor(k) }} /> {k === "attic_gable" ? "Sealed attic gables" : assemblyOf(k)?.label ?? k}</span>
+              <span key={k}><i style={{ background: paintColor(k) }} /> {assemblyOf(paintColorKey(k))?.label ?? k}</span>
             ))}
           </div>
         </section>

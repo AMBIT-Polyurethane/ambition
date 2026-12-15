@@ -47,7 +47,8 @@ import { PrescanDialog } from "@/components/takeoff/prescan";
 import type { ScanResult } from "@/lib/takeoff/prescan";
 import { AiReadDialog, AiSheetCard, AlertsTab, type RunState } from "@/components/takeoff/ai-panel";
 import { checkAlert, garageCheckAi, paintElevationAi, readSheetAi, readTileAi, reconcileAi, saveSheetAi, setTakeoffBuilder, type ReadInput, type ReadResult } from "@/app/(app)/takeoff/ai-actions";
-import { PAINT_KEYS, PAINT_LABEL, isElevation, paintColor, paintColorKey, painted, readPaint, takenAssemblies, type PaintKey, type SheetPaint } from "@/lib/takeoff/paint";
+import { planLevelHeights, type SettledHeight } from "@/lib/takeoff/heights";
+import { PAINT_KEYS, PAINT_LABEL, isElevation, paintColor, painted, readPaint, takenAssemblies, type PaintKey, type SheetPaint } from "@/lib/takeoff/paint";
 import { ASSEMBLIES, assemblyFor, assemblyOf, colorOf, type AssemblyKey } from "@/lib/takeoff/assemblies";
 import { readSetup, setupLines, setupMaterial, slabTaken, type TakeoffSetup } from "@/lib/takeoff/setup";
 import { SKIP_LABEL, isTucked, triage, type SkipReason } from "@/lib/takeoff/triage";
@@ -233,6 +234,8 @@ const PRESETS: { label: string; item: Draft }[] = [
   { label: "Garage partition walls", item: { assembly: "garage_partition_walls", name: "Garage partition walls", kind: "linear", material: "fiberglass_batts", height_ft: 9, area_code: "EW" } },
   { label: "Knee walls", item: { assembly: "knee_walls", name: "Knee walls", kind: "linear", material: "open_cell", thickness_in: 5.5, height_ft: 4, area_code: "KW" } },
   { label: "Attic demising wall", item: { assembly: "attic_demising_walls", name: "Attic demising wall", kind: "linear", material: "open_cell", thickness_in: 5.5, shape: "gable", pitch: TEAM_PITCH, area_code: "RL" } },
+  { label: "Gable (GA), on an elevation", item: { assembly: "gable", name: "Gable (GA)", kind: "area", material: "open_cell", thickness_in: 5.5, area_code: "GA" } },
+  { label: "Garage gable (GGA), on an elevation", item: { assembly: "garage_gable", name: "Garage gable (GGA)", kind: "area", material: "open_cell", thickness_in: 5.5, area_code: "GGA" } },
   { label: "Gable or dormer wall", item: { assembly: "attic_gable_walls", name: "Gable & dormer walls", kind: "linear", material: "open_cell", thickness_in: 5.5, shape: "gable", pitch: TEAM_PITCH, area_code: "RL" } },
   { label: "Foundation walls", item: { assembly: "foundation_walls", name: "Foundation walls", kind: "linear", material: "closed_cell", thickness_in: 2, height_ft: 8 } },
   { label: "Rim joist to outdoors", item: { assembly: "rim_joist_ambient", name: "Rim joist to outdoors", kind: "linear", material: "closed_cell", thickness_in: 3, height_ft: 11.25 / 12, area_code: "RJ" } },
@@ -336,6 +339,8 @@ export function TakeoffWorkspace(props: {
   const [selMark, setSelMark] = useState<string | null>(null);
   // The "Add option" list for the selected shape (0169).
   const [optMenu, setOptMenu] = useState(false);
+  /** The toolbar's Highlight menu on an elevation (pick a color, then draw it). */
+  const [hiMenu, setHiMenu] = useState(false);
   useEffect(() => setOptMenu(false), [selMark]);
   const [view, setView] = useState<View>({ z: 0.3, x: 0, y: 0 });
   const [renderScale, setRenderScale] = useState(1.5);
@@ -1672,12 +1677,14 @@ export function TakeoffWorkspace(props: {
   const faceKind = (idx: number, kind: PaintKey) => {
     const cur = sheet ? readPaint(sheet.paint) : null;
     if (!cur || !cur.faces[idx] || cur.faces[idx].assembly === kind) return;
-    void savePaint(cur, { ...cur, faces: cur.faces.map((f, i) => (i === idx ? { ...f, assembly: kind } : f)) }, `made a highlight a ${PAINT_LABEL[kind].toLowerCase()}`);
+    void savePaint(cur, { ...cur, faces: cur.faces.map((f, i) => (i === idx ? { ...f, assembly: kind, hand: true } : f)) }, `made a highlight a ${PAINT_LABEL[kind].toLowerCase()}`);
   };
   /** Draw a new highlight (a part the AI missed). */
   const startPaintDraw = (kind: PaintKey) =>
     paintEdit(() => {
       setPaintKind(kind);
+      setShowPaint(true);
+      setHiMenu(false);
       setPaintSel(null);
       setSelMark(null);
       setDraft([]);
@@ -1688,7 +1695,7 @@ export function TakeoffWorkspace(props: {
     if (!sheet || !paintKind) return;
     const cur = readPaint(sheet.paint);
     const before = cur ?? { v: 1 as const, at: new Date().toISOString(), model: "by hand", faces: [], openings: [] };
-    void savePaint(cur, { ...before, faces: [...before.faces, { assembly: paintKind, level: "", points: pts }] }, `added a ${PAINT_LABEL[paintKind].toLowerCase()} highlight`).then((ok) => {
+    void savePaint(cur, { ...before, faces: [...before.faces, { assembly: paintKind, level: "", points: pts, hand: true }] }, `added a ${PAINT_LABEL[paintKind].toLowerCase()} highlight`).then((ok) => {
       if (ok) setPaintSel(before.faces.length);
     });
   };
@@ -1840,7 +1847,28 @@ export function TakeoffWorkspace(props: {
     setChecking(false);
     if (rec.ok) setAiRead(rec.ai);
     else flash("err", rec.error);
-    return rec.ok;
+    return rec.ok ? rec.ai : null;
+  };
+
+  /**
+   * The wall heights the plans give (often only on the elevations' level lines) put on the wall and rim items that
+   * still have the starting height, floor by floor (one undo step). `quiet`: after a reading, no message when
+   * there's nothing to change.
+   */
+  const applyHeights = async (heights: SettledHeight[], work?: { items: TItem[]; marks: TMark[]; sheets: SheetWithAi[] }, quiet = false) => {
+    const w = work ?? live.current;
+    const plan = planLevelHeights({ items: w.items, marks: w.marks, sheets: w.sheets, heights, newId: () => crypto.randomUUID() });
+    const changes: Change[] = [
+      ...plan.newItems.map((x): Change => ({ t: "addItem", item: x.item, marks: x.marks })),
+      ...(plan.moves.length ? [{ t: "markItems", moves: plan.moves } as Change] : []),
+      ...plan.edits.map((e): Change => ({ t: "editItem", id: e.id, before: e.before, after: e.after })),
+    ];
+    if (!changes.length) {
+      if (!quiet) flash("info", "The walls already have the heights the plans give (only walls still at the 9' start are changed).");
+      return;
+    }
+    const ok = await commit({ label: "wall heights from the plans", changes });
+    if (ok) flash("ok", `Wall heights from the plans: ${plan.said.join("; ")}. Undo puts them back.`);
   };
 
   /** "Read plan set with AI": four sheets at a time, then each applied, then the cross-sheet check. */
@@ -1900,7 +1928,9 @@ export function TakeoffWorkspace(props: {
     if (got.size) {
       st.phase = "checking";
       show();
-      await recheck();
+      const checked = await recheck();
+      // Wall heights the floor plans didn't give, from the elevations' level lines (settled by the check).
+      if (checked?.reconcile.heights.length) await applyHeights(checked.reconcile.heights, work, true);
       if (!sheetId || !got.has(sheetId)) setSheetId(list.find((s) => got.has(s.id))?.id ?? sheetId);
       // The bid packet's highlighted elevations: the takeoff's surfaces painted on each exterior elevation.
       const elevations = list.filter((x) => got.get(x.id)?.read.sheet_kind === "elevation");
@@ -2384,6 +2414,31 @@ export function TakeoffWorkspace(props: {
             <Layers size={16} />
             <span>Overlay</span>
           </button>
+          {sheet && isElevation(sheet) ? (
+            <span className="to-optwrap">
+              <button
+                type="button"
+                className={`to-tool${tool === "paint" ? " on" : ""}`}
+                onClick={() => setHiMenu((v) => !v)}
+                aria-expanded={hiMenu}
+                aria-haspopup="menu"
+                title="Color part of this elevation (a picture for the report: no footage)"
+              >
+                <Paintbrush size={16} />
+                <span>Highlight</span>
+              </button>
+              {hiMenu ? (
+                <span className="to-optmenu down" role="menu" aria-label="Highlight color">
+                  <span className="tiny faint">A picture only: no footage changes.</span>
+                  {PAINT_KEYS.map((k) => (
+                    <button key={k} type="button" role="menuitem" onClick={() => { setHiMenu(false); startPaintDraw(k); }}>
+                      <i className="to-swatch" style={{ background: paintColor(k) }} /> {PAINT_LABEL[k]}
+                    </button>
+                  ))}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
           <span className="grow" />
           <div className="to-history" role="group" aria-label="Undo and redo">
             <button
@@ -2894,7 +2949,7 @@ export function TakeoffWorkspace(props: {
         </div>
         {tab === "alerts" ? (
           <div className="to-item-list" style={{ paddingTop: 10 }}>
-            <AlertsTab ai={aiRead} onCheck={(k, on) => void toggleAlert(k, on)} onSheetName={goSheetNamed} busy={checking} onRecheck={() => void recheck()} />
+            <AlertsTab ai={aiRead} onCheck={(k, on) => void toggleAlert(k, on)} onSheetName={goSheetNamed} busy={checking} onRecheck={() => void recheck()} onUseHeights={aiRead?.reconcile.heights.length ? () => void applyHeights(aiRead.reconcile.heights) : undefined} />
           </div>
         ) : (
         <>
@@ -2912,9 +2967,8 @@ export function TakeoffWorkspace(props: {
         </div>
         {sheet && isElevation(sheet) ? (() => {
           const pnt = readPaint(sheet.paint);
-          // Highlights can be drawn for what the takeoff has (a sealed attic's gable ends go with the roof line).
-          const taken = takenAssemblies(items, marks);
-          const kinds = PAINT_KEYS.filter((k) => taken.has(paintColorKey(k)));
+          // Any kind of highlight can be drawn by hand (a picture only): the person decides what the elevation shows.
+          const kinds = [...PAINT_KEYS];
           const selFace = paintSel !== null ? pnt?.faces[paintSel] ?? null : null;
           return (
             <>
@@ -2942,7 +2996,7 @@ export function TakeoffWorkspace(props: {
                         <b>{PAINT_LABEL[selFace.assembly]}</b> highlight: drag a corner to move it, click a side to add a corner, double-click a corner to remove it. Picture only: no footages change.
                       </span>
                       <select className="select sm" value={selFace.assembly} onChange={(e) => faceKind(paintSel!, e.target.value as PaintKey)} aria-label="What this highlight is">
-                        {PAINT_KEYS.filter((k) => kinds.includes(k) || k === selFace.assembly).map((k) => <option key={k} value={k}>{PAINT_LABEL[k]}</option>)}
+                        {PAINT_KEYS.map((k) => <option key={k} value={k}>{PAINT_LABEL[k]}</option>)}
                       </select>
                       <button type="button" className="linkbtn tiny danger-text" onClick={() => deleteFace(paintSel!)}>Delete</button>
                       <button type="button" className="linkbtn tiny" onClick={() => setPaintSel(null)}>Done</button>
@@ -2954,7 +3008,7 @@ export function TakeoffWorkspace(props: {
                     </>
                   ) : kinds.length ? (
                     <>
-                      <span className="grow tiny">Missed a part?</span>
+                      <span className="grow tiny">Add a color (picture only, no footage):</span>
                       <select
                         className="select sm"
                         value=""

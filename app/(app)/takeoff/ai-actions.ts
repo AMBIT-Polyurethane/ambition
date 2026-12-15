@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { takeoffAccess, type TakeoffAccess } from "@/lib/takeoff/access";
 import { ClaudeStop, claudeReady, costCents, friendlyClaudeError, streamForm } from "@/lib/ai/claude";
 import { CORRECTION_TEMPLATE, GARAGE_SCHEMA, PAINT_SCHEMA, PAINT_SYSTEM, RECONCILE_SCHEMA, RECONCILE_SYSTEM, SHEET_SCHEMA, SHEET_SYSTEM, garageSystem, rulesBlock, tileIntro } from "@/lib/takeoff/ai-prompts";
-import { PAINT_KEYS, paintColorKey, type PaintFace, type PaintKey, type PaintOpening, type SheetPaint } from "@/lib/takeoff/paint";
+import { AI_PAINT_KEYS, paintColorKey, paintWanted, type PaintFace, type PaintKey, type PaintOpening, type SheetPaint } from "@/lib/takeoff/paint";
 import { assemblyFor, assemblyOf, type AssemblyKey } from "@/lib/takeoff/assemblies";
 import { readSetup, setupPrompt } from "@/lib/takeoff/setup";
 import { fakeReconcile, fakeSheetRead } from "@/lib/takeoff/ai-fake";
@@ -510,7 +510,7 @@ export async function paintElevationAi(takeoffId: string, input: PaintInput): Pr
     const k = assemblyFor(it);
     if (k) taken.add(k);
   }
-  const want = PAINT_KEYS.filter((k) => taken.has(paintColorKey(k)));
+  const want = AI_PAINT_KEYS.filter((k) => paintWanted(k, taken));
   if (!want.length) return { ok: false, error: "Take off the walls on the floor plans first: the elevations are painted to match the takeoff." };
 
   const name = (sheet.name || `Page ${sheet.page}`).slice(0, 60);
@@ -521,7 +521,7 @@ export async function paintElevationAi(takeoffId: string, input: PaintInput): Pr
       text: [
         `This image is exactly ${w} × ${h} pixels, origin top-left (x to the right, y down). Give every coordinate in pixels of this image.`,
         `Sheet: ${name}.`,
-        `The takeoff list (paint only these): ${want.map((k) => `${k}${k === "attic_gable" ? " (gable ends of the sealed attic)" : ` (${assemblyOf(paintColorKey(k))?.label ?? k})`}`).join(", ")}.`,
+        `The takeoff list (paint only these): ${want.map((k) => `${k}${k === "attic_gable" ? " (gable ends above the ceiling line of the foamed attic)" : ` (${assemblyOf(paintColorKey(k))?.label ?? k})`}`).join(", ")}.`,
         job,
       ].filter(Boolean).join("\n"),
     },
