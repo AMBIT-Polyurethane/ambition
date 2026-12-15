@@ -31,7 +31,8 @@ export default async function FillFormPage({ params, searchParams }: { params: P
       const c = (r.customer ?? {}) as Record<string, string>;
       const name = `${c.contact_first ?? ""} ${c.contact_last ?? ""}`.trim();
       initial = key === "credit_app"
-        ? { company_name: c.legal_name ?? r.company_name, ap_contact: name, ap_phone: c.phone, ap_email: c.email, own1_name: name, own1_phone: c.phone, own1_email: c.email }
+        ? { company_name: c.legal_name ?? r.company_name, company_street: c.street, company_city: c.city, company_state: c.state, company_zip: c.zip,
+            ap_contact: name, ap_phone: c.phone, ap_email: c.email, own1_name: name, own1_phone: c.phone, own1_email: c.email }
         : { company_name: c.legal_name ?? r.company_name, purchaser: name, company_phone: c.phone, company_email: c.email, company_street: c.street, company_city: c.city,
             company_state: c.state, company_zip: c.zip, rep: r.created_by as string, ship_contact: name, ship_phone: c.phone, ship_email: c.email };
     }

@@ -40,10 +40,11 @@ const signer = (n: number, show?: (d: Data) => boolean): Field[] => [
 export const creditApp: Spec = {
   key: "credit_app", title: "Credit Application", short: "Credit app", icon: "card", group: "customer", publicLink: true, decide: true,
   desc: "A customer applies for terms. Accounting checks the bank and references, then sets the line.",
-  summary: (d) => [str(d.company_name), num(d.credit_requested) !== null ? `${usd(num(d.credit_requested)!)} requested` : ""].filter(Boolean).join(" · "),
+  summary: (d) => [str(d.company_name), str(d.company_city) && str(d.company_state) ? `${str(d.company_city)}, ${str(d.company_state)}` : "", num(d.credit_requested) !== null ? `${usd(num(d.credit_requested)!)} requested` : ""].filter(Boolean).join(" · "),
   steps: [
     { key: "biz", title: "Your business", sub: "Who we're extending credit to and who pays the bills.", fields: [
       { t: "text", k: "company_name", label: "Company legal name", req: true, w: 6 },
+      ...addr("company", "Business address"),
       { t: "text", k: "ap_contact", label: "Accounts payable contact", req: true, w: 3 },
       { t: "tel", k: "ap_phone", label: "A/P phone", req: true, w: 3 },
       { t: "email", k: "ap_email", label: "A/P email (invoices go here)", req: true, w: 3 },
