@@ -73,6 +73,8 @@ import {
   itemTotals,
   mainQty,
   num,
+  optLabel,
+  optOf,
   parseInches,
   parseLength,
   pitchFactor,
@@ -80,6 +82,7 @@ import {
   polylineLength,
   readScale,
   subQty,
+  withOpt,
   type Pt,
   type TItem,
   type TMark,
@@ -131,6 +134,8 @@ type Change =
   | { t: "scale"; before: SheetScale[]; after: SheetScale[] }
   /** AI shapes accepted (ai: false) or put back to unchecked. */
   | { t: "flagMarks"; ids: string[]; before: boolean; after: boolean }
+  /** Shapes moved to another item (a shape moved to Option 2, 0169). */
+  | { t: "markItems"; moves: { id: string; from: string; to: string }[] }
   /** An elevation's painted highlights fixed by hand (a picture for the report: nothing is measured from it). */
   | { t: "paint"; sheet: string; before: SheetPaint | null; after: SheetPaint | null };
 type Step = { label: string; changes: Change[] };
@@ -158,6 +163,8 @@ function invert(c: Change): Change {
       return { t: "scale", before: c.after, after: c.before };
     case "flagMarks":
       return { t: "flagMarks", ids: c.ids, before: c.after, after: c.before };
+    case "markItems":
+      return { t: "markItems", moves: c.moves.map((m) => ({ id: m.id, from: m.to, to: m.from })) };
     case "paint":
       return { t: "paint", sheet: c.sheet, before: c.after, after: c.before };
   }
@@ -196,8 +203,20 @@ const toolFor = (it: Pick<TItem, "kind">): Tool => (it.kind === "area" ? "area" 
 const groupKey = (it: TItem) => {
   const a = assemblyFor(it);
   if (!a || it.kind === "count") return `item:${it.id}`;
-  return [a, it.kind, it.material ?? "", it.thickness_in ?? "", (it.r_value ?? "").replace(/[^0-9.]/g, ""), it.shape ?? ""].join("|");
+  return [a, it.kind, it.material ?? "", it.thickness_in ?? "", (it.r_value ?? "").replace(/[^0-9.]/g, ""), it.shape ?? "", `o${optOf(it)}`].join("|");
 };
+/** The middle of a shape (the average of its corners). */
+const centerOf = (pts: Pt[]): Pt => [pts.reduce((a, p) => a + p[0], 0) / Math.max(1, pts.length), pts.reduce((a, p) => a + p[1], 0) / Math.max(1, pts.length)];
+/** Whether a point is inside a polygon (ray casting). */
+function insidePoly(p: Pt, poly: Pt[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi || 1e-9) + xi) inside = !inside;
+  }
+  return inside;
+}
 const groupLabel = (it: TItem) => assemblyOf(assemblyFor(it))?.label ?? it.name;
 /** Material, thickness and R-value (what makes 2x4 and 2x6 walls different lines). */
 const features = (it: TItem) => {
@@ -298,6 +317,8 @@ export function TakeoffWorkspace(props: {
   book?: CostBook | null;
   /** A takeoff AMBIT is doing for a contractor (Pro Services desk, 0168): back to the job, and send it to them. */
   proJob?: { id: string; company: string } | null;
+  /** Options (0169): the database can keep which items are Option 2, Option 3 (not on the base bid). */
+  options?: boolean;
 }) {
   const t = props.takeoff;
   const book = props.book && props.book.ready ? props.book : null;
@@ -313,6 +334,9 @@ export function TakeoffWorkspace(props: {
   const [draft, setDraft] = useState<Pt[]>([]);
   const [hover, setHover] = useState<Pt | null>(null);
   const [selMark, setSelMark] = useState<string | null>(null);
+  // The "Add option" list for the selected shape (0169).
+  const [optMenu, setOptMenu] = useState(false);
+  useEffect(() => setOptMenu(false), [selMark]);
   const [view, setView] = useState<View>({ z: 0.3, x: 0, y: 0 });
   const [renderScale, setRenderScale] = useState(1.5);
   const [rendering, setRendering] = useState(false);
@@ -554,6 +578,7 @@ export function TakeoffWorkspace(props: {
     assembly: it.assembly ?? null,
     ai: it.ai ?? false,
     ...(book && it.cost_ref ? { cost_ref: it.cost_ref } : {}),
+    ...(props.options ? { option_no: optOf(it) > 1 ? optOf(it) : null } : {}),
   });
   const markRow = (m: TMark) => ({ id: m.id, takeoff_id: t.id, item_id: m.item_id, sheet_id: m.sheet_id, points: m.points, cutout: m.cutout, ai: m.ai ?? false, ref: m.ref ?? false, note: m.note ?? null });
 
@@ -625,6 +650,19 @@ export function TakeoffWorkspace(props: {
         setItems((l) => l.map((x) => (x.id === c.id ? { ...x, ...c.after } : x)));
         ({ error } = await supabase.from("takeoff_items").update(c.after).eq("id", c.id));
         if (error) setItems((l) => l.map((x) => (x.id === c.id ? { ...x, ...c.before } : x)));
+        break;
+      }
+      case "markItems": {
+        const to = new Map(c.moves.map((m) => [m.id, m.to]));
+        setMarks((m) => m.map((x) => (to.has(x.id) ? { ...x, item_id: to.get(x.id)! } : x)));
+        for (const dest of new Set(c.moves.map((m) => m.to))) {
+          if (error) break;
+          ({ error } = await supabase.from("takeoff_marks").update({ item_id: dest }).in("id", c.moves.filter((m) => m.to === dest).map((m) => m.id)));
+        }
+        if (error) {
+          const from = new Map(c.moves.map((m) => [m.id, m.from]));
+          setMarks((m) => m.map((x) => (from.has(x.id) ? { ...x, item_id: from.get(x.id)! } : x)));
+        }
         break;
       }
       case "flagMarks": {
@@ -1216,8 +1254,12 @@ export function TakeoffWorkspace(props: {
   const saveItem = async (d: Draft) => {
     const kind = d.kind ?? "area";
     const asm = assemblyOf(d.assembly ?? null);
+    // Options (0169): moved to Option 2 (or back to the base bid), its name says so.
+    const optN = props.options ? optOf({ option_no: d.option_no ?? null }) : 1;
+    const wasN = d.id && itemMap.get(d.id) ? optOf(itemMap.get(d.id)!) : 1;
+    const rawName = (d.name || "").trim() || "Untitled item";
     const row: ItemFields = {
-      name: (d.name || "").trim() || "Untitled item",
+      name: optN !== wasN ? withOpt(rawName, optN) : rawName,
       kind,
       color: asm?.color ?? d.color ?? COLORS[0],
       assembly: asm?.key ?? null,
@@ -1230,6 +1272,7 @@ export function TakeoffWorkspace(props: {
       area_code: d.area_code || null,
       shape: kind === "linear" && d.shape === "gable" ? "gable" : null,
       ...(book ? { cost_ref: d.cost_ref && d.cost_ref.id ? d.cost_ref : null } : {}),
+      ...(props.options ? { option_no: optN > 1 ? optN : null } : {}),
     };
     if (d.id) {
       const cur = itemMap.get(d.id);
@@ -1252,6 +1295,40 @@ export function TakeoffWorkspace(props: {
     if (!first.length) {
       setDraft([]);
       setTool(toolFor(it));
+    }
+  };
+
+  /** Options (0169): a shape (and the cutouts inside it) into Option n, not on the base bid, or back to the base
+   *  bid (n = 1). It joins that bid's item with the same name and features, or a new one is made for it. */
+  const shapeToOption = async (markId: string, n: number) => {
+    setOptMenu(false);
+    const m = marks.find((x) => x.id === markId);
+    const src = m ? itemMap.get(m.item_id) : undefined;
+    if (!m || !src || optOf(src) === n) return;
+    const moving = [m];
+    if (src.kind === "area" && !m.cutout) {
+      for (const c of marks) if (c.cutout && c.id !== m.id && c.item_id === src.id && c.sheet_id === m.sheet_id && insidePoly(centerOf(c.points), m.points)) moving.push(c);
+    }
+    const bare = withOpt(src.name, 1);
+    const same = (x: TItem) =>
+      x.id !== src.id && optOf(x) === n && x.kind === src.kind && withOpt(x.name, 1) === bare && (x.material ?? null) === (src.material ?? null) &&
+      Number(x.thickness_in ?? 0) === Number(src.thickness_in ?? 0) && (x.r_value ?? null) === (src.r_value ?? null) &&
+      Number(x.height_ft ?? 0) === Number(src.height_ft ?? 0) && Number(x.pitch ?? 0) === Number(src.pitch ?? 0) &&
+      (x.shape ?? null) === (src.shape ?? null) && (x.assembly ?? null) === (src.assembly ?? null);
+    const changes: Change[] = [];
+    let dest = items.find(same);
+    if (!dest) {
+      dest = { ...src, id: crypto.randomUUID(), name: withOpt(src.name, n), option_no: n > 1 ? n : null, deduct_sqft: 0, hidden: false, ai: false, fixed_sqft: null, sort: Math.max(0, ...items.map((x) => x.sort)) + 1 };
+      changes.push({ t: "addItem", item: dest, marks: [] });
+    }
+    const to = dest.id;
+    changes.push({ t: "markItems", moves: moving.map((x) => ({ id: x.id, from: x.item_id, to })) });
+    // An option's item left with no shapes goes away (its heading too), in the same step.
+    const left = marks.filter((x) => x.item_id === src.id && !moving.some((y) => y.id === x.id)).length;
+    if (optOf(src) > 1 && !left) changes.push({ t: "delItem", item: src, marks: [] });
+    if (await commit({ label: n > 1 ? `shape moved to ${optLabel(n)}` : "shape moved back to the base bid", changes })) {
+      setItemId(to);
+      flash("ok", n > 1 ? `Moved to ${optLabel(n)} (not on the base bid). It's its own item on the right.` : "Moved back to the base bid.");
     }
   };
 
@@ -2060,12 +2137,16 @@ export function TakeoffWorkspace(props: {
   // ---------------------------------------------------------------- what's on screen
   const totals = useMemo(() => new Map(items.map((i) => [i.id, itemTotals(i, marks, sheetMap)])), [items, marks, sheetMap]);
   const here = useMemo(() => new Map(items.map((i) => [i.id, itemTotals(i, marks, sheetMap, sheetId ?? undefined)])), [items, marks, sheetMap, sheetId]);
-  const foamBf = (mat: string) => items.filter((i) => i.material === mat).reduce((a, i) => a + (totals.get(i.id)?.bf ?? 0), 0);
+  // The estimate is the base bid's; each option (0169) gets its own, shown under it.
+  const optionsUsed = [...new Set(items.map(optOf).filter((n) => n > 1))].sort((a, b) => a - b);
+  const nextOpt = Math.max(1, ...optionsUsed) + 1;
+  const estFor = (list: TItem[]) => {
+  const foamBf = (mat: string) => list.filter((i) => i.material === mat).reduce((a, i) => a + (totals.get(i.id)?.bf ?? 0), 0);
   // Items priced from the Cost HUB add their own material and labor; the rest of "other" uses the $/sq ft.
   const hubEst = (() => {
     if (!book) return undefined;
     const out = { material: 0, labor: 0, missing: [] as string[], ids: new Set<string>() };
-    for (const i of items) {
+    for (const i of list) {
       if (!i.cost_ref || i.kind === "count" || isFoam(i.material)) continue;
       const per = hubPerSqft(book, i.cost_ref, i);
       if (!per) continue;
@@ -2077,8 +2158,15 @@ export function TakeoffWorkspace(props: {
     }
     return out;
   })();
-  const otherSqft = items.filter((i) => !isFoam(i.material) && i.kind !== "count" && !hubEst?.ids.has(i.id)).reduce((a, i) => a + (totals.get(i.id)?.sqft ?? 0), 0);
-  const est = estimate(pricing, { ocBf: foamBf("open_cell"), ccBf: foamBf("closed_cell"), otherSqft, hub: hubEst });
+  const otherSqft = list.filter((i) => !isFoam(i.material) && i.kind !== "count" && !hubEst?.ids.has(i.id)).reduce((a, i) => a + (totals.get(i.id)?.sqft ?? 0), 0);
+  const ocBf = foamBf("open_cell");
+  const ccBf = foamBf("closed_cell");
+  return { ocBf, ccBf, otherSqft, est: estimate(pricing, { ocBf, ccBf, otherSqft, hub: hubEst }) };
+  };
+  const baseBid = estFor(items.filter((i) => optOf(i) === 1));
+  const est = baseBid.est;
+  const foamBf = (mat: string) => (mat === "open_cell" ? baseBid.ocBf : baseBid.ccBf);
+  const otherSqft = baseBid.otherSqft;
   const savePricing = async (p: TakeoffPricing) => {
     setPricingSaving(true);
     const { error } = await supabase.from("takeoffs").update({ pricing: p }).eq("id", t.id);
@@ -2446,37 +2534,54 @@ export function TakeoffWorkspace(props: {
                     ));
                   }
                   const pts = m.points.map((p) => p.join(",")).join(" ");
+                  // An option's shapes (0169) say which option they're in, in the middle.
+                  const on = optOf(it);
+                  const tag = on > 1 && !m.cutout && !m.ref && m.points.length ? (() => {
+                    // Just inside the top of an area (the sizes sit in its middle); at the start of a line.
+                    const xs = m.points.map((q) => q[0]);
+                    const ys = m.points.map((q) => q[1]);
+                    const c: Pt = it.kind === "area" ? [(Math.min(...xs) + Math.max(...xs)) / 2, Math.min(...ys) + 16 / z] : [m.points[0][0], m.points[0][1] - 14 / z];
+                    return (
+                      <text x={c[0]} y={c[1]} className="to-lbl to-opt-lbl" fontSize={13 / z} strokeWidth={3 / z} textAnchor="middle" dominantBaseline="middle" style={{ pointerEvents: "none" }}>
+                        {optLabel(on)}
+                      </text>
+                    );
+                  })() : null;
                   if (it.kind === "area") {
                     return (
-                      <polygon
-                        key={m.id}
-                        points={pts}
-                        fill={m.cutout ? "url(#to-hatch)" : col(it)}
-                        fillOpacity={m.cutout ? 1 : m.ref ? 0.05 : sel ? 0.42 : act ? 0.3 : m.ai ? 0.14 : 0.2}
-                        stroke={m.cutout ? "#18181b" : col(it)}
-                        strokeOpacity={m.ref ? 0.6 : 1}
-                        strokeWidth={(sel ? 4 : act ? 2.5 : 1.8) / z}
-                        strokeDasharray={m.cutout ? `${6 / z} ${4 / z}` : dash}
-                        strokeLinejoin="round"
-                        onPointerDown={pick}
-                        style={{ pointerEvents: pe }}
-                      />
+                      <g key={m.id}>
+                        <polygon
+                          points={pts}
+                          fill={m.cutout ? "url(#to-hatch)" : col(it)}
+                          fillOpacity={m.cutout ? 1 : m.ref ? 0.05 : sel ? 0.42 : act ? 0.3 : m.ai ? 0.14 : 0.2}
+                          stroke={m.cutout ? "#18181b" : col(it)}
+                          strokeOpacity={m.ref ? 0.6 : 1}
+                          strokeWidth={(sel ? 4 : act ? 2.5 : 1.8) / z}
+                          strokeDasharray={m.cutout ? `${6 / z} ${4 / z}` : dash}
+                          strokeLinejoin="round"
+                          onPointerDown={pick}
+                          style={{ pointerEvents: pe }}
+                        />
+                        {tag}
+                      </g>
                     );
                   }
                   return (
-                    <polyline
-                      key={m.id}
-                      points={pts}
-                      fill="none"
-                      stroke={col(it)}
-                      strokeOpacity={sel ? 1 : m.ref ? 0.45 : 0.82}
-                      strokeWidth={(sel ? 8 : act ? 6 : m.ref ? 3 : 5) / z}
-                      strokeDasharray={dash}
-                      strokeLinejoin="round"
-                      strokeLinecap={dash ? "butt" : "round"}
-                      onPointerDown={pick}
-                      style={{ pointerEvents: pe }}
-                    />
+                    <g key={m.id}>
+                      <polyline
+                        points={pts}
+                        fill="none"
+                        stroke={col(it)}
+                        strokeOpacity={sel ? 1 : m.ref ? 0.45 : 0.82}
+                        strokeWidth={(sel ? 8 : act ? 6 : m.ref ? 3 : 5) / z}
+                        strokeDasharray={dash}
+                        strokeLinejoin="round"
+                        strokeLinecap={dash ? "butt" : "round"}
+                        onPointerDown={pick}
+                        style={{ pointerEvents: pe }}
+                      />
+                      {tag}
+                    </g>
                   );
                 })}
                 {(() => {
@@ -2709,6 +2814,35 @@ export function TakeoffWorkspace(props: {
           <span className="grow ellipsis faint">
             {tool === "select" && selMark ? "Drag a corner to move it · click a side to add a corner · double-click a corner to remove it · Delete removes the shape" : activeTool.hint}
           </span>
+          {selMark && props.options ? (() => {
+            const cur = itemMap.get(marks.find((x) => x.id === selMark)?.item_id ?? "");
+            const curN = cur ? optOf(cur) : 1;
+            return (
+              <span className="to-optwrap">
+                <button type="button" className="linkbtn" onClick={() => setOptMenu((v) => !v)} aria-expanded={optMenu} aria-haspopup="menu">
+                  <Layers size={13} /> {curN > 1 ? `${optLabel(curN)} · change` : "Add option"}
+                </button>
+                {optMenu ? (
+                  <span className="to-optmenu" role="menu" aria-label="Move this shape to">
+                    <span className="tiny faint">Move this shape to</span>
+                    {optionsUsed.filter((n) => n !== curN).map((n) => (
+                      <button key={n} type="button" role="menuitem" onClick={() => void shapeToOption(selMark, n)}>
+                        <b>{optLabel(n)}</b> <span className="faint">(not on base bid)</span>
+                      </button>
+                    ))}
+                    <button type="button" role="menuitem" onClick={() => void shapeToOption(selMark, nextOpt)}>
+                      <Plus size={13} /> <b>{optLabel(nextOpt)}</b> <span className="faint">(not on base bid)</span>
+                    </button>
+                    {curN > 1 ? (
+                      <button type="button" role="menuitem" onClick={() => void shapeToOption(selMark, 1)}>
+                        Back to the <b>base bid</b>
+                      </button>
+                    ) : null}
+                  </span>
+                ) : null}
+              </span>
+            );
+          })() : null}
           {selMark ? (
             <button type="button" className="linkbtn" onClick={() => void deleteMark(selMark)}>
               <Trash2 size={13} /> Delete shape
@@ -2936,7 +3070,7 @@ export function TakeoffWorkspace(props: {
                 </div>
               );
             };
-            return items.map((it) => {
+            const listOf = (bid: TItem[]) => bid.map((it) => {
               const k = groupKey(it);
               const list = groups.get(k)!;
               if (list.length < 2) return row(it, false);
@@ -2980,6 +3114,24 @@ export function TakeoffWorkspace(props: {
                 </div>
               );
             });
+            // Options (0169): the base bid, then each option under its own heading with what it adds.
+            if (!optionsUsed.length) return listOf(items);
+            return [1, ...optionsUsed].map((n) => {
+              const bid = items.filter((i) => optOf(i) === n);
+              const e = n > 1 ? estFor(bid) : baseBid;
+              const bf = e.ocBf + e.ccBf;
+              return (
+                <div key={`bid-${n}`} className={`to-bid${n > 1 ? " opt" : ""}`}>
+                  <div className="to-bid-head">
+                    <b>{optLabel(n)}</b>
+                    {n > 1 ? <span className="tiny faint">Not on the base bid</span> : null}
+                    <span className="grow" />
+                    <span className="tiny">{bf ? `${num(bf)} bd ft · ` : ""}{n > 1 ? "+" : ""}{money0(e.est.total)}</span>
+                  </div>
+                  {bid.length ? listOf(bid) : <span className="tiny faint" style={{ padding: "6px 10px" }}>Nothing here yet.</span>}
+                </div>
+              );
+            });
           })()}
         </div>
         </>
@@ -2998,6 +3150,11 @@ export function TakeoffWorkspace(props: {
           </span>
           <b>{money0(est.total)}</b>
         </button>
+        {optionsUsed.length ? (
+          <span className="tiny faint to-est-note">
+            Base bid only. {optionsUsed.map((n) => `${optLabel(n)} adds ${money0(estFor(items.filter((i) => optOf(i) === n)).est.total)}`).join(" · ")}.
+          </span>
+        ) : null}
       </aside>
 
       {toast ? (
@@ -3102,6 +3259,7 @@ export function TakeoffWorkspace(props: {
           onSave={(d) => void saveItem(d)}
           onDelete={editor.id ? () => void deleteItem(editor.id!) : undefined}
           book={book}
+          bids={props.options ? optionsUsed : null}
         />
       ) : null}
 
@@ -3162,7 +3320,7 @@ function PriceWith({ book, d, set }: { book: CostBook; d: Draft; set: (p: Partia
   );
 }
 
-function ItemEditor({ draft, fromPreset, used, areas, onCancel, onSave, onDelete, book }: { draft: Draft; fromPreset: (d: Draft) => Draft; used: number; areas: WorkArea[]; onCancel: () => void; onSave: (d: Draft) => void; onDelete?: () => void; book?: CostBook | null }) {
+function ItemEditor({ draft, fromPreset, used, areas, onCancel, onSave, onDelete, book, bids }: { draft: Draft; fromPreset: (d: Draft) => Draft; used: number; areas: WorkArea[]; onCancel: () => void; onSave: (d: Draft) => void; onDelete?: () => void; book?: CostBook | null; /** Options (0169): the options the takeoff has (2, 3 ...); null before that database update. */ bids?: number[] | null }) {
   const [d, setD] = useState<Draft>(draft);
   const [sure, setSure] = useState(false);
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
@@ -3232,6 +3390,16 @@ function ItemEditor({ draft, fromPreset, used, areas, onCancel, onSave, onDelete
             {d.area_code && !areas.some((a) => a.code === d.area_code) ? <option value={d.area_code}>{d.area_code}</option> : null}
           </select>
         </label>
+        {bids ? (
+          <label className="field">
+            <span className="label">Bid</span>
+            <select className="select sm" value={String(optOf({ option_no: d.option_no ?? null }))} onChange={(e) => set({ option_no: Number(e.target.value) > 1 ? Number(e.target.value) : null })}>
+              {[...new Set([1, ...bids, Math.max(1, ...bids) + 1, optOf({ option_no: d.option_no ?? null })])].sort((a, b) => a - b).map((n) => (
+                <option key={n} value={n}>{n > 1 ? `${optLabel(n)} (not on base bid)${bids.includes(n) ? "" : ": new"}` : "Base bid"}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         {d.kind === "linear" ? (
           <div className="field">
             <span className="label">Wall shape</span>

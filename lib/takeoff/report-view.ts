@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadReport, type ReportData } from "@/lib/takeoff/load";
-import { feetInches, isFoam, num, pitchFactor, type TSheet } from "@/lib/takeoff/calc";
+import { feetInches, isFoam, num, optOf, pitchFactor, type TItem, type TSheet } from "@/lib/takeoff/calc";
 import { assemblyFor } from "@/lib/takeoff/assemblies";
 import { readSetup, type TakeoffSetup } from "@/lib/takeoff/setup";
 import { defaultPricing, estimate, readPricing } from "@/lib/takeoff/pricing";
@@ -13,10 +13,12 @@ import { painted, readPaint, takenAssemblies, type PaintFace, type PaintOpening 
 // client once a proposal link has been checked.
 
 export type ReportView = ReportData & {
+  /** The base bid's totals (options, 0169, are in `options`). */
   ocBf: number;
   ccBf: number;
   otherSqft: number;
   counts: number;
+  options: { n: number; ocBf: number; ccBf: number; otherSqft: number; counts: number }[];
   unscaledSheets: TSheet[];
   est: ReturnType<typeof estimate>;
   setup: TakeoffSetup | null;
@@ -31,10 +33,15 @@ export async function reportView(db: SupabaseClient, id: string): Promise<Report
   const r = await loadReport(db, id);
   if (!r) return null;
   const { t, items, totals, sheets } = r;
-  const ocBf = items.filter((i) => i.material === "open_cell").reduce((a, i) => a + (totals.get(i.id)?.bf ?? 0), 0);
-  const ccBf = items.filter((i) => i.material === "closed_cell").reduce((a, i) => a + (totals.get(i.id)?.bf ?? 0), 0);
-  const otherSqft = items.filter((i) => !isFoam(i.material) && i.kind !== "count").reduce((a, i) => a + (totals.get(i.id)?.sqft ?? 0), 0);
-  const counts = items.filter((i) => i.kind === "count").reduce((a, i) => a + (totals.get(i.id)?.count ?? 0), 0);
+  const sums = (list: TItem[]) => ({
+    ocBf: list.filter((i) => i.material === "open_cell").reduce((a, i) => a + (totals.get(i.id)?.bf ?? 0), 0),
+    ccBf: list.filter((i) => i.material === "closed_cell").reduce((a, i) => a + (totals.get(i.id)?.bf ?? 0), 0),
+    otherSqft: list.filter((i) => !isFoam(i.material) && i.kind !== "count").reduce((a, i) => a + (totals.get(i.id)?.sqft ?? 0), 0),
+    counts: list.filter((i) => i.kind === "count").reduce((a, i) => a + (totals.get(i.id)?.count ?? 0), 0),
+  });
+  // The base bid's numbers; each option (0169, not on the base bid) on its own.
+  const { ocBf, ccBf, otherSqft, counts } = sums(items.filter((i) => optOf(i) === 1));
+  const options = [...new Set(items.map(optOf).filter((n) => n > 1))].sort((a, b) => a - b).map((n) => ({ n, ...sums(items.filter((i) => optOf(i) === n)) }));
   const unscaledSheets = sheets.filter((s) => !s.ft_per_pt && r.marks.some((m) => m.sheet_id === s.id));
   // Sets at the takeoff's yields (0135).
   const extra = t as unknown as { setup?: unknown; overlay?: unknown; pricing?: unknown };
@@ -91,6 +98,7 @@ export async function reportView(db: SupabaseClient, id: string): Promise<Report
     ccBf,
     otherSqft,
     counts,
+    options,
     unscaledSheets,
     est,
     setup,

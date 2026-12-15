@@ -63,6 +63,16 @@ export function ReportPaper({
         </div>
       )}
 
+      {!customer && v.options.length ? (
+        <p className="paper-sub">
+          These totals are the base bid. Not in it: 
+          {v.options
+            .map((o) => `Option ${o.n} (${[o.ocBf ? `${num(o.ocBf)} bd ft open cell` : "", o.ccBf ? `${num(o.ccBf)} bd ft closed cell` : "", o.otherSqft ? `${num(o.otherSqft)} sq ft other` : "", o.counts ? `${num(o.counts)} counted` : ""].filter(Boolean).join(", ") || "nothing measured yet"})`)
+            .join("; ")}
+          .
+        </p>
+      ) : null}
+
       {!customer && v.unscaledSheets.length ? (
         <p className="paper-warn">Shapes on {v.unscaledSheets.length} sheet{v.unscaledSheets.length === 1 ? "" : "s"} without a scale aren&apos;t in these numbers: {v.unscaledSheets.map((s) => s.name).join(", ")}.</p>
       ) : null}

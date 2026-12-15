@@ -579,9 +579,29 @@ export function QuoteEditor(props: {
     start(async () => {
       const r = await takeoffLines(id);
       if (!r.ok || !r.lines) return alert(r.error ?? "Couldn't read the takeoff.");
-      addLines(r.lines.map((l) => { const x = { ...l, option_id: optId }; return x.description ? x : { ...x, description: prodText(x) ?? x.description }; }));
+      const fix = (l: QLine, opt: string): QLine => { const x = { ...l, id: crypto.randomUUID(), option_id: opt }; return x.description ? x : { ...x, description: prodText(x) ?? x.description }; };
+      const base = r.lines.map((l) => fix(l, optId));
+      // A takeoff with options (0169): each becomes its own quote option, this option's work plus that option's.
+      const room = Math.max(0, 6 - options.length);
+      const extra = (r.options ?? []).slice(0, room);
+      const now = lines.filter((l) => l.option_id === optId);
+      const newOpts: QOption[] = [];
+      const newLines: QLine[] = [];
+      for (const o of extra) {
+        const oid = crypto.randomUUID();
+        newOpts.push({ id: oid, name: `Option ${o.n}`, note: `The base bid plus the Option ${o.n} work.`, sort: options.length + newOpts.length });
+        newLines.push(...[...now, ...base].map((l) => ({ ...l, id: crypto.randomUUID(), option_id: oid })), ...o.lines.map((l) => fix(l, oid)));
+      }
+      addLines([...base, ...newLines]);
+      if (newOpts.length) setOptions((os) => [...os, ...newOpts]);
       setToOpen(false);
-      if (r.skipped?.length) alert(`${r.skipped.length} item(s) have no size yet and were left out: ${r.skipped.join(", ")}`);
+      const left = (r.options ?? []).slice(room);
+      const msgs = [
+        newOpts.length ? `The takeoff's ${newOpts.map((o) => o.name).join(" and ")} ${newOpts.length === 1 ? "is" : "are"} now ${newOpts.length === 1 ? "its own option" : "their own options"} on this quote (this option plus that work).` : "",
+        left.length ? `A quote holds 6 options, so Option ${left.map((o) => o.n).join(", ")} ${left.length === 1 ? "was" : "were"} left off.` : "",
+        r.skipped?.length ? `${r.skipped.length} item(s) have no size yet and were left out: ${r.skipped.join(", ")}` : "",
+      ].filter(Boolean);
+      if (msgs.length) alert(msgs.join("\n\n"));
     });
 
   useEffect(() => {

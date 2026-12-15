@@ -43,7 +43,18 @@ export type TItem = {
   cost_ref?: CostRef | null;
   /** Quick-Bid (0164): square feet worked out from the building's dimensions, used instead of drawn shapes. */
   fixed_sqft?: number | string | null;
+  /** Takeoff options (0169): empty = the base bid; 2, 3 ... = Option 2, Option 3 (not on the base bid). */
+  option_no?: number | null;
 };
+
+/** Which bid an item is in: 1 = the base bid, 2+ = an option. */
+export const optOf = (it: Pick<TItem, "option_no">) => (it.option_no && it.option_no > 1 ? Number(it.option_no) : 1);
+export const optLabel = (n: number) => (n > 1 ? `Option ${n}` : "Base bid");
+/** An item's name with its option on the end ("Exterior walls (Option 2)"), or without it for the base bid. */
+export function withOpt(name: string, n: number): string {
+  const bare = name.replace(/\s*\(Option \d+\)\s*$/i, "").trim() || name;
+  return n > 1 ? `${bare} (Option ${n})`.slice(0, 120) : bare;
+}
 
 export type CostRef = { kind: "package" | "product" | "service"; id: string };
 

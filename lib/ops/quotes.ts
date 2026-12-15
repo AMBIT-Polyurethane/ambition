@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { itemTotals, type TItem, type TMark, type TSheet } from "@/lib/takeoff/calc";
+import { itemTotals, withOpt, type TItem, type TMark, type TSheet } from "@/lib/takeoff/calc";
 import { assemblyLabel, battR, combineAlike, isFoamKind, newLine, type QLine, type QOption, type QProduct, type QuoteParams } from "@/lib/ops/quote-calc";
 import { chartFor, wallFramings } from "@/lib/ops/coverage";
 import { starterProducts } from "@/lib/ops/seed";
@@ -285,10 +285,12 @@ export async function linesFromTakeoff(supabase: SupabaseClient, takeoffId: stri
   const codes = settings.work_areas.map((a) => a.code);
   const out: QLine[] = [];
   const skipped: string[] = [];
-  // Each new line's group name (see groupLines).
+  // Each new line's group name (see groupLines), and which takeoff option it's in (0169; 1 = the base bid).
   const labels = new Map<string, string>();
+  const optOfLine = new Map<string, number>();
   for (const raw of (i ?? []) as TItem[]) {
-    const it: TItem = { ...raw, thickness_in: n(raw.thickness_in), height_ft: n(raw.height_ft), pitch: n(raw.pitch), deduct_sqft: Number(raw.deduct_sqft ?? 0) };
+    // An option's item (0169) is named "Roof deck (Option 2)": on the quote it sits under Option 2, so just "Roof deck".
+    const it: TItem = { ...raw, name: withOpt(raw.name, 1), thickness_in: n(raw.thickness_in), height_ft: n(raw.height_ft), pitch: n(raw.pitch), deduct_sqft: Number(raw.deduct_sqft ?? 0) };
     const t = itemTotals(it, marks, sheets);
     const r = rOf(it.r_value);
     const p = productFor(it.material, r, products);
@@ -297,8 +299,10 @@ export async function linesFromTakeoff(supabase: SupabaseClient, takeoffId: stri
     // name without its height or pitch ("Roof line · 4/12" -> "Roof line").
     const asm = assemblyFor(it);
     const group = (asm ? assemblyOf(asm)?.label : null) ?? (it.name.split(" · ")[0].trim() || it.name);
+    const opt = raw.option_no && Number(raw.option_no) > 1 ? Number(raw.option_no) : 1;
     const push = (l: QLine) => {
       labels.set(l.id, group);
+      optOfLine.set(l.id, opt);
       out.push(l);
     };
     if (it.kind === "count") {
@@ -358,7 +362,12 @@ export async function linesFromTakeoff(supabase: SupabaseClient, takeoffId: stri
       }),
     );
   }
-  return { lines: groupLines(out, labels), skipped };
+  // The base bid's lines, and each option's own lines (not on the base bid), each put together on its own.
+  const bids = [...new Set(out.map((l) => optOfLine.get(l.id) ?? 1))].sort((a, b) => a - b);
+  const byBid = (n: number) => groupLines(out.filter((l) => (optOfLine.get(l.id) ?? 1) === n), labels);
+  const lines = byBid(1);
+  const options = bids.filter((n) => n > 1).map((n) => ({ n, lines: byBid(n) }));
+  return { lines, options, all: [...lines, ...options.flatMap((o) => o.lines)].map((l, k) => ({ ...l, sort: k })), skipped };
 }
 
 /**

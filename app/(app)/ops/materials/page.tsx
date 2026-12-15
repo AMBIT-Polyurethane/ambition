@@ -57,7 +57,7 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
     if (!t) notFound();
     products = t.ops_company_id && ws ? await loadProducts(supabase, ws.company.id) : await catalogProducts(supabase, t.company_id);
     const r = await linesFromTakeoff(supabase, t.id, products, settings);
-    lines = priceLines(r.lines, new Map(products.map((p) => [p.id, p])), settings, { price_level: "retail", target_margin: null, floor_margin: null, burden_pct: null, tax_rate: null, tax_labor: false, tax_exempt: false, deposit_pct: null, min_job: null });
+    lines = priceLines(r.all, new Map(products.map((p) => [p.id, p])), settings, { price_level: "retail", target_margin: null, floor_margin: null, burden_pct: null, tax_rate: null, tax_labor: false, tax_exempt: false, deposit_pct: null, min_job: null });
     title = `Materials for ${t.name}`;
     back = `/takeoff/${t.id}`;
   } else {

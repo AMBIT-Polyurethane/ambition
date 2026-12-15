@@ -68,21 +68,34 @@ export async function createQuote(f: FormData) {
     .single<{ id: string }>();
   if (error || !q) go("/ops/quotes/new", "err", error?.message ?? "Couldn't start the quote.");
 
-  // One option to start, filled from the takeoff if there is one.
+  // One option to start, filled from the takeoff if there is one. A takeoff with options (0169): Option 1 is the
+  // base bid, and each takeoff option is its own quote option: the base bid plus that option's work.
   const optId = crypto.randomUUID();
   let lines: QLine[] = [];
+  let options: { id: string; name: string; note: string | null; sort: number }[] = [{ id: optId, name: "Option 1", note: null, sort: 0 }];
   let note = "";
   if (UUID.test(takeoffId)) {
     const products = await loadProducts(supabase, ws.company.id);
     const r = await linesFromTakeoff(supabase, takeoffId, products, st);
     lines = r.lines.map((l, i) => ({ ...l, option_id: optId, sort: i }));
-    if (r.skipped.length) note = ` ${r.skipped.length} item${r.skipped.length === 1 ? " has" : "s have"} no size yet (${r.skipped.slice(0, 3).join(", ")}).`;
+    if (r.options.length) {
+      options = [{ id: optId, name: "Base bid", note: null, sort: 0 }];
+      for (const o of r.options.slice(0, 5)) {
+        const oid = crypto.randomUUID();
+        options.push({ id: oid, name: `Option ${o.n}`, note: `The base bid plus the Option ${o.n} work.`, sort: options.length });
+        const mine = [...r.lines.map((l) => ({ ...l, id: crypto.randomUUID() })), ...o.lines];
+        lines.push(...mine.map((l, i) => ({ ...l, option_id: oid, sort: i })));
+      }
+      if (r.options.length > 5) note += ` A quote holds 6 options, so Option ${r.options.slice(5).map((o) => o.n).join(", ")} were left off.`;
+    }
+    if (r.skipped.length) note += ` ${r.skipped.length} item${r.skipped.length === 1 ? " has" : "s have"} no size yet (${r.skipped.slice(0, 3).join(", ")}).`;
     await supabase.from("takeoffs").update({ lead_id: UUID.test(leadId) ? leadId : null, ops_customer_id: customerId }).eq("id", takeoffId);
   }
-  const res = await persist(q!.id, { options: [{ id: optId, name: "Option 1", note: null, sort: 0 }], lines });
+  const res = await persist(q!.id, { options, lines });
   if (!res.ok) go(`/ops/quotes/${q!.id}`, "err", res.error ?? "Couldn't save.");
   revalidatePath("/ops/quotes");
-  go(`/ops/quotes/${q!.id}`, "msg", lines.length ? `Quote started from the takeoff: ${lines.length} line${lines.length === 1 ? "" : "s"}. Check each one.${note}` : "Quote started. Add the work below.");
+  const opts = options.length > 1 ? ` Base bid plus ${options.length - 1} option${options.length === 2 ? "" : "s"} (${options.slice(1).map((o) => o.name).join(", ")}).` : "";
+  go(`/ops/quotes/${q!.id}`, "msg", lines.length ? `Quote started from the takeoff: ${lines.filter((l) => l.option_id === optId).length} line${lines.filter((l) => l.option_id === optId).length === 1 ? "" : "s"}.${opts} Check each one.${note}` : "Quote started. Add the work below.");
 }
 
 export type QuoteFields = {
@@ -205,12 +218,12 @@ export async function saveQuote(id: string, body: { fields: Partial<QuoteFields>
 }
 
 /** Lines from a takeoff, for the quote screen to add to an option. */
-export async function takeoffLines(takeoffId: string): Promise<{ ok: boolean; error?: string; lines?: QLine[]; skipped?: string[] }> {
+export async function takeoffLines(takeoffId: string): Promise<{ ok: boolean; error?: string; lines?: QLine[]; options?: { n: number; lines: QLine[] }[]; skipped?: string[] }> {
   const { supabase, ws } = await requireOps(opsCan.quote);
   if (!UUID.test(takeoffId)) return { ok: false, error: "Pick a takeoff." };
   const products = await loadProducts(supabase, ws.company.id);
   const r = await linesFromTakeoff(supabase, takeoffId, products, ws.settings);
-  return { ok: true, lines: r.lines, skipped: r.skipped };
+  return { ok: true, lines: r.lines, options: r.options, skipped: r.skipped };
 }
 
 export async function approveQuote(f: FormData) {

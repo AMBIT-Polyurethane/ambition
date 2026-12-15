@@ -7360,3 +7360,17 @@ body:has(.adc) { background: #f4f4f2; }
 .pv-form-card summary { cursor: pointer; list-style: none; }
 .pv-form-card summary::-webkit-details-marker { display: none; }
 .pv-reports { border-color: var(--ok); }
+
+/* ---------- Takeoff options: not on the base bid (0169) ---------- */
+.to-optwrap { position: relative; display: inline-flex; }
+.to-optmenu { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 30; display: flex; flex-direction: column; gap: 2px; min-width: 240px; padding: 8px; border-radius: 12px; border: 1px solid var(--line-hover); background: var(--s1); box-shadow: var(--shadow); }
+.to-optmenu > .tiny { padding: 2px 8px 6px; }
+.to-optmenu button { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; white-space: nowrap; }
+.to-optmenu button:hover, .to-optmenu button:focus-visible { background: var(--s2); outline: none; }
+.to-bid { display: flex; flex-direction: column; gap: 6px; }
+.to-bid + .to-bid { margin-top: 10px; }
+.to-bid-head { display: flex; align-items: baseline; gap: 8px; padding: 2px 2px 0; font-size: 13px; }
+.to-bid-head b { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text2); }
+.to-bid.opt { padding: 8px; border-radius: 14px; border: 1px dashed var(--line-hover); }
+.to-bid.opt .to-bid-head b { color: var(--text); }
+.to-est-note { display: block; margin: -4px 14px 10px; }

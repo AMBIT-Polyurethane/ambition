@@ -121,10 +121,14 @@ export default async function TakeoffPage({ params, searchParams }: { params: Pr
     if (pj) proJob = { id: pj.id, company: pj.company?.name ?? "the customer" };
   }
 
+  // Options (0169): only once the database keeps which items are Option 2, Option 3.
+  const { error: optErr } = await supabase.from("takeoff_items").select("option_no").limit(1);
+
   return (
     <TakeoffWorkspace
       takeoff={t}
       proJob={proJob}
+      options={!optErr}
       files={withUrls}
       sheets={((sheets ?? []) as SheetWithAi[]).map((s) => ({ ...s, width_pt: n(s.width_pt), height_pt: n(s.height_pt), ft_per_pt: n(s.ft_per_pt) }))}
       items={((items ?? []) as TItem[]).map((i) => ({
