@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getWorkspace } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { serviceClient, serviceReady } from "@/lib/supabase/service";
+import { snapshotCost } from "@/lib/proserv/desk";
 import {
   ProServError, answerQuestion, createOrder, fileLinks, filesComplete, getForm, getOrder, postMessage, putIntake, syncOne, type ProjectRow, type Upload,
 } from "@/lib/proserv/api";
@@ -124,6 +125,8 @@ export async function startProject(input: StartInput): Promise<{ ok: true; proje
       files,
     });
     await db.from("proserv_projects").update({ order_id: r.order.id }).eq("id", row.id);
+    // What the design partner charges AMBIT for it, kept for the Pro Services desk (0168; never shown here).
+    await snapshotCost(db, row.id, offers).catch(() => 0);
     await syncOne(db, row, r.order);
     revalidatePath("/ops/pro-serv");
     return { ok: true, projectId: row.id, uploads: r.uploads };

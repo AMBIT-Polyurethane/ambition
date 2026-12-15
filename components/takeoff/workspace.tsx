@@ -28,6 +28,7 @@ import {
   Plus,
   RulerDimensionLine,
   Scissors,
+  Send,
   ShoppingCart,
   Sparkles,
   Spline,
@@ -295,6 +296,8 @@ export function TakeoffWorkspace(props: {
   pricing?: TakeoffPricing;
   /** The contractor's Cost HUB (0136): items can be priced with a package, product or service. */
   book?: CostBook | null;
+  /** A takeoff AMBIT is doing for a contractor (Pro Services desk, 0168): back to the job, and send it to them. */
+  proJob?: { id: string; company: string } | null;
 }) {
   const t = props.takeoff;
   const book = props.book && props.book.ready ? props.book : null;
@@ -2132,10 +2135,17 @@ export function TakeoffWorkspace(props: {
     <div className="to-ws">
       {/* ------------------------------------------------ top bar */}
       <header className="to-top">
-        <Link href={props.staff && !props.ops ? "/takeoff?ops=0" : "/takeoff"} className="to-back" aria-label="All takeoffs">
-          <ChevronLeft size={18} />
-          <span>Takeoffs</span>
-        </Link>
+        {props.proJob ? (
+          <Link href={`/ops/pro-services/jobs/${props.proJob.id}`} className="to-back" aria-label="Back to the Pro Services job">
+            <ChevronLeft size={18} />
+            <span>Pro job</span>
+          </Link>
+        ) : (
+          <Link href={props.staff && !props.ops ? "/takeoff?ops=0" : "/takeoff"} className="to-back" aria-label="All takeoffs">
+            <ChevronLeft size={18} />
+            <span>Takeoffs</span>
+          </Link>
+        )}
         <div className="to-title">
           <b className="ellipsis">{t.name}</b>
           <span className="ellipsis">{[t.customer, t.address].filter(Boolean).join(" · ") || "Takeoff"}</span>
@@ -2162,6 +2172,11 @@ export function TakeoffWorkspace(props: {
         <Link href={`/takeoff/${t.id}/report`} className="btn sm">
           <FileText size={16} /> <span>Report</span>
         </Link>
+        {props.proJob ? (
+          <Link href={`/ops/pro-services/jobs/${props.proJob.id}`} className="btn sm dark" title={`Send this takeoff to ${props.proJob.company}'s AMBIT-OPS`}>
+            <Send size={16} /> <span className="to-hide-sm">Send to {props.proJob.company}</span>
+          </Link>
+        ) : null}
       </header>
 
       {/* ------------------------------------------------ sheets */}

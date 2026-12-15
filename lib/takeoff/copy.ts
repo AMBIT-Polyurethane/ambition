@@ -26,6 +26,9 @@ type Fields = {
 type Opts = {
   /** Only the plans, sheets (names, scales, which to skip) and job answers: no AI readings, shapes or quantities. */
   fresh?: boolean;
+  /** Leave the live estimate's numbers behind, so the copy starts from its new owner's own products and labor
+   *  (a takeoff AMBIT did for a contractor, sent to their AMBIT-OPS). */
+  dropPricing?: boolean;
 };
 
 /** A row without some columns (they're filled in again: created_at gets now()). */
@@ -52,7 +55,7 @@ export async function copyTakeoff(db: SupabaseClient, srcId: string, f: Fields, 
   // The newer columns (job answers 0133, estimate numbers 0135) come along when the database has them.
   const extra: Record<string, unknown> = {};
   if ("setup" in src) extra.setup = f.setup !== undefined ? f.setup : src.setup;
-  if ("pricing" in src) extra.pricing = src.pricing;
+  if ("pricing" in src) extra.pricing = o.dropPricing ? null : src.pricing;
   if ("quick" in src) extra.quick = src.quick;
   const { setup: _s, ...fields } = f;
   void _s;

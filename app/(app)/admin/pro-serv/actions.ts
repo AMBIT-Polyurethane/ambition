@@ -23,9 +23,22 @@ export async function savePrices(form: FormData) {
     rows.push({ offer: m[1], name: String(form.get(`name:${m[1]}`) ?? "").slice(0, 80) || null, price: raw ? Number(raw) : null, updated_at: new Date().toISOString(), updated_by: profile.full_name ?? profile.email });
   }
   if (!rows.length) back("err", "Nothing to save.");
+  // The design partner's price to AMBIT for each one (0168), when the form had those boxes.
+  const costs: { offer: string; cost: number | null; updated_at: string; updated_by: string }[] = [];
+  for (const [k, v] of form.entries()) {
+    const m = /^cost:([a-z0-9_]{1,40})$/.exec(k);
+    if (!m) continue;
+    const raw = String(v).replace(/[$,\s]/g, "");
+    if (raw && !/^\d+(\.\d{1,2})?$/.test(raw)) back("err", `"${String(v)}" isn't a cost. Type it like 150 or 150.00.`);
+    costs.push({ offer: m[1], cost: raw ? Number(raw) : null, updated_at: new Date().toISOString(), updated_by: profile.full_name ?? profile.email });
+  }
   const { error } = await supabase.from("proserv_prices").upsert(rows, { onConflict: "offer" });
   if (error) back("err", /proserv_prices|relation|schema cache/i.test(error.message) ? "Pro Serv needs database update 0166 first." : error.message);
-  back("msg", "Prices saved. Contractors see them when they pick services; projects keep the price they were ordered at.");
+  if (costs.length) {
+    const { error: ce } = await supabase.from("proserv_costs").upsert(costs, { onConflict: "offer" });
+    if (ce) back("err", /proserv_costs|relation|schema cache/i.test(ce.message) ? "Prices saved. Pro-Rate's costs need database update 0168 first." : ce.message);
+  }
+  back("msg", costs.length ? "Prices and Pro-Rate's costs saved. Projects keep the price and cost they were ordered at." : "Prices saved. Contractors see them when they pick services; projects keep the price they were ordered at.");
 }
 
 export async function markBilled(form: FormData) {

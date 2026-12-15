@@ -108,9 +108,23 @@ export default async function TakeoffPage({ params, searchParams }: { params: Pr
     };
   }
 
+  // A takeoff AMBIT is doing for a contractor (Pro Services desk, 0168): only the desk sees the job.
+  let proJob: { id: string; company: string } | null = null;
+  if (staff && !t.ops_company_id) {
+    const { data: pj } = await supabase
+      .from("proserv_jobs")
+      .select("id, company:companies(name)")
+      .eq("takeoff_id", id)
+      .neq("status", "cancelled")
+      .limit(1)
+      .maybeSingle<{ id: string; company: { name: string } | null }>();
+    if (pj) proJob = { id: pj.id, company: pj.company?.name ?? "the customer" };
+  }
+
   return (
     <TakeoffWorkspace
       takeoff={t}
+      proJob={proJob}
       files={withUrls}
       sheets={((sheets ?? []) as SheetWithAi[]).map((s) => ({ ...s, width_pt: n(s.width_pt), height_pt: n(s.height_pt), ft_per_pt: n(s.ft_per_pt) }))}
       items={((items ?? []) as TItem[]).map((i) => ({

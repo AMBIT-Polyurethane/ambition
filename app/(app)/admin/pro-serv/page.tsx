@@ -8,6 +8,7 @@ import { siteUrl } from "@/lib/env";
 import { getForm, proservReady, type ProjectRow } from "@/lib/proserv/api";
 import { OFFER_NAMES, STATUSES, money } from "@/lib/proserv/types";
 import { markBilled, savePrices } from "./actions";
+import { isDesk } from "@/lib/proserv/desk";
 
 export const metadata = { title: "Pro Serv" };
 export const dynamic = "force-dynamic";
@@ -29,10 +30,15 @@ export default async function AdminProServPage({ searchParams }: { searchParams:
       conn = `Not working: ${e instanceof Error ? e.message : String(e)}`;
     }
   }
-  const [{ data: priceRows, error: pe }, { data: projRows }] = await Promise.all([
+  const [{ data: priceRows, error: pe }, { data: projRows }, { data: costRows, error: ce }, desk] = await Promise.all([
     supabase.from("proserv_prices").select("offer, name, price, updated_at, updated_by"),
     supabase.from("proserv_projects").select("*, company:companies(name)").neq("status", "draft").order("updated_at", { ascending: false }).limit(300),
+    supabase.from("proserv_costs").select("offer, cost"),
+    isDesk(supabase),
   ]);
+  // The design partner's price to AMBIT (0168): admins only, never contractors.
+  const costs = new Map(((costRows ?? []) as { offer: string; cost: number | null }[]).map((r) => [r.offer, r.cost]));
+  const costsReady = !ce;
   const needsDb = !!pe && /proserv_prices|relation|schema cache/i.test(pe.message);
   const prices = new Map(((priceRows ?? []) as { offer: string; price: number | null; updated_at: string; updated_by: string | null }[]).map((r) => [r.offer, r]));
   type P = ProjectRow & { company: { name: string } | null };
@@ -44,7 +50,7 @@ export default async function AdminProServPage({ searchParams }: { searchParams:
 
   return (
     <main className="shell">
-      <TopBar title="Pro Serv" back="/admin" />
+      <TopBar title="Pro Serv" back="/admin" right={desk ? <Link href="/ops/pro-services" className="btn sm dark">Pro Services desk</Link> : undefined} />
       {sp.msg ? <div className="alert ok small" role="status"><CircleCheck size={18} style={{ flex: "none" }} /><span>{sp.msg}</span></div> : null}
       {sp.err ? <div className="alert err small" role="alert"><CircleAlert size={18} style={{ flex: "none" }} /><span>{sp.err}</span></div> : null}
       {needsDb ? <div className="alert err small" role="alert"><span>Pro Serv needs database update 0166 (supabase/migrations/0166_pro_serv.sql). Run it in Supabase, then refresh.</span></div> : null}
@@ -63,7 +69,11 @@ export default async function AdminProServPage({ searchParams }: { searchParams:
 
       <section className="card col" style={{ gap: 10 }}>
         <b>AMBIT&apos;s price for each service</b>
-        <span className="small muted">What contractors are charged. They see it when they pick services, and each project keeps the price it was ordered at. Leave one blank to not show a price.</span>
+        <span className="small muted">
+          Contractor pays: what contractors are charged. They see it when they pick services, and each project keeps the price it was ordered at. Leave one blank to not show a price.
+          {costsReady ? " Pro-Rate charges AMBIT: what AMBIT owes the designers for each one (never shown to contractors). Each project keeps the cost it was ordered at." : ""}
+        </span>
+        {!costsReady ? <span className="tiny faint">Pro-Rate&apos;s cost to AMBIT can be added here after database update 0168.</span> : null}
         <form action={savePrices} className="col" style={{ gap: 10 }}>
           {offers.map((o) => {
             const r = prices.get(o.key);
@@ -71,7 +81,18 @@ export default async function AdminProServPage({ searchParams }: { searchParams:
               <label key={o.key} className="row between" style={{ gap: 12, alignItems: "center" }}>
                 <span className="col tight"><b className="small">{o.name}</b>{r?.updated_by ? <span className="tiny faint">Set by {r.updated_by}, {dateShort(r.updated_at)}</span> : null}</span>
                 <input type="hidden" name={`name:${o.key}`} value={o.name} />
-                <span className="fx-affix" style={{ width: 160 }}><span>$</span><input className="input" name={`price:${o.key}`} inputMode="decimal" defaultValue={r?.price === null || r?.price === undefined ? "" : String(Number(r.price))} placeholder="Not set" aria-label={`${o.name} price`} /></span>
+                <span className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                  <span className="col tight">
+                    <span className="tiny faint">Contractor pays</span>
+                    <span className="fx-affix" style={{ width: 140 }}><span>$</span><input className="input" name={`price:${o.key}`} inputMode="decimal" defaultValue={r?.price === null || r?.price === undefined ? "" : String(Number(r.price))} placeholder="Not set" aria-label={`${o.name} price`} /></span>
+                  </span>
+                  {costsReady ? (
+                    <span className="col tight">
+                      <span className="tiny faint">Pro-Rate charges AMBIT</span>
+                      <span className="fx-affix" style={{ width: 140 }}><span>$</span><input className="input" name={`cost:${o.key}`} inputMode="decimal" defaultValue={costs.get(o.key) === null || costs.get(o.key) === undefined ? "" : String(Number(costs.get(o.key)))} placeholder="Not set" aria-label={`${o.name} cost to AMBIT`} /></span>
+                    </span>
+                  ) : null}
+                </span>
               </label>
             );
           })}

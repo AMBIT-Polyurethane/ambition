@@ -30,7 +30,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { pushOpsAlerts, type OpsAlert } from "@/lib/ops/alerts";
 import { GOAL_METRICS, elapsed, fmtGoal, monthEnd, monthName, pace, type Actuals, type GoalMetric } from "@/lib/ops/goals";
 import { dueOf, type MaintTask } from "@/lib/ops/equipment";
-import { Wrench } from "lucide-react";
+import { DraftingCompass, Wrench } from "lucide-react";
+import { isDesk } from "@/lib/proserv/desk";
 import { OpsAlerts } from "@/components/ops/ops-alerts";
 import type { Profile } from "@/lib/types";
 
@@ -611,11 +612,12 @@ const PLANNED = [
 
 async function StaffHome({ supabase, profile, alerts }: { supabase: SupabaseClient; profile: Profile; alerts: React.ReactNode }) {
   const admin = profile.role === "admin";
-  const [{ count }, { data: open }] = await Promise.all([
+  const [{ count }, { data: open }, desk] = await Promise.all([
     supabase.from("takeoffs").select("id", { count: "exact", head: true }),
     admin
       ? supabase.from("companies").select("id, name, ops_demo, ops_support_until").eq("ops_enabled", true).order("name")
       : Promise.resolve({ data: [] }),
+    admin ? isDesk(supabase) : Promise.resolve(false),
   ]);
   const now = Date.now();
   const canOpen = ((open ?? []) as { id: string; name: string; ops_demo: boolean; ops_support_until: string | null }[]).filter(
@@ -658,6 +660,19 @@ async function StaffHome({ supabase, profile, alerts }: { supabase: SupabaseClie
       ) : null}
 
       <div className="ops-grid">
+        {desk ? (
+          <Link href="/ops/pro-services" className="ops-card live">
+            <span className="ops-ic"><DraftingCompass size={22} /></span>
+            <span className="col tight grow" style={{ minWidth: 0 }}>
+              <span className="row" style={{ gap: 8, alignItems: "center" }}>
+                <b>Pro Services</b>
+                <span className="pill info">Only you</span>
+              </span>
+              <span className="s">Takeoffs you do for customers, Pro-Rate&apos;s open orders, what to invoice and what&apos;s owed.</span>
+            </span>
+            <ChevronRight size={18} className="chev" />
+          </Link>
+        ) : null}
         <Link href="/takeoff" className="ops-card live">
           <span className="ops-ic"><Ruler size={22} /></span>
           <span className="col tight grow" style={{ minWidth: 0 }}>
