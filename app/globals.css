@@ -7375,3 +7375,57 @@ body:has(.adc) { background: #f4f4f2; }
 .to-bid.opt { padding: 8px; border-radius: 14px; border: 1px dashed var(--line-hover); }
 .to-bid.opt .to-bid-head b { color: var(--text); }
 .to-est-note { display: block; margin: -4px 14px 10px; }
+/* Quote lines (Dec 16 2026): margin and price boxes right on every line, a grip to drag lines between options, the
+   line that just landed lights up, and the "How much?" box after adding an item. */
+.q-inl { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 0 4px 6px; }
+.q-inl .q-link { min-width: 0; max-width: none; margin: 0; }
+.q-inl .q-link:first-child .input { width: 74px; }
+.q-inl .q-link:last-child .input { width: 116px; font-weight: 700; }
+.q-inl .q-link .input { font-size: 13px; text-align: right; }
+.q-inl .q-link.pre .input { padding-left: 20px; }
+.q-inl .q-link:not(.pre) .input { padding-right: 24px; }
+.q-inl-m { width: 74px; text-align: right; padding-right: 8px; }
+.q-grip { flex: none; display: grid; place-items: center; width: 22px; align-self: stretch; color: var(--text3); cursor: grab; border-radius: 6px; touch-action: none; }
+.q-grip:hover { color: var(--text); background: var(--s3); }
+.q-grip:active { cursor: grabbing; }
+.q-line-top .q-grip { margin-left: 4px; }
+.q-line-top .q-grip + .q-line-main { padding-left: 4px; }
+.q-dragging { opacity: 0.45; }
+.q-tab.drop, .card.q-drop { outline: 2px dashed var(--red); outline-offset: 2px; }
+.q-tab.drop:not(.on) { background: color-mix(in srgb, var(--red) 14%, var(--s1)); color: var(--text); }
+.q-drag-tip { padding: 6px 10px; border-radius: 8px; background: var(--s2); border: 1px dashed var(--line-hover); color: var(--text2); }
+.q-flash { animation: q-flash 2.4s ease-out; }
+@keyframes q-flash {
+  0%, 35% { box-shadow: 0 0 0 2px var(--red); background-color: color-mix(in srgb, var(--red) 12%, var(--s2)); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.q-more { position: relative; display: grid; place-items: center; width: 32px; height: 32px; flex: none; cursor: pointer; }
+.q-more select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+.q-note { animation: q-note-in 0.18s ease-out; }
+@keyframes q-note-in { from { opacity: 0; transform: translate(-50%, 10px); } }
+.to-toast .q-note-go { width: auto; height: 28px; padding: 0 12px; background: var(--s2); border: 1px solid var(--line-hover); font-weight: 700; font-size: 13px; }
+.q-quick { width: min(680px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; }
+.q-quick-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 10px 12px; border-radius: 10px; background: var(--s2); }
+.q-quick-sum b { font-size: 20px; }
+/* The lump sum table: grip, work area, depth, sq ft, margin, price, the ••• menu; a warning gets its own line. */
+.ql-head, .ql-row { grid-template-columns: 22px minmax(140px, 1.3fr) minmax(120px, 1fr) minmax(100px, 0.8fr) 84px 124px 32px; }
+.ql-row .q-inl { display: contents; }
+.ql-row .q-inl .q-link .input { width: 100%; }
+.ql-row .q-grip { height: 32px; }
+.ql-warn { grid-column: 2 / -1; }
+@media (max-width: 720px) {
+  .ql-row { grid-template-columns: 22px 1fr 1fr 32px; }
+  .ql-row > :nth-child(1) { grid-column: 1; grid-row: 1; }
+  .ql-row > :nth-child(2) { grid-column: 2 / 4; grid-row: 1; }
+  .ql-row > :nth-child(3) { grid-column: 2; grid-row: 2; }
+  .ql-row > :nth-child(4) { grid-column: 3 / 5; grid-row: 2; }
+  .ql-row > .q-more { grid-column: 4; grid-row: 1; }
+  .ql-row .q-inl > :nth-child(1) { grid-column: 2; grid-row: 3; }
+  .ql-row .q-inl > :nth-child(2) { grid-column: 3 / 5; grid-row: 3; }
+  .ql-warn { grid-column: 2 / -1; grid-row: 4; }
+}
+@media (max-width: 560px) {
+  .q-line-top { flex-wrap: wrap; }
+  .q-line-top .q-line-main { flex-basis: calc(100% - 70px); }
+  .q-line-top .q-inl { order: 4; width: 100%; justify-content: flex-end; padding: 0 12px 8px; }
+}

@@ -16,10 +16,12 @@ import {
   ExternalLink,
   FileDown,
   FileSignature,
+  GripVertical,
   Handshake,
   Layers,
   LoaderCircle,
   MessageSquare,
+  MoreHorizontal,
   Package,
   Plus,
   Ruler,
@@ -107,6 +109,8 @@ const FRIENDLY: Record<string, string> = {
   other: "Other",
 };
 
+const BACK_TO_DEFAULT: Partial<QLine> = { price_locked: false, rate: null, margin_pct: null };
+
 const num = (v: number | null | undefined, d = 0) => (v === null || v === undefined || !Number.isFinite(v) ? "–" : v.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: 0 }));
 
 /** A number box that keeps what you type and reports a number (or blank). */
@@ -148,13 +152,13 @@ function NumBox({ value, onChange, placeholder, step, label, suffix, disabled, w
 }
 
 /** One of a line's linked prices: shows the line's number; while typing, the line follows what's typed. */
-function LinkBox({ label, value, on, onChange, prefix, suffix, digits, placeholder, tone }: { label: string; value: number | null; on: boolean; onChange: (v: number | null) => void; prefix?: string; suffix?: string; digits: number; placeholder?: string; tone?: string }) {
+function LinkBox({ label, value, on, onChange, prefix, suffix, digits, placeholder, tone, bare, title }: { label: string; value: number | null; on: boolean; onChange: (v: number | null) => void; prefix?: string; suffix?: string; digits: number; placeholder?: string; tone?: string; bare?: boolean; title?: string }) {
   const [text, setText] = useState<string | null>(null); // null = not typing: show the line's number
   const fresh = useRef(false);
   const fmt = (v: number | null) => (v === null || !Number.isFinite(v) ? "" : v.toLocaleString("en-US", { minimumFractionDigits: digits === 1 ? 0 : digits, maximumFractionDigits: digits }));
   return (
-    <label className={`field q-num q-link${on ? " on" : ""}${prefix ? " pre" : ""}${tone ? ` ${tone}` : ""}`}>
-      <span className="label">{label}{on ? <em> · set</em> : null}</span>
+    <label className={`field q-num q-link${on ? " on" : ""}${prefix ? " pre" : ""}${tone ? ` ${tone}` : ""}${bare ? " bare" : ""}`} title={title}>
+      {bare ? null : <span className="label">{label}{on ? <em> · set</em> : null}</span>}
       <span className="q-num-in">
         {prefix ? <b>{prefix}</b> : null}
         <input
@@ -304,6 +308,36 @@ export function QuoteEditor(props: {
   const [askNote, setAskNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
   const [asking, startAsk] = useTransition();
   const lineEls = useRef<Record<string, HTMLDivElement | null>>({});
+  // Dragging lines between options, the line(s) that just landed, a short note, and the "How much?" box (Dec 16 2026).
+  const [drag, setDrag] = useState<string[] | null>(null);
+  const [dropAt, setDropAt] = useState<string | null>(null);
+  const [flash, setFlash] = useState<{ ids: string[]; at: number } | null>(null);
+  const [note, setNote] = useState<{ text: string; go?: string | null; at: number } | null>(null);
+  const [quick, setQuick] = useState<string | null>(null);
+  const quickRef = useRef<HTMLDivElement>(null);
+  const addonsRef = useRef<HTMLElement>(null);
+  const groupEls = useRef<Record<string, HTMLDivElement | null>>({});
+  useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(null), 2400);
+    return () => clearTimeout(t);
+  }, [flash]);
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => setNote(null), 6000);
+    return () => clearTimeout(t);
+  }, [note]);
+  useEffect(() => {
+    if (!quick) return;
+    const r = requestAnimationFrame(() => {
+      const box = quickRef.current;
+      const name = box?.querySelector<HTMLInputElement>("input[data-name]");
+      const el = name && !name.value ? name : box?.querySelector<HTMLInputElement>(".q-quick-size input:not([disabled])") ?? name;
+      el?.focus();
+      el?.select();
+    });
+    return () => cancelAnimationFrame(r);
+  }, [quick]);
   const router = useRouter();
 
   // ---------------------------------------------------------------- saving (a moment after each change)
@@ -447,6 +481,77 @@ export function QuoteEditor(props: {
     if (open === id) setOpen(null);
   };
 
+  const flashing = (id: string) => !!flash?.ids.includes(id);
+  const showNote = (text: string, go?: string | null) => setNote({ text, go, at: Date.now() });
+  /** Show where new or moved lines landed: scroll to them and light them up (and put the cursor in the sq ft box). */
+  const showLanded = (ids: string[], focus = false) => {
+    setFlash({ ids, at: Date.now() });
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const el = lineEls.current[ids[0]];
+        el?.scrollIntoView({ block: "center", behavior: "smooth" });
+        if (focus) {
+          const box = el?.querySelector<HTMLInputElement>('input[aria-label="Sq ft"]') ?? el?.querySelector<HTMLInputElement>("input:not([disabled])");
+          box?.focus({ preventScroll: true });
+          box?.select();
+        }
+      }),
+    );
+  };
+  /** A new item: ask how much (sq ft, length × height or a count) and how to price it, right away. Several at once
+   * (a saved group) just show where they landed. */
+  const landed = (ids: string[], ask: boolean) => {
+    if (ask && ids.length === 1) setQuick(ids[0]);
+    else if (ids.length) showLanded(ids);
+  };
+  /** Move (or copy) lines to an option, or to the Add-ons (null). */
+  const moveLines = (ids: string[], to: string | null, copy = false) => {
+    const set = new Set(ids);
+    const moving = lines.filter((l) => set.has(l.id) && (copy || l.option_id !== to));
+    if (!moving.length) return;
+    touch();
+    const fresh = copy ? moving.map((l) => ({ ...l, id: crypto.randomUUID(), option_id: to })) : [];
+    if (copy) addLines(fresh);
+    else setLines((ls) => ls.map((l) => (set.has(l.id) ? { ...l, option_id: to } : l)));
+    if (open && set.has(open)) setOpen(null);
+    const where = to === null ? "the Add-ons" : options.find((o) => o.id === to)?.name ?? "that option";
+    const what = moving.length === 1 ? `“${moving[0].name || "the line"}”` : `${moving.length} lines`;
+    showNote(`${copy ? "Copied" : "Moved"} ${what} to ${where}.`, to === optId ? undefined : to);
+    if (to === optId) showLanded(copy ? fresh.map((l) => l.id) : ids);
+  };
+  const dragStart = (e: React.DragEvent, ids: string[], el: HTMLElement | null) => {
+    e.dataTransfer.effectAllowed = "copyMove";
+    e.dataTransfer.setData("text/plain", ids.join(","));
+    if (el) e.dataTransfer.setDragImage(el, 18, 18);
+    setDrag(ids);
+  };
+  const dragEnd = () => {
+    setDrag(null);
+    setDropAt(null);
+  };
+  /** Anything a line can be dropped on: an option's tab, the option on screen, or the Add-ons (null). */
+  const dropProps = (to: string | null) => {
+    const k = to ?? "addon";
+    return {
+      onDragOver: (e: React.DragEvent) => {
+        if (!drag || !lines.some((l) => drag.includes(l.id) && (e.altKey || l.option_id !== to))) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = e.altKey ? "copy" : "move";
+        if (dropAt !== k) setDropAt(k);
+      },
+      onDragLeave: (e: React.DragEvent) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt((d) => (d === k ? null : d));
+      },
+      onDrop: (e: React.DragEvent) => {
+        e.preventDefault();
+        const ids = drag ?? e.dataTransfer.getData("text/plain").split(",").filter(Boolean);
+        const copy = e.altKey;
+        dragEnd();
+        if (ids.length) moveLines(ids, to, copy);
+      },
+    };
+  };
+
   // ---------------------------------------------------------------- options
   const addOption = () => {
     if (options.length >= 6) return;
@@ -499,8 +604,8 @@ export function QuoteEditor(props: {
     if (!workAreas.some((a) => a.code === x.area.code)) setLastArea(null);
     else setLastArea(x.area.code);
     addLines([l]);
-    setOpen(l.id);
     setPicker(null);
+    landed([l.id], true);
   };
 
   const addFor = (kind: string, p: QProduct | null, addon: boolean, pkgId?: string, ownName?: boolean) => {
@@ -508,8 +613,8 @@ export function QuoteEditor(props: {
     if (kind === "custom") {
       const l = newLine({ id: crypto.randomUUID(), option_id: addon ? null : optId, kind: "custom", name: "", measure: "each", qty: 1, unit: "each", area_code: area });
       addLines([l]);
-      setOpen(l.id);
       setPicker(null);
+      landed([l.id], true);
       return;
     }
     if (kind === "package" && book) {
@@ -517,8 +622,8 @@ export function QuoteEditor(props: {
       if (!pkg) return;
       const l = newLine({ id: crypto.randomUUID(), option_id: addon ? null : optId, kind: "package", package_id: pkg.id, name: pkg.name, measure: pkg.measure === "lf" ? "lf" : "sqft", area_code: area });
       addLines([l]);
-      setOpen(l.id);
       setPicker(null);
+      landed([l.id], true);
       return;
     }
     const hp = hubOf(p?.id ?? null);
@@ -538,8 +643,8 @@ export function QuoteEditor(props: {
       });
       l.description = prodText(l) ?? l.description;
       addLines([l]);
-      setOpen(l.id);
       setPicker(null);
+      landed([l.id], true);
       return;
     }
     const l = newLine({
@@ -555,8 +660,8 @@ export function QuoteEditor(props: {
     });
     l.description = prodText(l) ?? l.description;
     addLines([l]);
-    setOpen(l.id);
     setPicker(null);
+    landed([l.id], true);
   };
   const addPackage = (pkg: Pkg) => {
     const add = pkg.lines.map((x) =>
@@ -573,7 +678,7 @@ export function QuoteEditor(props: {
     );
     addLines(add);
     setPkgOpen(false);
-    if (add[0]) setOpen(add[0].id);
+    landed(add.map((l) => l.id), add.length === 1);
   };
   const pullTakeoff = (id: string) =>
     start(async () => {
@@ -663,6 +768,15 @@ export function QuoteEditor(props: {
   const warnings = [...new Set(priced.map((l) => math(l).warn).filter(Boolean) as string[])];
   const signed = status === "signed";
 
+  /** Price a line by hand: by margin (the price follows the cost) or by a dollar amount (the margin follows it).
+   * Empty goes back to the default margin. */
+  const byMarginOf = (l: QLine, v: number | null) => setLine(l.id, v === null ? BACK_TO_DEFAULT : { price_locked: false, rate: null, margin_pct: Math.max(0, Math.min(95, v)) });
+  const byPriceOf = (l: QLine, kind: string, v: number | null) => {
+    if (kind === "credit") return setLine(l.id, { price: Math.abs(v ?? 0), price_locked: true });
+    if (kind === "custom") return v === null ? undefined : setPrice(l, "custom", v);
+    setLine(l.id, v === null ? BACK_TO_DEFAULT : { price_locked: true, rate: null, margin_pct: null, price: Math.max(0, Math.round(v * 100) / 100) });
+  };
+
   /**
    * The line's price three ways: its margin, a dollar amount, or a price per sq ft (when it has square feet). Type
    * in any one and the other two follow; the one typed is what prices the line (it stays put when the cost or the
@@ -673,9 +787,9 @@ export function QuoteEditor(props: {
     const hasArea = m.area > 0;
     const by: "margin" | "price" | "psf" = psf !== null && hasArea ? "psf" : l.price_locked ? "price" : "margin";
     const own = by !== "margin" || (l.margin_pct !== null && l.margin_pct !== undefined);
-    const back = { price_locked: false, rate: null, margin_pct: null };
-    const byMargin = (v: number | null) => setLine(l.id, v === null ? back : { price_locked: false, rate: null, margin_pct: Math.max(0, Math.min(95, v)) });
-    const byPrice = (v: number | null) => setLine(l.id, v === null ? back : { price_locked: true, rate: null, margin_pct: null, price: Math.max(0, Math.round(v * 100) / 100) });
+    const back = BACK_TO_DEFAULT;
+    const byMargin = (v: number | null) => byMarginOf(l, v);
+    const byPrice = (v: number | null) => byPriceOf(l, l.kind, v);
     const byPsf = (v: number | null) => {
       if (v === null) return setLine(l.id, back);
       const rate = Math.max(0, Math.round(v * 10000) / 10000);
@@ -704,113 +818,17 @@ export function QuoteEditor(props: {
     );
   };
 
-  const renderLine = (l: QLine) => {
+  /** How much of the line: sq ft (or length × height), linear ft, a count or hours, plus foam depth, a coverage chart's
+   * row and blown-in settings. On the open line, and in the "How much?" box right after adding an item. */
+  const renderSize = (l: QLine) => {
     const m = math(l);
     const p = l.product_id ? products.get(l.product_id) ?? null : null;
-    const isOpen = open === l.id && !readOnly;
     const kind = l.kind === "package" ? "package" : p?.kind ?? l.kind;
     const hp = hubOf(l.product_id);
     const pkg = kind === "package" && book ? book.packages.find((x) => x.id === l.package_id) ?? null : null;
     const lfOnly = (kind === "package" && pkg?.measure === "lf") || (kind === "service" && hp?.labor_unit === "lf");
-    const toggle = () => (isOpen ? closeLine(l.id) : setOpen(l.id));
-    const auto = autoText(l);
-    const svc = l.service_id ? props.services.find((x) => x.id === l.service_id) ?? null : null;
-    const canAsk = !!props.can.hub && !!ask[l.id] && !!l.description?.trim() && l.description !== auto && (svc ? true : !!hp);
-    const priceView = (
-      <>
-        <b>{money(m.price)}</b>
-        {m.margin !== null && kind !== "credit" ? <span className={`tiny q-m ${marginCls(m.margin)}`}>{pct(m.margin)}</span> : null}
-      </>
-    );
     return (
-      <div key={l.id} ref={(el) => { lineEls.current[l.id] = el; }} className={`q-line${isOpen ? " open" : ""}`}>
-        <div className="q-line-top">
-          <button type="button" className="q-line-main" onClick={toggle} aria-expanded={isOpen}>
-            <span className="col tight grow" style={{ minWidth: 0 }}>
-              <b className="ellipsis">{l.name}</b>
-              <span className="tiny faint ellipsis">{m.detail || KIND_LABEL[kind] || ""}</span>
-            </span>
-            {m.warn ? <AlertTriangle size={15} className="warn-text" aria-label={m.warn} /> : null}
-          </button>
-          {readOnly ? (
-            <span className="q-price ro">{priceView}</span>
-          ) : priceEdit === l.id ? (
-            <PriceIn value={Math.abs(m.price)} locked={l.price_locked} onDone={(v) => { setPriceEdit(null); if (v !== undefined) setPrice(l, kind, v); }} />
-          ) : (
-            <button type="button" className={`q-price${l.price_locked ? " own" : ""}`} onClick={() => setPriceEdit(l.id)} title="Type any price: the margin follows it" aria-label={`Price ${money(m.price)}. Type your own price`}>
-              {priceView}
-            </button>
-          )}
-          {!readOnly ? (
-            <button type="button" className="q-chev-btn" onClick={toggle} tabIndex={-1} aria-hidden="true"><ChevronDown size={16} className="q-chev" /></button>
-          ) : null}
-        </div>
-        {isOpen ? (
-          <div className="q-line-edit">
-            <div className="q-row">
-              <label className="field" style={{ flex: "1 1 220px" }}>
-                <span className="label">Name on the proposal</span>
-                <input className="input sm" value={l.name} maxLength={160} onChange={(e) => setLine(l.id, { name: e.target.value })} />
-              </label>
-              {kind !== "credit" && kind !== "supply" && kind !== "other" ? (
-                <label className="field" style={{ flex: "0 1 200px" }}>
-                  <span className="label">Work area</span>
-                  <select
-                    className="select sm"
-                    value={l.area_code ?? ""}
-                    onChange={(e) => {
-                      if (e.target.value === "__new") return setNewArea({ lineId: l.id });
-                      setLine(l.id, { area_code: e.target.value || null });
-                      setLastArea(e.target.value || null);
-                    }}
-                  >
-                    <option value="">None</option>
-                    {workAreas.map((a) => <option key={a.code} value={a.code}>{a.code} · {a.name}</option>)}
-                    {l.area_code && !workAreas.some((a) => a.code === l.area_code) ? <option value={l.area_code}>{l.area_code}</option> : null}
-                    {props.can.hub ? <option value="__new">+ Add a new work area…</option> : null}
-                  </select>
-                </label>
-              ) : null}
-            </div>
-
-            {kind === "package" && book ? (
-              <label className="field">
-                <span className="label">Package</span>
-                <select className="select sm" value={l.package_id ?? ""} onChange={(e) => { const np = book.packages.find((x) => x.id === e.target.value); setLine(l.id, { package_id: np?.id ?? null, name: np && (l.name === pkg?.name || !l.name) ? np.name : l.name, measure: np?.measure === "lf" ? "lf" : "sqft" }); }}>
-                  <option value="">Pick a package</option>
-                  {book.packages.filter((x) => x.active || x.id === l.package_id).map((x) => <option key={x.id} value={x.id}>{x.name} · {money(packageMath(book, x).cost)}/{x.measure === "lf" ? "lf" : "sq ft"} cost</option>)}
-                </select>
-              </label>
-            ) : null}
-
-            {kind !== "package" && (p || GROUPS.some((g) => g.kinds.includes(kind))) ? (
-              <label className="field">
-                <span className="label">Product</span>
-                <select
-                  className="select sm"
-                  value={l.product_id ?? ""}
-                  onChange={(e) => {
-                    const np = products.get(e.target.value) ?? null;
-                    const nh = hubOf(np?.id ?? null);
-                    // A product with its own coverage chart: start on the row with this line's R-value.
-                    const rows = nh && book && usesChart(book, nh) ? chartOf(book, nh.id) : null;
-                    const row = rows ? chartRow(rows, null, l.r_value) ?? chartStart(rows) : null;
-                    setLine(l.id, { product_id: np?.id ?? null, kind: np?.kind ?? l.kind, ...(row ? { depth_in: row.depth_in, r_value: row.r_value, framing: null } : {}) });
-                  }}
-                >
-                  {props.products
-                    .filter((x) => {
-                      if (!(x.active || x.id === l.product_id)) return false;
-                      if ((GROUPS.find((g) => g.kinds.includes(kind))?.kinds ?? [kind]).includes(x.kind)) return true;
-                      // Blown-in: the Blown-in tab's products and loose fill with its own chart, same material.
-                      const xh = hubOf(x.id);
-                      return !!(hp && xh && book && looseOf(hp) && looseOf(hp) === looseOf(xh) && (usesChart(book, xh) || isFamily(xh.family)) && (usesChart(book, hp) || isFamily(hp.family)));
-                    })
-                    .map((x) => <option key={x.id} value={x.id}>{x.name}{x.cost === null ? " (no cost yet)" : ` · ${money(x.cost)}/${x.unit}`}</option>)}
-                </select>
-              </label>
-            ) : null}
-
+      <>
             {lfOnly ? (
               <div className="q-row">
                 <NumBox label="Linear ft" value={l.lf} onChange={(v) => setLine(l.id, { lf: v, height_ft: null, measure: "lf" })} suffix="ft" width={140} />
@@ -888,6 +906,187 @@ export function QuoteEditor(props: {
             ) : null}
             {l.measure === "each" && kind !== "custom" ? <NumBox label={kind === "credit" ? "Amount" : "How many"} value={kind === "credit" ? l.price || null : l.qty} onChange={(v) => setLine(l.id, kind === "credit" ? { price: Math.abs(v ?? 0), price_locked: true } : { qty: v })} suffix={kind === "credit" ? "$" : p?.unit ?? "each"} width={160} /> : null}
             {l.measure === "hours" ? <NumBox label="Hours" value={l.hours} onChange={(v) => setLine(l.id, { hours: v })} suffix="hr" width={130} /> : null}
+      </>
+    );
+  };
+  /** The line's work area (with "add a new one" for the office). */
+  const renderArea = (l: QLine, kind: string) =>
+    kind !== "credit" && kind !== "supply" && kind !== "other" ? (
+      <label className="field" style={{ flex: "0 1 200px" }}>
+        <span className="label">Work area</span>
+        <select
+          className="select sm"
+          value={l.area_code ?? ""}
+          onChange={(e) => {
+            if (e.target.value === "__new") return setNewArea({ lineId: l.id });
+            setLine(l.id, { area_code: e.target.value || null });
+            setLastArea(e.target.value || null);
+          }}
+        >
+          <option value="">None</option>
+          {workAreas.map((a) => <option key={a.code} value={a.code}>{a.code} · {a.name}</option>)}
+          {l.area_code && !workAreas.some((a) => a.code === l.area_code) ? <option value={l.area_code}>{l.area_code}</option> : null}
+          {props.can.hub ? <option value="__new">+ Add a new work area…</option> : null}
+        </select>
+      </label>
+    ) : null;
+
+  /** Margin and price right on the line, in both views (Howard, Dec 16 2026): type either one and the other follows.
+   * Empty goes back to the default margin. A custom entry's margin comes from its cost per unit, so only its price
+   * is typed here. A credit is just its amount. */
+  const inlinePrice = (l: QLine, m: ReturnType<typeof math>, kind: string) => {
+    const who = l.name || "this line";
+    if (kind === "credit") {
+      return (
+        <span className="q-inl">
+          <LinkBox bare label={`Credit amount for ${who}`} prefix="$" digits={2} value={Math.abs(m.price)} on={false} onChange={(v) => byPriceOf(l, kind, v)} title="The credit's amount" />
+        </span>
+      );
+    }
+    return (
+      <span className="q-inl">
+        {kind === "custom" ? (
+          <span className={`q-inl-m tiny q-m ${marginCls(m.margin)}`} title="A custom entry's margin comes from its cost per unit">{m.margin !== null ? pct(m.margin) : "–"}</span>
+        ) : (
+          <LinkBox bare label={`Margin for ${who}`} suffix="%" digits={1} value={m.margin} on={!l.price_locked && l.margin_pct !== null && l.margin_pct !== undefined} tone={marginCls(m.margin)} onChange={(v) => byMarginOf(l, v)} placeholder={m.margin_used !== null ? String(m.margin_used) : "–"} title="Margin: type your own and the price follows. Empty goes back to the default." />
+        )}
+        <LinkBox bare label={`Price for ${who}`} prefix="$" digits={2} value={m.price} on={kind !== "custom" && l.price_locked} onChange={(v) => byPriceOf(l, kind, v)} title="Price: type your own and the margin follows. Empty goes back to the default margin." />
+      </span>
+    );
+  };
+
+  /** A grip to drag lines to another option or to the Add-ons. */
+  const grip = (ids: string[], label: string, el: () => HTMLElement | null) =>
+    readOnly ? null : (
+      <span
+        className="q-grip"
+        draggable
+        role="button"
+        tabIndex={-1}
+        aria-label={`Drag ${label} to another option`}
+        title="Drag to another option or to the Add-ons (hold Option/Alt to copy)"
+        onDragStart={(e) => dragStart(e, ids, el())}
+        onDragEnd={dragEnd}
+      >
+        <GripVertical size={15} />
+      </span>
+    );
+  /** Move, copy or remove (works on a phone, where dragging doesn't). */
+  const moveMenu = (ids: string[], from: string | null, label: string, onRemove?: () => void) => {
+    const others = options.filter((o) => o.id !== from);
+    return (
+      <label className="q-more iconbtn" title="Move, copy or remove">
+        <MoreHorizontal size={16} />
+        <select
+          value=""
+          aria-label={label}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (!v) return;
+            if (v === "remove") return onRemove?.();
+            const [act, to] = v.split(":");
+            moveLines(ids, to === "addon" ? null : to, act === "copy");
+          }}
+        >
+          <option value="">{label}</option>
+          {others.length || from !== null ? (
+            <optgroup label="Move to">
+              {others.map((o) => <option key={o.id} value={`move:${o.id}`}>{o.name}</option>)}
+              {from !== null ? <option value="move:addon">Add-ons (customer picks)</option> : null}
+            </optgroup>
+          ) : null}
+          <optgroup label="Copy to">
+            {options.map((o) => <option key={o.id} value={`copy:${o.id}`}>{o.name}{o.id === from ? " (a second copy here)" : ""}</option>)}
+            <option value="copy:addon">Add-ons (customer picks)</option>
+          </optgroup>
+          {onRemove ? <option value="remove">Remove</option> : null}
+        </select>
+      </label>
+    );
+  };
+
+  const renderLine = (l: QLine) => {
+    const m = math(l);
+    const p = l.product_id ? products.get(l.product_id) ?? null : null;
+    const isOpen = open === l.id && !readOnly;
+    const kind = l.kind === "package" ? "package" : p?.kind ?? l.kind;
+    const hp = hubOf(l.product_id);
+    const pkg = kind === "package" && book ? book.packages.find((x) => x.id === l.package_id) ?? null : null;
+    const toggle = () => (isOpen ? closeLine(l.id) : setOpen(l.id));
+    const auto = autoText(l);
+    const svc = l.service_id ? props.services.find((x) => x.id === l.service_id) ?? null : null;
+    const canAsk = !!props.can.hub && !!ask[l.id] && !!l.description?.trim() && l.description !== auto && (svc ? true : !!hp);
+    const priceView = (
+      <>
+        <b>{money(m.price)}</b>
+        {m.margin !== null && kind !== "credit" ? <span className={`tiny q-m ${marginCls(m.margin)}`}>{pct(m.margin)}</span> : null}
+      </>
+    );
+    return (
+      <div key={l.id} ref={(el) => { lineEls.current[l.id] = el; }} className={`q-line${isOpen ? " open" : ""}${flashing(l.id) ? " q-flash" : ""}${drag?.includes(l.id) ? " q-dragging" : ""}`}>
+        <div className="q-line-top">
+          {grip([l.id], l.name || "this line", () => lineEls.current[l.id])}
+          <button type="button" className="q-line-main" onClick={toggle} aria-expanded={isOpen}>
+            <span className="col tight grow" style={{ minWidth: 0 }}>
+              <b className="ellipsis">{l.name}</b>
+              <span className="tiny faint ellipsis">{m.detail || KIND_LABEL[kind] || ""}</span>
+            </span>
+            {m.warn ? <AlertTriangle size={15} className="warn-text" aria-label={m.warn} /> : null}
+          </button>
+          {readOnly ? <span className="q-price ro">{priceView}</span> : inlinePrice(l, m, kind)}
+          {!readOnly ? (
+            <button type="button" className="q-chev-btn" onClick={toggle} tabIndex={-1} aria-hidden="true"><ChevronDown size={16} className="q-chev" /></button>
+          ) : null}
+        </div>
+        {isOpen ? (
+          <div className="q-line-edit">
+            <div className="q-row">
+              <label className="field" style={{ flex: "1 1 220px" }}>
+                <span className="label">Name on the proposal</span>
+                <input className="input sm" value={l.name} maxLength={160} onChange={(e) => setLine(l.id, { name: e.target.value })} />
+              </label>
+              {renderArea(l, kind)}
+            </div>
+
+            {kind === "package" && book ? (
+              <label className="field">
+                <span className="label">Package</span>
+                <select className="select sm" value={l.package_id ?? ""} onChange={(e) => { const np = book.packages.find((x) => x.id === e.target.value); setLine(l.id, { package_id: np?.id ?? null, name: np && (l.name === pkg?.name || !l.name) ? np.name : l.name, measure: np?.measure === "lf" ? "lf" : "sqft" }); }}>
+                  <option value="">Pick a package</option>
+                  {book.packages.filter((x) => x.active || x.id === l.package_id).map((x) => <option key={x.id} value={x.id}>{x.name} · {money(packageMath(book, x).cost)}/{x.measure === "lf" ? "lf" : "sq ft"} cost</option>)}
+                </select>
+              </label>
+            ) : null}
+
+            {kind !== "package" && (p || GROUPS.some((g) => g.kinds.includes(kind))) ? (
+              <label className="field">
+                <span className="label">Product</span>
+                <select
+                  className="select sm"
+                  value={l.product_id ?? ""}
+                  onChange={(e) => {
+                    const np = products.get(e.target.value) ?? null;
+                    const nh = hubOf(np?.id ?? null);
+                    // A product with its own coverage chart: start on the row with this line's R-value.
+                    const rows = nh && book && usesChart(book, nh) ? chartOf(book, nh.id) : null;
+                    const row = rows ? chartRow(rows, null, l.r_value) ?? chartStart(rows) : null;
+                    setLine(l.id, { product_id: np?.id ?? null, kind: np?.kind ?? l.kind, ...(row ? { depth_in: row.depth_in, r_value: row.r_value, framing: null } : {}) });
+                  }}
+                >
+                  {props.products
+                    .filter((x) => {
+                      if (!(x.active || x.id === l.product_id)) return false;
+                      if ((GROUPS.find((g) => g.kinds.includes(kind))?.kinds ?? [kind]).includes(x.kind)) return true;
+                      // Blown-in: the Blown-in tab's products and loose fill with its own chart, same material.
+                      const xh = hubOf(x.id);
+                      return !!(hp && xh && book && looseOf(hp) && looseOf(hp) === looseOf(xh) && (usesChart(book, xh) || isFamily(xh.family)) && (usesChart(book, hp) || isFamily(hp.family)));
+                    })
+                    .map((x) => <option key={x.id} value={x.id}>{x.name}{x.cost === null ? " (no cost yet)" : ` · ${money(x.cost)}/${x.unit}`}</option>)}
+                </select>
+              </label>
+            ) : null}
+
+            {renderSize(l)}
 
             {kind !== "credit" ? (
               <label className="field">
@@ -977,17 +1176,27 @@ export function QuoteEditor(props: {
               <button type="button" className="btn sm ghost" onClick={() => { const c = { ...l, id: crypto.randomUUID() }; addLines([c]); setOpen(c.id); }}><Copy size={14} /> Duplicate</button>
               <select
                 className="select sm"
-                style={{ maxWidth: 200 }}
+                style={{ maxWidth: 220 }}
                 value=""
-                aria-label="Move to"
+                aria-label="Move or copy to"
                 onChange={(e) => {
                   const v = e.target.value;
-                  if (v) setLine(l.id, { option_id: v === "addon" ? null : v });
+                  if (!v) return;
+                  const [act, to] = v.split(":");
+                  moveLines([l.id], to === "addon" ? null : to, act === "copy");
                 }}
               >
-                <option value="">Move to…</option>
-                {options.filter((o) => o.id !== l.option_id).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                {l.option_id !== null ? <option value="addon">Add-ons (customer picks)</option> : null}
+                <option value="">Move or copy to…</option>
+                {options.filter((o) => o.id !== l.option_id).length || l.option_id !== null ? (
+                  <optgroup label="Move to">
+                    {options.filter((o) => o.id !== l.option_id).map((o) => <option key={o.id} value={`move:${o.id}`}>{o.name}</option>)}
+                    {l.option_id !== null ? <option value="move:addon">Add-ons (customer picks)</option> : null}
+                  </optgroup>
+                ) : null}
+                <optgroup label="Copy to">
+                  {options.filter((o) => o.id !== l.option_id).map((o) => <option key={o.id} value={`copy:${o.id}`}>{o.name}</option>)}
+                  <option value="copy:addon">Add-ons (customer picks)</option>
+                </optgroup>
               </select>
               <span className="grow" />
               <button type="button" className="btn sm ghost danger-text" onClick={() => removeLine(l.id)}><Trash2 size={14} /> Remove</button>
@@ -1081,7 +1290,9 @@ export function QuoteEditor(props: {
     if (!p) return;
     const used = new Set(optLines.filter((l) => lumpKey(l) === key).map((l) => l.area_code));
     const area = [lastArea, ...workAreas.map((a) => a.code)].find((c) => c && !used.has(c)) ?? lastArea ?? workAreas[0]?.code ?? null;
-    addLines([tableLine(p, area)]);
+    const l = tableLine(p, area);
+    addLines([l]);
+    landed([l.id], true);
   };
   const changeGroup = (from: string, to: string) => {
     const p = pickProduct(to);
@@ -1150,15 +1361,16 @@ export function QuoteEditor(props: {
     return (
       <div className="ql col" style={{ gap: 10 }}>
         {groups.size ? (
-          <div className="ql-head" aria-hidden="true"><span>Work area</span><span>Depth / R-value</span><span>Sq ft</span><span className="r">Price</span><span /></div>
+          <div className="ql-head" aria-hidden="true"><span /><span>Work area</span><span>Depth / R-value</span><span>Sq ft</span><span className="r">Margin</span><span className="r">Price</span><span /></div>
         ) : null}
         {[...groups.entries()].map(([key, ls]) => {
           const first = ls[0];
           const fp = first.product_id ? products.get(first.product_id) ?? null : null;
           const used = new Set(ls.map((l) => l.area_code));
           return (
-            <div key={key} className="ql-group">
+            <div key={key} className="ql-group" ref={(el) => { groupEls.current[key] = el; }}>
               <div className="ql-prod">
+                {grip(ls.map((l) => l.id), fp?.name ?? "this product", () => groupEls.current[key])}
                 <select className="select sm grow" value={key} disabled={readOnly} aria-label="Product" onChange={(e) => changeGroup(key, e.target.value)}>
                   {[...new Set(lumpPicks.map((x) => x.group))].map((g) => (
                     <optgroup key={g} label={g}>
@@ -1167,6 +1379,7 @@ export function QuoteEditor(props: {
                   ))}
                   {!lumpPicks.some((x) => x.key === key) ? <option value={key}>{fp?.name ?? first.name}</option> : null}
                 </select>
+                {!readOnly ? moveMenu(ls.map((l) => l.id), optId, `Move or copy ${fp?.name ?? "this product"} (every work area)`) : null}
                 {!readOnly ? (
                   <button type="button" className="iconbtn" aria-label={`Remove ${fp?.name ?? "this product"}`} onClick={() => { if (ls.length < 2 || window.confirm(`Remove ${fp?.name ?? "this product"} from every work area?`)) ls.forEach((l) => removeLine(l.id)); }}><Trash2 size={15} /></button>
                 ) : null}
@@ -1208,7 +1421,8 @@ export function QuoteEditor(props: {
                   );
                 }
                 return (
-                  <div key={l.id} className="ql-row">
+                  <div key={l.id} ref={(el) => { lineEls.current[l.id] = el; }} className={`ql-row${flashing(l.id) ? " q-flash" : ""}${drag?.includes(l.id) ? " q-dragging" : ""}`}>
+                    {grip([l.id], `${fp?.name ?? "this row"} ${l.area_code ?? ""}`.trim(), () => lineEls.current[l.id]) ?? <span />}
                     <select
                       className="select sm"
                       value={l.area_code ?? ""}
@@ -1227,11 +1441,16 @@ export function QuoteEditor(props: {
                     </select>
                     {variant}
                     <NumBox bare label="Sq ft" value={l.measure === "lf" ? lineArea(l) || null : l.sqft} onChange={(v) => setLine(l.id, { sqft: v, measure: "sqft" })} suffix="sq ft" disabled={readOnly} />
-                    <span className="ql-price">
-                      <b>{money(m.price)}</b>
-                      {m.warn ? <span className="tiny warn-text" title={m.warn}><AlertTriangle size={12} style={{ verticalAlign: -2 }} /> {m.warn.length > 38 ? `${m.warn.slice(0, 36)}…` : m.warn}</span> : m.margin !== null ? <span className={`tiny q-m ${marginCls(m.margin)}`}>{pct(m.margin)}</span> : null}
-                    </span>
-                    {!readOnly ? <button type="button" className="iconbtn" aria-label="Remove this work area" onClick={() => removeLine(l.id)}><X size={15} /></button> : <span />}
+                    {readOnly ? (
+                      <>
+                        <span className={`ql-price tiny q-m ${marginCls(m.margin)}`}>{m.margin !== null ? pct(m.margin) : "–"}</span>
+                        <span className="ql-price"><b>{money(m.price)}</b></span>
+                      </>
+                    ) : (
+                      inlinePrice(l, m, l.kind)
+                    )}
+                    {!readOnly ? moveMenu([l.id], l.option_id, "Move, copy or remove this row", () => removeLine(l.id)) : <span />}
+                    {m.warn ? <span className="ql-warn tiny warn-text"><AlertTriangle size={12} style={{ verticalAlign: -2 }} /> {m.warn}</span> : null}
                   </div>
                 );
               })}
@@ -1239,7 +1458,7 @@ export function QuoteEditor(props: {
                 <div className="ql-chips">
                   <span className="tiny faint">Add work areas:</span>
                   {workAreas.filter((a) => !used.has(a.code)).map((a) => (
-                    <button key={a.code} type="button" className="chip sm" onClick={() => { const np = key === "batt" ? fp : pickProduct(key) ?? fp; addLines([tableLine(np, a.code)]); setLastArea(a.code); }}><Plus size={12} /> {a.name}</button>
+                    <button key={a.code} type="button" className="chip sm" onClick={() => { const np = key === "batt" ? fp : pickProduct(key) ?? fp; const nl = tableLine(np, a.code); addLines([nl]); setLastArea(a.code); showLanded([nl.id], true); }}><Plus size={12} /> {a.name}</button>
                   ))}
                   {props.can.hub ? <button type="button" className="chip sm q-new" onClick={() => { const np = key === "batt" ? fp : pickProduct(key) ?? fp; const l = tableLine(np, null); addLines([l]); setNewArea({ lineId: l.id }); }}><Plus size={12} /> New work area</button> : null}
                 </div>
@@ -1302,6 +1521,90 @@ export function QuoteEditor(props: {
             )}
           </div>
         ) : null}
+      </div>
+    );
+  };
+
+  /** Right after adding an item: how much (sq ft, length × height, linear ft or a count), what it's called, where it
+   * goes, and its margin or price. Howard (Dec 16 2026): "it doesn't even ask me for a square footage or count". */
+  const renderQuick = () => {
+    const l = quick ? lines.find((x) => x.id === quick) : null;
+    if (!l) return null;
+    const m = math(l);
+    const p = l.product_id ? products.get(l.product_id) ?? null : null;
+    const kind = l.kind === "package" ? "package" : p?.kind ?? l.kind;
+    const where = l.option_id === null ? "the Add-ons" : options.find((o) => o.id === l.option_id)?.name ?? "this option";
+    const done = () => {
+      setQuick(null);
+      if (l.option_id !== null && l.option_id !== optId) setOptId(l.option_id);
+      showLanded([l.id]);
+      showNote(`Added “${l.name || "the item"}” to ${where}: ${money(m.price)}.`);
+    };
+    const another = () => {
+      done();
+      setPicker({ addon: l.option_id === null });
+    };
+    const cancel = () => {
+      setQuick(null);
+      removeLine(l.id);
+    };
+    const sized = m.area > 0 || (l.qty ?? 0) > 0 || (l.hours ?? 0) > 0 || kind === "credit";
+    return (
+      <div className="ops-modal" role="dialog" aria-modal="true" aria-label={`How much ${l.name}?`} onClick={done}>
+        <div
+          ref={quickRef}
+          className="ops-modal-card col q-quick"
+          style={{ gap: 12 }}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") done();
+            else if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") {
+              e.preventDefault();
+              done();
+            }
+          }}
+        >
+          <div className="row between">
+            <span className="col tight">
+              <b>How much?</b>
+              <span className="tiny faint">{p?.name ?? KIND_LABEL[kind] ?? "New item"}</span>
+            </span>
+            <button type="button" className="iconbtn" onClick={done} aria-label="Close"><X size={18} /></button>
+          </div>
+          <div className="q-row">
+            <label className="field" style={{ flex: "1 1 220px" }}>
+              <span className="label">Name on the proposal</span>
+              <input data-name className="input sm" value={l.name} maxLength={160} placeholder="Sound walls" onChange={(e) => setLine(l.id, { name: e.target.value })} />
+            </label>
+            <label className="field" style={{ flex: "0 1 190px" }}>
+              <span className="label">Goes in</span>
+              <select className="select sm" value={l.option_id ?? "addon"} onChange={(e) => setLine(l.id, { option_id: e.target.value === "addon" ? null : e.target.value })}>
+                {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                <option value="addon">Add-ons (customer picks)</option>
+              </select>
+            </label>
+            {renderArea(l, kind)}
+          </div>
+          <div className="q-quick-size col" style={{ gap: 12 }}>{renderSize(l)}</div>
+          {kind !== "credit" && kind !== "custom" ? renderPricing(l, m) : null}
+          {m.warn ? (
+            <div className="alert warn small">
+              <AlertTriangle size={15} style={{ flex: "none", marginTop: 1 }} />
+              <span className="grow">{m.warn}</span>
+            </div>
+          ) : null}
+          <div className="q-quick-sum">
+            <span className="grow small muted">{m.detail || (sized ? "" : "Type the square feet (or how many) above and the price fills in.")}</span>
+            <b>{money(m.price)}</b>
+            {m.margin !== null && kind !== "credit" ? <span className={`tiny q-m ${marginCls(m.margin)}`}>{pct(m.margin)} margin</span> : null}
+          </div>
+          <div className="row wrap" style={{ gap: 8 }}>
+            <button type="button" className="btn" onClick={done}><Check size={16} /> Add to {where === "the Add-ons" ? "Add-ons" : where}</button>
+            <button type="button" className="btn dark" onClick={another}><Plus size={15} /> Add it, then add another</button>
+            <span className="grow" />
+            <button type="button" className="btn sm ghost danger-text" onClick={cancel}>Cancel</button>
+          </div>
+        </div>
       </div>
     );
   };
@@ -1402,7 +1705,7 @@ export function QuoteEditor(props: {
 
           <div className="q-tabs" role="tablist" aria-label="Options">
             {options.map((o) => (
-              <button key={o.id} type="button" role="tab" aria-selected={o.id === optId} className={`q-tab${o.id === optId ? " on" : ""}`} onClick={() => setOptId(o.id)}>
+              <button key={o.id} type="button" role="tab" aria-selected={o.id === optId} className={`q-tab${o.id === optId ? " on" : ""}${dropAt === o.id ? " drop" : ""}`} onClick={() => setOptId(o.id)} {...(readOnly ? {} : dropProps(o.id))}>
                 <span className="ellipsis">{o.name}</span>
                 <i>{money(totals.options[o.id]?.total ?? 0, false)}</i>
               </button>
@@ -1411,8 +1714,9 @@ export function QuoteEditor(props: {
               <button type="button" className="q-tab add" onClick={addOption} title="A second choice for the customer (starts as a copy)"><Plus size={15} /> Option</button>
             ) : null}
           </div>
+          {drag ? <div className="q-drag-tip tiny">Drop it on an option&apos;s tab above, or on the Add-ons below. Hold Option (Alt on Windows) while you let go to copy it instead.</div> : null}
 
-          <section className="card col" style={{ gap: 12 }}>
+          <section className={`card col${dropAt === opt.id ? " q-drop" : ""}`} style={{ gap: 12 }} {...(readOnly ? {} : dropProps(opt.id))}>
             {!readOnly ? (
               <div className="q-row" style={{ alignItems: "flex-end" }}>
                 <label className="field" style={{ flex: "1 1 180px" }}>
@@ -1451,7 +1755,7 @@ export function QuoteEditor(props: {
             ) : null}
           </section>
 
-          <section className="card col" style={{ gap: 10 }}>
+          <section ref={addonsRef} className={`card col${dropAt === "addon" ? " q-drop" : ""}`} style={{ gap: 10 }} {...(readOnly ? {} : dropProps(null))}>
             <div className="row between">
               <b>Add-ons</b>
               <span className="tiny faint">Extras the customer can tick when they sign</span>
@@ -1666,6 +1970,27 @@ export function QuoteEditor(props: {
           onNewItem={props.can.hub && book ? (type, name) => { setNewItem({ addon: picker.addon, type, name }); setPicker(null); } : undefined}
           cats={cats}
         />
+      ) : null}
+      {renderQuick()}
+      {note ? (
+        <div className="to-toast ok q-note" role="status" key={note.at}>
+          <Check size={16} style={{ flex: "none" }} />
+          <span className="grow">{note.text}</span>
+          {note.go !== undefined && note.go !== optId ? (
+            <button
+              type="button"
+              className="q-note-go"
+              onClick={() => {
+                if (note.go === null) addonsRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+                else if (note.go) setOptId(note.go);
+                setNote(null);
+              }}
+            >
+              Show me
+            </button>
+          ) : null}
+          <button type="button" onClick={() => setNote(null)} aria-label="Close"><X size={15} /></button>
+        </div>
       ) : null}
       {newArea ? <NewAreaDialog onClose={() => setNewArea(null)} onAdded={addArea} /> : null}
       {editItem ? <ItemDialog item={editItem} type={editItem.item_type === "service" ? "service" : "product"} areas={workAreas} categories={cats} depths={book?.depths ?? []} onClose={() => setEditItem(null)} /> : null}
