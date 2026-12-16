@@ -56,7 +56,7 @@ import { ItemDialog } from "@/components/ops/cost-hub/item-dialog";
 import { addWorkArea, saveAreaText, saveServiceText } from "@/app/(app)/ops/cost-hub/actions";
 import { ANY_AREA, areaTemplate, toTemplate } from "@/lib/ops/area-text";
 import { scopeText } from "@/lib/ops/proposal";
-import { FAMILY_LABEL, FOAM_COMMON, categoryLabel, ccR, chartOf, chartRow, chartStart, isFamily, isOwnCategory, stockCost, usesChart, fillDescription, itemMargin, ocR, packageMath, perSqft, priceAt, proposalName, type CostBook, type HubProduct, type ServiceTemplate } from "@/lib/ops/cost-hub";
+import { BATT_MAKERS, battMaker, battMakerLabel, FAMILY_LABEL, FOAM_COMMON, categoryLabel, ccR, chartOf, chartRow, chartStart, isFamily, isOwnCategory, stockCost, usesChart, fillDescription, itemMargin, ocR, packageMath, perSqft, priceAt, proposalName, type CostBook, type HubProduct, type ServiceTemplate } from "@/lib/ops/cost-hub";
 import type { LaborRate, ProductCategory, WorkArea } from "@/lib/ops/defaults";
 import { addressLine } from "@/lib/ops/crm";
 import { dateShort, dateTime } from "@/lib/format";
@@ -78,6 +78,11 @@ const GROUPS: { title: string; kinds: string[] }[] = [
   { title: "Supplies", kinds: ["supply", "bibs_mesh", "other"] },
   { title: "Services", kinds: ["service"] },
 ];
+/** Batts split by manufacturer (Dec 16 2026): Owens Corning, Johns Manville, Knauf, CertainTeed, then the rest. */
+const byMaker = <T extends { name: string }>(list: T[]) =>
+  [...BATT_MAKERS.map((m) => m.key), "other" as const]
+    .map((k) => ({ k, label: battMakerLabel(k), list: list.filter((x) => battMaker(x.name) === k) }))
+    .filter((g) => g.list.length);
 // Loose fill with its own coverage chart (0145) is blown-in too: cellulose with the cellulose, fiberglass and rock
 // wool with the fiberglass.
 const LOOSE_CAT: Record<string, string> = { loose_cell: "cellulose", loose_fg: "fiberglass" };
@@ -1073,15 +1078,18 @@ export function QuoteEditor(props: {
                     setLine(l.id, { product_id: np?.id ?? null, kind: np?.kind ?? l.kind, ...(row ? { depth_in: row.depth_in, r_value: row.r_value, framing: null } : {}) });
                   }}
                 >
-                  {props.products
-                    .filter((x) => {
+                  {(() => {
+                    const list = props.products.filter((x) => {
                       if (!(x.active || x.id === l.product_id)) return false;
                       if ((GROUPS.find((g) => g.kinds.includes(kind))?.kinds ?? [kind]).includes(x.kind)) return true;
                       // Blown-in: the Blown-in tab's products and loose fill with its own chart, same material.
                       const xh = hubOf(x.id);
                       return !!(hp && xh && book && looseOf(hp) && looseOf(hp) === looseOf(xh) && (usesChart(book, xh) || isFamily(xh.family)) && (usesChart(book, hp) || isFamily(hp.family)));
-                    })
-                    .map((x) => <option key={x.id} value={x.id}>{x.name}{x.cost === null ? " (no cost yet)" : ` · ${money(x.cost)}/${x.unit}`}</option>)}
+                    });
+                    const opt = (x: QProduct) => <option key={x.id} value={x.id}>{x.name}{x.cost === null ? " (no cost yet)" : ` · ${money(x.cost)}/${x.unit}`}</option>;
+                    // Batts: one group per manufacturer.
+                    return kind === "batt" ? byMaker(list).map((m) => <optgroup key={m.k} label={m.label}>{m.list.map(opt)}</optgroup>) : list.map(opt);
+                  })()}
                 </select>
               </label>
             ) : null}
@@ -1409,7 +1417,11 @@ export function QuoteEditor(props: {
                 } else if (isBatt(p)) {
                   variant = (
                     <select className="select sm" value={l.product_id ?? ""} disabled={readOnly} aria-label="Which batt" onChange={(e) => { const b = products.get(e.target.value); if (b) setLine(l.id, productPatch(b, l)); }}>
-                      {batts.map((b) => <option key={b.id} value={b.id}>{battR(b) ? `R-${battR(b)} · ` : ""}{b.name}</option>)}
+                      {byMaker(batts).map((m) => (
+                        <optgroup key={m.k} label={m.label}>
+                          {m.list.map((b) => <option key={b.id} value={b.id}>{battR(b) ? `R-${battR(b)} · ` : ""}{b.name}</option>)}
+                        </optgroup>
+                      ))}
                     </select>
                   );
                 } else if (famRs.length) {
@@ -2304,6 +2316,13 @@ function Picker({ products, book, services, addon, areas, area, setArea, onPick,
               {rest.map((g) => {
                 const list = on.filter((p) => g.kinds.includes(groupKind(p)));
                 if (!list.length) return null;
+                if (g.kinds.includes("batt"))
+                  return byMaker(list).map((m) => (
+                    <div key={`${g.title}-${m.k}`} className="col" style={{ gap: 6 }}>
+                      <span className="eyebrow">Batts · {m.label}</span>
+                      {[...m.list].sort((a, b) => (a.r_value ?? 0) - (b.r_value ?? 0)).map(productRow)}
+                    </div>
+                  ));
                 return (
                   <div key={g.title} className="col" style={{ gap: 6 }}>
                     <span className="eyebrow">{g.title}</span>
