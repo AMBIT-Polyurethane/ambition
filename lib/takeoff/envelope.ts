@@ -19,10 +19,12 @@ export type FloorOverlay = {
   outline: Pt[];
   /** The stairwell on the upper sheet (the first version asked for it; new overlays leave it null). */
   stair: Pt[] | null;
-  /** Upper-sheet points to lower-sheet points: p * k + d. k evens out two different sheet scales. */
+  /** Upper-sheet points to lower-sheet points: turned by `rot`, times k, plus d. k evens out two different sheet
+   * scales; rot (degrees, clockwise on screen) turns it to match a plan drawn turned (Dec 16 2026). */
   dx: number;
   dy: number;
   k: number;
+  rot?: number;
   placed: boolean;
   /** The 1st floor's conditioned outline when it was traced here (else it comes from the slab or the walls). */
   lowerOutline?: Pt[] | null;
@@ -50,14 +52,40 @@ export function readOverlay(v: unknown): FloorOverlay | null {
     dx: n(x.dx, 0),
     dy: n(x.dy, 0),
     k: n(x.k, 1) || 1,
+    rot: normDeg(n(x.rot, 0)),
     placed: x.placed === true,
     lowerOutline: pts(x.lowerOutline),
     at: typeof x.at === "string" ? x.at : undefined,
   };
 }
 
-export const place = (o: Pick<FloorOverlay, "dx" | "dy" | "k">, p: Pt): Pt => [p[0] * o.k + o.dx, p[1] * o.k + o.dy];
-export const unplace = (o: Pick<FloorOverlay, "dx" | "dy" | "k">, p: Pt): Pt => [(p[0] - o.dx) / o.k, (p[1] - o.dy) / o.k];
+/** An angle in degrees, kept between 0 and 360. */
+export const normDeg = (d: number) => {
+  const r = Math.round((((d % 360) + 360) % 360) * 100) / 100;
+  return r >= 360 ? 0 : r;
+};
+type Placing = Pick<FloorOverlay, "dx" | "dy" | "k" | "rot">;
+const turn = (p: Pt, deg: number): Pt => {
+  if (!deg) return p;
+  const a = (deg * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
+};
+export const place = (o: Placing, p: Pt): Pt => {
+  const q = turn(p, o.rot ?? 0);
+  return [q[0] * o.k + o.dx, q[1] * o.k + o.dy];
+};
+export const unplace = (o: Placing, p: Pt): Pt => turn([(p[0] - o.dx) / o.k, (p[1] - o.dy) / o.k], -(o.rot ?? 0));
+/** Turn the overlay to `deg` about the middle of its outline, so it turns in place instead of swinging away. */
+export function turnOverlay(o: FloorOverlay, deg: number): FloorOverlay {
+  const n = o.outline.length || 1;
+  const mid: Pt = [o.outline.reduce((a, p) => a + p[0], 0) / n, o.outline.reduce((a, p) => a + p[1], 0) / n];
+  const at = place(o, mid);
+  const rot = normDeg(deg);
+  const q = turn(mid, rot);
+  return { ...o, rot, dx: Math.round((at[0] - q[0] * o.k) * 100) / 100, dy: Math.round((at[1] - q[1] * o.k) * 100) / 100 };
+}
 
 const near = (a: Pt, b: Pt, tol: number) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= tol;
 

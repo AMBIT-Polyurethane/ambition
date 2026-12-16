@@ -7429,3 +7429,16 @@ body:has(.adc) { background: #f4f4f2; }
   .q-line-top .q-line-main { flex-basis: calc(100% - 70px); }
   .q-line-top .q-inl { order: 4; width: 100%; justify-content: flex-end; padding: 0 12px 8px; }
 }
+/* Takeoff (Dec 16 2026): a page turned on screen keeps its sizes and labels upright; the overlay turns too. */
+.to-stage.r90 .to-svg text, .to-stage.r180 .to-svg text, .to-stage.r270 .to-svg text { transform-box: fill-box; transform-origin: center; }
+.to-stage.r90 .to-svg text { transform: rotate(-90deg); }
+.to-stage.r180 .to-svg text { transform: rotate(180deg); }
+.to-stage.r270 .to-svg text { transform: rotate(90deg); }
+.to-zoom button:disabled { opacity: 0.4; cursor: default; }
+.to-ovl-turn button { width: auto; min-width: 34px; padding: 0 6px; display: inline-flex; align-items: center; gap: 2px; }
+.to-ovl-turn button i { font-style: normal; font-size: 10.5px; font-weight: 700; color: var(--text2); }
+.to-ovl-angle { position: relative; display: inline-flex; align-items: center; }
+.to-ovl-angle .input { width: 74px; padding-right: 20px; text-align: right; }
+.to-ovl-angle i { position: absolute; right: 8px; font-style: normal; font-size: 12px; color: var(--text3); pointer-events: none; }
+.pp-turn { position: absolute; inset: 0; }
+.pp-turn canvas, .pp-turn svg { position: absolute; inset: 0; width: 100%; height: 100%; }

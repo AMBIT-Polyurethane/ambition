@@ -144,7 +144,7 @@ export function cleanQuick(v: unknown): QuickBid {
     width: r2(num(o.width, 0, 1200, d.width)),
     length: r2(num(o.length, 0, 2000, d.length)),
     eave: r2(num(o.eave, 0, 200, d.eave)),
-    pitch: r2(num(o.pitch, 0, 16, d.pitch)),
+    pitch: r2(num(o.pitch, 0, 24, d.pitch)),
     peak: r2(num(o.peak, 0, 300, d.peak)),
     side: r2(num(o.side, 0, 200, 0)),
     endA,

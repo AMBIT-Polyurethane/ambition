@@ -212,7 +212,7 @@ export function JobSetupDialog({ initial, onSave, onClose, saving, roofHint }: {
           <fieldset className="js-q">
             <legend>Roof pitch (rise per 12)</legend>
             <div className="js-opts tight">
-              {[4, 6, 8, 10, 12].map((n) => (
+              {[4, 6, 8, 10, 12, 14, 16, 18].map((n) => (
                 <button key={n} type="button" className={`js-opt${pitchN === n ? " on" : ""}`} aria-pressed={pitchN === n} onClick={() => setPitchText(String(n))}>
                   <b>{n}/12</b>
                 </button>

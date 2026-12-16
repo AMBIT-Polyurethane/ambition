@@ -22,6 +22,8 @@ import {
   LoaderCircle,
   Maximize,
   Minus,
+  RotateCcw,
+  RotateCw,
   MousePointer2,
   Pencil,
   Pentagon,
@@ -57,7 +59,7 @@ import { overGarage } from "@/lib/takeoff/garage";
 import { JobSetupDialog } from "@/components/takeoff/job-setup";
 import { PricingDialog } from "@/components/takeoff/pricing-dialog";
 import { OverlayPanel, type OvlStep } from "@/components/takeoff/overlay-panel";
-import { footprint, overhangs, place, readOverlay, unplace, type FloorOverlay } from "@/lib/takeoff/envelope";
+import { footprint, normDeg, overhangs, place, readOverlay, turnOverlay, unplace, type FloorOverlay } from "@/lib/takeoff/envelope";
 import { defaultPricing, estimate, hubPerSqft, type TakeoffPricing } from "@/lib/takeoff/pricing";
 import { packageMath, priceAt, type CostBook } from "@/lib/ops/cost-hub";
 import { planApply, type ApplyPlan, type ComponentRow, type SheetWithAi } from "@/lib/takeoff/ai-apply";
@@ -78,7 +80,7 @@ import {
   optOf,
   parseInches,
   parseLength,
-  pitchFactor,
+  pitchChoices, pitchFactor,
   polygonArea,
   polylineLength,
   readScale,
@@ -414,6 +416,16 @@ export function TakeoffWorkspace(props: {
   const sheet = sheets.find((s) => s.id === sheetId) ?? null;
   const W = sheet?.width_pt ?? 0;
   const H = sheet?.height_pt ?? 0;
+  // A page turned on screen (Dec 16 2026): shapes stay in the page's own points (so nothing measured moves or
+  // changes size); only the picture turns. D = the page as it shows, turned.
+  const rot = normDeg(Math.round(Number(sheet?.rotation ?? 0) / 90) * 90);
+  const DW = rot === 90 || rot === 270 ? H : W;
+  const DH = rot === 90 || rot === 270 ? W : H;
+  const toDisp = (p: Pt): Pt => (rot === 90 ? [H - p[1], p[0]] : rot === 180 ? [W - p[0], H - p[1]] : rot === 270 ? [p[1], W - p[0]] : p);
+  const fromDisp = (q: Pt): Pt => (rot === 90 ? [q[1], H - q[0]] : rot === 180 ? [W - q[0], H - q[1]] : rot === 270 ? [W - q[1], q[0]] : q);
+  /** A move on screen as a move on the page. */
+  const vecFromDisp = (v: Pt): Pt => (rot === 90 ? [v[1], -v[0]] : rot === 180 ? [-v[0], -v[1]] : rot === 270 ? [-v[1], v[0]] : v);
+  const stageTurn = rot === 90 ? ` translate(${H}px, 0px) rotate(90deg)` : rot === 180 ? ` translate(${W}px, ${H}px) rotate(180deg)` : rot === 270 ? ` translate(0px, ${W}px) rotate(270deg)` : "";
   const sheetMap = useMemo(() => new Map(sheets.map((s) => [s.id, s])), [sheets]);
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const item = itemId ? itemMap.get(itemId) ?? null : null;
@@ -454,18 +466,18 @@ export function TakeoffWorkspace(props: {
 
   const fit = useCallback(() => {
     const vp = vpRef.current;
-    if (!vp || !W || !H) return;
+    if (!vp || !DW || !DH) return;
     const r = vp.getBoundingClientRect();
-    const z = Math.max(0.02, Math.min((r.width - 32) / W, (r.height - 32) / H));
-    setView({ z, x: (r.width - W * z) / 2, y: (r.height - H * z) / 2 });
-  }, [W, H]);
+    const z = Math.max(0.02, Math.min((r.width - 32) / DW, (r.height - 32) / DH));
+    setView({ z, x: (r.width - DW * z) / 2, y: (r.height - DH * z) / 2 });
+  }, [DW, DH]);
 
   useEffect(() => {
     fit();
     setDraft([]);
     setSelMark(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sheetId, W, H]);
+  }, [sheetId, W, H, rot]);
 
   // Sharper picture as you zoom in (redrawn a moment after zooming stops).
   useEffect(() => {
@@ -549,7 +561,7 @@ export function TakeoffWorkspace(props: {
   const toPt = (e: { clientX: number; clientY: number }): Pt => {
     const r = vpRef.current!.getBoundingClientRect();
     const v = viewRef.current;
-    return [(e.clientX - r.left - v.x) / v.z, (e.clientY - r.top - v.y) / v.z];
+    return fromDisp([(e.clientX - r.left - v.x) / v.z, (e.clientY - r.top - v.y) / v.z]);
   };
 
   // Shift: straight lines (every 45 degrees) from the last point.
@@ -904,7 +916,8 @@ export function TakeoffWorkspace(props: {
     const od = ovlDrag.current;
     if (od) {
       const z0 = viewRef.current.z;
-      setOverlay((o) => (o ? { ...o, dx: round2(od.dx + (e.clientX - od.x) / z0), dy: round2(od.dy + (e.clientY - od.y) / z0) } : o));
+      const mv = vecFromDisp([(e.clientX - od.x) / z0, (e.clientY - od.y) / z0]);
+      setOverlay((o) => (o ? { ...o, dx: round2(od.dx + mv[0]), dy: round2(od.dy + mv[1]) } : o));
       return;
     }
     const vd = vertexDrag.current;
@@ -1005,6 +1018,11 @@ export function TakeoffWorkspace(props: {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (ovl === "place" && (e.key === "[" || e.key === "]" || e.key === "{" || e.key === "}")) {
+        e.preventDefault();
+        ovlTurn(e.key === "[" ? -1 : e.key === "]" ? 1 : e.key === "{" ? -90 : 90);
+        return;
+      }
       if (ovl === "place" && e.key.startsWith("Arrow")) {
         e.preventDefault();
         const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key as "ArrowUp"] ?? [0, 0];
@@ -2108,7 +2126,20 @@ export function TakeoffWorkspace(props: {
   const ovlNudge = (x: number, y: number, fine: boolean) => {
     const lo = overlay ? sheetMap.get(overlay.lower) : null;
     const step = lo?.ft_per_pt ? (fine ? 1 / 12 : 1) / Number(lo.ft_per_pt) : fine ? 1 : 12;
-    setOverlay((o) => (o ? { ...o, dx: round2(o.dx + x * step), dy: round2(o.dy + y * step) } : o));
+    const mv = vecFromDisp([x * step, y * step]);
+    setOverlay((o) => (o ? { ...o, dx: round2(o.dx + mv[0]), dy: round2(o.dy + mv[1]) } : o));
+  };
+  /** Turn the overlay (clockwise on screen) about its middle: by `by` degrees, or to `to` degrees. */
+  const ovlTurn = (by: number, to?: number) => setOverlay((o) => (o ? turnOverlay(o, to ?? (o.rot ?? 0) + by) : o));
+  /** Turn this page on screen a quarter turn (saved for everyone on the takeoff). */
+  const turnPage = (by: 90 | -90) => {
+    if (!sheet) return;
+    const next = normDeg(rot + by);
+    setSheets((l) => l.map((x) => (x.id === sheet.id ? { ...x, rotation: next } : x)));
+    void (async () => {
+      const { error } = await supabase.from("takeoff_sheets").update({ rotation: next }).eq("id", sheet.id);
+      if (error) flash("err", /rotation/.test(error.message) ? "Turned for now. To keep it turned, the database needs update 0170 first (ask Claude to run it)." : `Didn't save the turn: ${error.message}`);
+    })();
   };
   const ovlLowerFp = useMemo(() => (overlay ? footprint(overlay.lower, items, marks, sheetMap, overlay.lowerOutline) : null), [overlay, items, marks, sheetMap]);
   const ovlRegions = useMemo(() => {
@@ -2475,6 +2506,8 @@ export function TakeoffWorkspace(props: {
             <span>{Math.round(z * 100)}%</span>
             <button type="button" onClick={() => zoomBy(1.25)} aria-label="Zoom in"><Plus size={15} /></button>
             <button type="button" onClick={fit} aria-label="Fit the sheet on screen" title="Fit (F)"><Maximize size={15} /></button>
+            <button type="button" onClick={() => turnPage(-90)} disabled={!sheet} aria-label="Turn the page left" title="Turn the page left (a quarter turn)"><RotateCcw size={15} /></button>
+            <button type="button" onClick={() => turnPage(90)} disabled={!sheet} aria-label="Turn the page right" title="Turn the page right (a quarter turn)"><RotateCw size={15} /></button>
           </div>
         </div>
 
@@ -2497,7 +2530,7 @@ export function TakeoffWorkspace(props: {
           }}
         >
           {sheet && W && H ? (
-            <div className="to-stage" style={{ width: W, height: H, transform: `translate(${view.x}px, ${view.y}px) scale(${z})` }}>
+            <div className={`to-stage${rot ? ` r${rot}` : ""}`} style={{ width: W, height: H, transform: `translate(${view.x}px, ${view.y}px) scale(${z})${stageTurn}` }}>
               <canvas ref={canvasRef} style={{ width: W, height: H }} />
               <svg className="to-svg" viewBox={`0 0 ${W} ${H}`} width={W} height={H}>
                 <defs>
@@ -2777,7 +2810,7 @@ export function TakeoffWorkspace(props: {
           )}
 
           {liveLabel && hover ? (
-            <div className="to-live" style={{ left: hover[0] * z + view.x + 14, top: hover[1] * z + view.y + 14 }}>
+            <div className="to-live" style={{ left: toDisp(hover)[0] * z + view.x + 14, top: toDisp(hover)[1] * z + view.y + 14 }}>
               {liveLabel}
             </div>
           ) : null}
@@ -2834,6 +2867,8 @@ export function TakeoffWorkspace(props: {
                 setDraft([]);
               }}
               onNudge={ovlNudge}
+              rot={overlay?.rot ?? 0}
+              onTurn={ovlTurn}
               onDone={ovlDone}
               onTraceLower={() => {
                 if (!overlay) return;
@@ -3499,7 +3534,7 @@ function ItemEditor({ draft, fromPreset, used, areas, onCancel, onSave, onDelete
             <label className="field">
               <span className="label">Roof pitch</span>
               <select className="select sm" value={d.pitch ?? ""} onChange={(e) => set({ pitch: numOrNull(e.target.value) })}>
-                {[3, 4, 5, 6, 7, 8, 9, 10, 12].map((r) => <option key={r} value={r}>{r}/12</option>)}
+                {pitchChoices(d.pitch).map((r) => <option key={r} value={r}>{r}/12</option>)}
               </select>
             </label>
           ) : null}
@@ -3515,7 +3550,7 @@ function ItemEditor({ draft, fromPreset, used, areas, onCancel, onSave, onDelete
               <span className="label">Slope</span>
               <select className="select sm" value={d.pitch ?? ""} onChange={(e) => set({ pitch: numOrNull(e.target.value) })}>
                 <option value="">Flat</option>
-                {[2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((r) => <option key={r} value={r}>{r}/12 pitch (× {num(pitchFactor(r), 3)})</option>)}
+                {pitchChoices(d.pitch).map((r) => <option key={r} value={r}>{r}/12 pitch (× {num(pitchFactor(r), 3)})</option>)}
               </select>
             </label>
           ) : null}

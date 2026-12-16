@@ -16,6 +16,8 @@ export type TSheet = {
   sort: number;
   /** Left out (0133): "cover" / "site" aren't read; electrical, HVAC, plumbing... are tucked away too. */
   skip?: string | null;
+  /** Turned on screen (0170): 0, 90, 180 or 270 degrees clockwise. Shapes stay in the page's own points. */
+  rotation?: number | null;
 };
 
 export type TItem = {
@@ -125,6 +127,10 @@ export function polylineLength(p: Pt[]): number {
 }
 
 export const pitchFactor = (rise: number | null | undefined) => (rise && rise > 0 ? Math.sqrt(1 + (rise / 12) ** 2) : 1);
+/** Roof pitches to pick from: 1/12 up to 18/12 (Dec 16 2026), plus any other pitch already set (7.5/12, from the plans...). */
+export const PITCH_MAX = 18;
+export const pitchChoices = (...have: (number | null | undefined)[]): number[] =>
+  [...new Set([...Array.from({ length: PITCH_MAX }, (_, i) => i + 1), ...have.filter((x): x is number => typeof x === "number" && x > 0)])].sort((a, b) => a - b);
 
 /**
  * A gable-shaped wall (an attic demising wall between a conditioned attic and a vented porch or garage

@@ -14,7 +14,7 @@ const pdfjs = () =>
     return m;
   }));
 
-export function PaintedSheet({ url, page, faces, openings, title }: { url: string; page: number; faces: PaintFace[]; openings: PaintOpening[]; title: string }) {
+export function PaintedSheet({ url, page, faces, openings, title, rotation = 0 }: { url: string; page: number; faces: PaintFace[]; openings: PaintOpening[]; title: string; rotation?: number | null }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [err, setErr] = useState<string | null>(null);
   // The painted part of the sheet, with a margin (PDF points).
@@ -52,9 +52,24 @@ export function PaintedSheet({ url, page, faces, openings, title }: { url: strin
   }, [url, page, bx, by, bw, bh]);
 
   const id = `cut-${title.replace(/[^a-z0-9]/gi, "")}-${page}`;
+  // A page turned on the takeoff screen (0170) shows turned here too.
+  const rot = ((Math.round(Number(rotation ?? 0) / 90) * 90) % 360 + 360) % 360;
+  const quarter = rot === 90 || rot === 270;
+  const turn: React.CSSProperties | undefined = rot
+    ? {
+        position: "absolute",
+        width: quarter ? `${(bw / bh) * 100}%` : "100%",
+        height: quarter ? `${(bh / bw) * 100}%` : "100%",
+        left: rot === 270 ? 0 : "100%",
+        top: rot === 90 ? 0 : "100%",
+        transformOrigin: "0 0",
+        transform: `rotate(${rot}deg)`,
+      }
+    : undefined;
   return (
     <figure className="pp-fig">
-      <div className="pp-stage" style={{ aspectRatio: `${bw} / ${bh}` }}>
+      <div className="pp-stage" style={{ aspectRatio: quarter ? `${bh} / ${bw}` : `${bw} / ${bh}` }}>
+        <div className="pp-turn" style={turn}>
         <canvas ref={ref} />
         <svg viewBox={`${bx} ${by} ${bw} ${bh}`} preserveAspectRatio="none" aria-hidden="true">
           <defs>
@@ -69,6 +84,7 @@ export function PaintedSheet({ url, page, faces, openings, title }: { url: strin
             ))}
           </g>
         </svg>
+        </div>
       </div>
       <figcaption>{err ? `${title}: ${err}` : title}</figcaption>
     </figure>

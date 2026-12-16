@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ClipboardPaste, Copy, Layers, RotateCcw, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ClipboardPaste, Copy, Layers, RotateCcw, RotateCw, Trash2, X } from "lucide-react";
 import { num } from "@/lib/takeoff/calc";
 
 // Overlay (0135, redone Dec 2026): trace a perimeter on ANY sheet, Copy it, open any other sheet, Paste it and drag
@@ -31,6 +31,9 @@ export function OverlayPanel(p: {
   onPaste: () => void;
   onRetrace: () => void;
   onNudge: (x: number, y: number, fine: boolean) => void;
+  /** How far it's turned (degrees, clockwise), and turning it: by some degrees, or to an angle. */
+  rot: number;
+  onTurn: (by: number, to?: number) => void;
   onDone: () => void;
   onTraceLower: () => void;
   onMoveAgain: () => void;
@@ -94,7 +97,7 @@ export function OverlayPanel(p: {
         <>
           <span className="small">
             <b>Drag the purple shape</b> into place: line up an outside corner (and the stairs, between floors). The arrows (or arrow keys) nudge it a foot;
-            hold Shift for an inch.
+            hold Shift for an inch. Plans drawn turned? <b>Turn it</b> below (or the [ and ] keys), or type the angle.
           </span>
           <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <div className="to-ovl-nudge" role="group" aria-label="Nudge">
@@ -105,6 +108,16 @@ export function OverlayPanel(p: {
             </div>
             <span className="grow" />
             <button type="button" className="btn sm" onClick={p.onDone}><Check size={14} /> Done</button>
+          </div>
+          <div className="row" style={{ gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <span className="tiny faint">Turn it:</span>
+            <div className="to-ovl-nudge to-ovl-turn" role="group" aria-label="Turn">
+              <button type="button" onClick={() => p.onTurn(-90)} aria-label="Turn a quarter turn left" title="A quarter turn left ( { )"><RotateCcw size={15} /><i>90</i></button>
+              <button type="button" onClick={(e) => p.onTurn(e.shiftKey ? -0.25 : -1)} aria-label="Turn 1 degree left" title="1° left ( [ ), Shift for ¼°"><RotateCcw size={13} /><i>1°</i></button>
+              <button type="button" onClick={(e) => p.onTurn(e.shiftKey ? 0.25 : 1)} aria-label="Turn 1 degree right" title="1° right ( ] ), Shift for ¼°"><RotateCw size={13} /><i>1°</i></button>
+              <button type="button" onClick={() => p.onTurn(90)} aria-label="Turn a quarter turn right" title="A quarter turn right ( } )"><RotateCw size={15} /><i>90</i></button>
+            </div>
+            <TurnBox rot={p.rot} onTurn={p.onTurn} />
           </div>
         </>
       ) : null}
@@ -163,5 +176,30 @@ export function OverlayPanel(p: {
         </>
       ) : null}
     </div>
+  );
+}
+
+/** The overlay's angle: shows how far it's turned; type an exact angle (degrees, clockwise). */
+function TurnBox({ rot, onTurn }: { rot: number; onTurn: (by: number, to?: number) => void }) {
+  const [t, setT] = useState<string | null>(null);
+  const shown = rot > 180 ? rot - 360 : rot;
+  return (
+    <label className="to-ovl-angle" title="Type an angle: positive turns it right (clockwise), negative left">
+      <input
+        className="input sm"
+        inputMode="decimal"
+        aria-label="Angle in degrees"
+        value={t ?? String(Math.round(shown * 100) / 100)}
+        onFocus={(e) => { setT(String(Math.round(shown * 100) / 100)); e.currentTarget.select(); }}
+        onChange={(e) => {
+          setT(e.target.value);
+          const n = Number(e.target.value.replace(/[°\s]/g, ""));
+          if (e.target.value.trim() !== "" && e.target.value.trim() !== "-" && Number.isFinite(n)) onTurn(0, n);
+        }}
+        onBlur={() => setT(null)}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); }}
+      />
+      <i>°</i>
+    </label>
   );
 }

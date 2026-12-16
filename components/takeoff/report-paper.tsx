@@ -198,7 +198,7 @@ function Visuals({ v, customer }: { v: ReportView; customer?: boolean }) {
               : "Every surface in this takeoff, shown on the house's exterior elevations in the takeoff's colors (windows and doors cut out). For illustration: quantities come from the plans above."}
           </p>
           {v.painted.map(({ sh, faces, openings, url }) =>
-            url ? <PaintedSheet key={sh.id} url={url} page={sh.page} faces={faces} openings={openings} title={sh.name || `Page ${sh.page}`} /> : null,
+            url ? <PaintedSheet key={sh.id} url={url} page={sh.page} faces={faces} openings={openings} title={sh.name || `Page ${sh.page}`} rotation={sh.rotation} /> : null,
           )}
           <div className="env3d-legend">
             {[...new Set(v.painted.flatMap((x) => x.faces.map((f) => f.assembly)))].map((k) => (

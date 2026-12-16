@@ -5,7 +5,7 @@ import { Check, LoaderCircle, RotateCcw, Sparkles, X } from "lucide-react";
 import { prescanSheet, saveScan } from "@/app/(app)/takeoff/prescan-actions";
 import { mergeScans, type ScanResult, type SheetScan } from "@/lib/takeoff/prescan";
 import { defaultAnswers, proposeItems, type Answers, type Proposed } from "@/lib/takeoff/prescan-plan";
-import { MATERIALS, readScale, type TItem, type TSheet } from "@/lib/takeoff/calc";
+import { MATERIALS, pitchChoices, readScale, type TItem, type TSheet } from "@/lib/takeoff/calc";
 import { TEAM_PITCH, TRACE_TIPS } from "@/lib/takeoff/guide";
 
 type Snap = (s: TSheet) => Promise<{ images: string[]; text: string }>;
@@ -179,7 +179,7 @@ export function PrescanDialog({
                 <label className="field" style={{ maxWidth: 200 }}>
                   <span className="label">Roof pitch</span>
                   <select className="select sm" value={answers.pitch ?? TEAM_PITCH} onChange={(e) => set({ pitch: Number(e.target.value) })}>
-                    {[...new Set([...merged.pitches.map((p) => p.rise), 3, 4, 5, 6, 7, 8, 9, 10, 12])].sort((a, b) => a - b).map((r) => (
+                    {pitchChoices(...merged.pitches.map((p) => p.rise), answers.pitch).map((r) => (
                       <option key={r} value={r}>
                         {r}/12{merged.pitches.some((p) => p.rise === r) ? " (plans)" : r === TEAM_PITCH ? " = 10/10 (team default)" : ""}
                       </option>

@@ -7,6 +7,7 @@ import {
   FACE_LABEL, KINDS, KIND_LABEL, OPENING_PRESETS, PANELS, SHAPES, cleanQuick, facesOf, panelFactor, place, quickAreas, quickBoardFeet, quickItems, roofFace,
   type FaceKey, type OpeningKind, type QuickBid, type QuickFoam, type QuickPart, type QuickShape, type QuickZone,
 } from "@/lib/takeoff/quick";
+import { pitchChoices } from "@/lib/takeoff/calc";
 import { clearDraft, draftKey, draftTime, readDraft, writeDraft, type QuickDraft } from "@/lib/takeoff/quick-draft";
 import { saveQuickBid } from "@/app/(app)/takeoff/quick-actions";
 import { EnvelopeReport } from "@/components/takeoff/envelope-report";
@@ -343,7 +344,7 @@ export function QuickBidForm({ id, initial, info, customers, ops, lead, then, ca
                   <label className="field" htmlFor="qb-p">
                     <span className="label">Roof pitch</span>
                     <select id="qb-p" className="select" value={q.pitch} onChange={(e) => set({ pitch: Number(e.target.value) })}>
-                      {[0.5, ...Array.from({ length: 16 }, (_, i) => i + 1)].map((p) => <option key={p} value={p}>{p}/12</option>)}
+                      {pitchChoices(0.5, q.pitch).map((p) => <option key={p} value={p}>{p}/12</option>)}
                     </select>
                   </label>
                 </>
