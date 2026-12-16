@@ -23,11 +23,52 @@ export function BattsTab({ book, canEdit, areas = [], categories = [] }: { book:
   const brand = useSave();
   const skus = (r: number) => batts.filter((b) => Number(b.r_value) === r);
   const save = useSave();
-  const [lab, setLab] = useState<Record<string, { l: string; st: string }>>(() => Object.fromEntries(rates.map((r) => [r.id, { l: s(r.labor_sqft), st: s(r.staple_sqft) }])));
+  // Material $/sq ft per R-value (Dec 16 2026): kraft-faced (KFT) and unfaced (UNF). Typed once, it fills every SKU's
+  // cost per bag from its sq ft per bag. Shown as the price the SKUs already share (blank when they differ).
+  const atR = (r: number, faced: boolean) => allBatts.filter((b) => Number(b.r_value) === r && (b.facing === "faced") === faced);
+  const psfOf = (list: HubProduct[]) => {
+    const v = list.map((b) => { const c = stockCost(b); return c !== null && b.sqft_per_unit ? c / b.sqft_per_unit : null; }).filter((x): x is number => x !== null);
+    if (!v.length) return "";
+    const lo = Math.min(...v);
+    const hi = Math.max(...v);
+    return hi - lo < 0.0015 ? String(Math.round(((lo + hi) / 2) * 10000) / 10000) : "";
+  };
+  type Row = { l: string; st: string; kft: string; unf: string };
+  const start = (r: (typeof rates)[number]): Row => ({ l: s(r.labor_sqft), st: s(r.staple_sqft), kft: psfOf(atR(r.r_value, true)), unf: psfOf(atR(r.r_value, false)) });
+  const [lab, setLab] = useState<Record<string, Row>>(() => Object.fromEntries(rates.map((r) => [r.id, start(r)])));
+  const setCell = (id: string, k: keyof Row, v: string) => setLab((x) => ({ ...x, [id]: { ...x[id], [k]: v } }));
   const [newR, setNewR] = useState("");
   const firstWith = rates.find((r) => skus(r.r_value).length)?.r_value ?? rates[0]?.r_value ?? null;
   const [pick, setPick] = useState<number | null>(firstWith);
   const changed = rates.filter((r) => lab[r.id] && (lab[r.id].l !== s(r.labor_sqft) || lab[r.id].st !== s(r.staple_sqft)));
+  const matChanged = rates.filter((r) => lab[r.id] && (lab[r.id].kft !== start(r).kft || lab[r.id].unf !== start(r).unf));
+  const anyChange = changed.length + matChanged.length;
+  /** Labor rows, then every SKU's cost per bag = its material $/sq ft x its sq ft per bag. */
+  const saveAll = async () => {
+    if (changed.length) {
+      const r = await saveRates(changed.map((x) => ({ id: x.id, labor_sqft: lab[x.id].l, staple_sqft: lab[x.id].st })));
+      if (!r.ok) return r;
+    }
+    const rows: { id: string; cost: string; buy_cost: string }[] = [];
+    let filled = 0;
+    for (const x of matChanged) {
+      for (const [faced, typed] of [[true, lab[x.id].kft], [false, lab[x.id].unf]] as const) {
+        const psf = num(typed);
+        if (psf === null || typed === start(x)[faced ? "kft" : "unf"]) continue;
+        for (const b of atR(x.r_value, faced)) {
+          if (!b.sqft_per_unit) continue;
+          const cost = String(Math.round(psf * b.sqft_per_unit * 100) / 100);
+          rows.push({ id: b.id, cost, buy_cost: cost });
+          filled++;
+        }
+      }
+    }
+    for (let i = 0; i < rows.length; i += 200) {
+      const r = await saveQuick(rows.slice(i, i + 200));
+      if (!r.ok) return r;
+    }
+    return { ok: true as const, note: `Saved.${filled ? ` ${filled} SKU${filled === 1 ? "" : "s"} got a cost per bag from your price per sq ft.` : ""}` };
+  };
   const orphan = batts.filter((b) => !rates.some((r) => r.r_value === Number(b.r_value)));
 
   return (
@@ -60,13 +101,19 @@ export function BattsTab({ book, canEdit, areas = [], categories = [] }: { book:
         </section>
       ) : null}
       <section className="card col" style={{ gap: 10 }}>
+        <div className="col" style={{ gap: 2 }}>
+          <b>Batt prices by R-value</b>
+          <span className="tiny faint">Type your material price per square foot for kraft-faced (KFT) and unfaced (UNF) batts, your labor per square foot, and the face-staple add (kraft-faced only). Save, and every SKU&apos;s cost per bag fills in from its square feet per bag. You can still change any one SKU below.</span>
+        </div>
         <div className="tbl-wrap">
           <table className="table ch-table tbl-cards">
             <thead>
               <tr>
                 <th>R-value</th>
-                <th className="r">Friction fit $/sq ft</th>
-                <th className="r">Face staple add</th>
+                <th className="r">KFT material $/sq ft</th>
+                <th className="r">UNF material $/sq ft</th>
+                <th className="r">Labor $/sq ft</th>
+                <th className="r">Face staple add (KFT only)</th>
                 <th className="r">SKUs</th>
                 <th aria-label="Open" />
               </tr>
@@ -77,8 +124,10 @@ export function BattsTab({ book, canEdit, areas = [], categories = [] }: { book:
                 return (
                   <tr key={r.id} className={pick === r.r_value ? "on" : ""}>
                     <td><b>R-{r.r_value}</b></td>
-                    <td className="r">{canEdit ? <NumIn value={lab[r.id]?.l ?? ""} onChange={(v) => setLab((x) => ({ ...x, [r.id]: { ...x[r.id], l: v } }))} label={`R-${r.r_value} friction fit per sq ft`} pre="$" width={72} placeholder="–" /> : r.labor_sqft !== null ? m2(r.labor_sqft) : "–"}</td>
-                    <td className="r">{canEdit ? <NumIn value={lab[r.id]?.st ?? ""} onChange={(v) => setLab((x) => ({ ...x, [r.id]: { ...x[r.id], st: v } }))} label={`R-${r.r_value} face staple add per sq ft`} pre="+$" width={72} placeholder="–" /> : r.staple_sqft !== null ? `+${m2(r.staple_sqft)}` : "–"}</td>
+                    <td className="r" data-l="KFT material $/sq ft">{canEdit ? <NumIn value={lab[r.id]?.kft ?? ""} onChange={(v) => setCell(r.id, "kft", v)} label={`R-${r.r_value} kraft-faced material per sq ft`} pre="$" width={80} placeholder={atR(r.r_value, true).length ? "–" : "no KFT"} disabled={!atR(r.r_value, true).length} /> : lab[r.id]?.kft ? `$${lab[r.id].kft}` : "–"}</td>
+                    <td className="r" data-l="UNF material $/sq ft">{canEdit ? <NumIn value={lab[r.id]?.unf ?? ""} onChange={(v) => setCell(r.id, "unf", v)} label={`R-${r.r_value} unfaced material per sq ft`} pre="$" width={80} placeholder={atR(r.r_value, false).length ? "–" : "no UNF"} disabled={!atR(r.r_value, false).length} /> : lab[r.id]?.unf ? `$${lab[r.id].unf}` : "–"}</td>
+                    <td className="r" data-l="Labor $/sq ft">{canEdit ? <NumIn value={lab[r.id]?.l ?? ""} onChange={(v) => setCell(r.id, "l", v)} label={`R-${r.r_value} labor per sq ft`} pre="$" width={72} placeholder="–" /> : r.labor_sqft !== null ? m2(r.labor_sqft) : "–"}</td>
+                    <td className="r" data-l="Face staple add (KFT only)">{canEdit ? <NumIn value={lab[r.id]?.st ?? ""} onChange={(v) => setCell(r.id, "st", v)} label={`R-${r.r_value} face staple add per sq ft, kraft-faced only`} pre="+$" width={72} placeholder="–" /> : r.staple_sqft !== null ? `+${m2(r.staple_sqft)}` : "–"}</td>
                     <td className="r">{n || <span className="faint">add yours</span>}</td>
                     <td className="r">
                       <span className="row" style={{ gap: 4, justifyContent: "flex-end" }}>
@@ -98,8 +147,8 @@ export function BattsTab({ book, canEdit, areas = [], categories = [] }: { book:
         </div>
         {canEdit ? (
           <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
-            <button type="button" className="btn sm" disabled={save.pending || !changed.length} onClick={() => save.run(() => saveRates(changed.map((r) => ({ id: r.id, labor_sqft: lab[r.id].l, staple_sqft: lab[r.id].st }))), "Batt labor saved. Every SKU picked it up.")}>
-              Save batt labor{changed.length ? ` (${changed.length})` : ""}
+            <button type="button" className="btn sm" disabled={save.pending || !anyChange} onClick={() => save.run(saveAll, "Saved.")}>
+              {save.pending ? "Saving…" : `Save batt prices${anyChange ? ` (${new Set([...changed, ...matChanged].map((x) => x.id)).size} R-value${new Set([...changed, ...matChanged].map((x) => x.id)).size === 1 ? "" : "s"})` : ""}`}
             </button>
             <span className="row" style={{ gap: 6, alignItems: "center" }}>
               <NumIn value={newR} onChange={setNewR} label="New R-value" pre="R-" width={56} placeholder="25" />
@@ -116,7 +165,7 @@ export function BattsTab({ book, canEdit, areas = [], categories = [] }: { book:
             .filter((m) => m.on.some((b) => Number(b.r_value) === pick))
             .map((m) => {
               const list = skus(pick).filter((b) => battMaker(b.name) === m.k);
-              return <SkuTable key={`${pick}-${m.k}-${list.map((b) => b.id).join()}`} r={pick} maker={battMakerLabel(m.k)} items={list} book={book} canEdit={canEdit} areas={areas} categories={categories} />;
+              return <SkuTable key={`${pick}-${m.k}-${list.map((b) => `${b.id}:${stockCost(b)}:${b.sqft_per_unit}`).join()}`} r={pick} maker={battMakerLabel(m.k)} items={list} book={book} canEdit={canEdit} areas={areas} categories={categories} />;
             })
         : null}
       {orphan.length ? (
