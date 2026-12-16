@@ -4,7 +4,7 @@ import { requireOps, locationsOf } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { loadRigs } from "@/lib/ops/jobs-server";
 import { loadProducts } from "@/lib/ops/quotes";
-import { ISO_MAKERS, STOCK_COLS, lotText, qtyText, stockItems, totals, type Place, type StockRow } from "@/lib/ops/stock";
+import { STOCK_COLS, foamGroup, lotText, qtyText, stockItems, stockKeyOf, totals, type Place, type StockRow } from "@/lib/ops/stock";
 import type { CatalogItem } from "@/lib/ops/materials";
 import { dateShort, dateTime, orderNo } from "@/lib/format";
 import { unitsText } from "@/lib/ops/schedule";
@@ -39,12 +39,27 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
   ]);
   const catalog = new Map(((cat ?? []) as CatalogItem[]).map((c) => [c.sku.trim().toUpperCase(), c]));
   const items = stockItems(products, catalog);
-  const rows = (stockRows ?? []) as StockRow[];
+  // Foam is ISO, Open Cell, Closed Cell and Roofing Foam: no makers, lots or blends (Dec 16 2026). Empty rows aren't listed.
+  const rows = ((stockRows ?? []) as StockRow[])
+    .filter((r) => Number(r.qty) !== 0)
+    .map((r) => {
+      const g = foamGroup(r.item_key, r.name);
+      return g ? { ...r, item_key: g.key, name: g.name, unit: "drum", maker: "", lot_no: "" } : r;
+    });
   const places: Place[] = [...locations.map((l) => ({ kind: "location" as const, id: l.id, name: l.name })), ...rigs.map((r) => ({ kind: "rig" as const, id: r.id, name: r.name, color: r.color }))];
   const placeName = (k: string | null, id: string | null) => places.find((p) => p.kind === k && p.id === id)?.name ?? (k === "rig" ? "a rig" : k === "location" ? "the shop" : "");
   const open = (orders ?? []) as OpenOrder[];
   const coming = new Map<string, number>();
-  for (const o of open) for (const i of o.items) if (i.sku) coming.set(i.sku.trim().toUpperCase(), (coming.get(i.sku.trim().toUpperCase()) ?? 0) + Number(i.qty));
+  for (const o of open)
+    for (const i of o.items) {
+      if (!i.sku) continue;
+      const k = stockKeyOf(i.sku, i.name);
+      coming.set(k, (coming.get(k) ?? 0) + Number(i.qty));
+    }
+  // Ordering foam that's low: the AMBIT item for the time of year (the order screen can switch the blend).
+  const winter = (() => { const m = Number(new Date().toLocaleDateString("en-US", { month: "numeric", timeZone: "America/Chicago" })); return m >= 11 || m <= 3; })();
+  const FOAM_ORDER: Record<string, string[]> = { "FOAM:ISO": ["ISO"], "FOAM:OC": winter ? ["AMB-SEAL-50-W", "AMB-SEAL-50"] : ["AMB-SEAL-50", "AMB-SEAL-50-W"], "FOAM:CC": winter ? ["AMB-TITE-20-W", "AMB-TITE-20"] : ["AMB-TITE-20", "AMB-TITE-20-W"], "FOAM:ROOF": ["AMB-ROOF-28"] };
+  const orderIdOf = (k: string) => (FOAM_ORDER[k] ?? []).map((sku) => catalog.get(sku)?.id).find(Boolean) ?? null;
   const tot = totals(rows);
   type Min = { item_key: string; product_id: string | null; name: string; unit: string; min_qty: number };
   const minList = (mins ?? []) as Min[];
@@ -55,7 +70,8 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
     const r = rows.find((x) => x.item_key === k);
     const i = items.find((x) => x.item_key === k);
     const m = minBy.get(k);
-    return { name: r?.name ?? i?.name ?? m?.name ?? k, unit: r?.unit ?? i?.unit ?? m?.unit ?? "each", product_id: r?.product_id ?? i?.product_id ?? m?.product_id ?? null };
+    const g = foamGroup(k);
+    return { name: g?.name ?? r?.name ?? i?.name ?? m?.name ?? k, unit: g ? "drum" : r?.unit ?? i?.unit ?? m?.unit ?? "each", product_id: (g ? orderIdOf(k) : null) ?? r?.product_id ?? i?.product_id ?? m?.product_id ?? null };
   };
   const low = keys
     .map((k) => ({ k, ...info(k), have: tot.get(k) ?? 0, coming: coming.get(k) ?? 0, min: minBy.get(k)?.min_qty ?? 0 }))
@@ -151,7 +167,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
                   <li key={r.id}>
                     <span className="grow col tight" style={{ minWidth: 0 }}>
                       <span className="small ellipsis">{r.name}</span>
-                      <span className="tiny faint ellipsis">{lotText(r)} · updated {dateShort(r.updated_at)}</span>
+                      <span className="tiny faint ellipsis">{[lotText(r), `updated ${dateShort(r.updated_at)}`].filter(Boolean).join(" · ")}</span>
                     </span>
                     <b className="stock-qty">{unitsText(r.qty, r.unit) ?? "0"}</b>
                     {dispatch ? (
@@ -204,27 +220,14 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
               <span className="label">What</span>
               <select className="select sm" name="item" required defaultValue="">
                 <option value="" disabled>Pick…</option>
-                {items.map((i) => <option key={i.item_key} value={JSON.stringify(i)}>{i.name}{i.foam === "iso" ? " (A side)" : i.foam === "resin" ? " (B side)" : ""}</option>)}
+                {items.map((i) => <option key={i.item_key} value={JSON.stringify(i)}>{i.name}{i.foam === "iso" ? " (A side, drums)" : i.foam === "resin" ? " (B side, drums)" : ""}</option>)}
               </select>
             </label>
           </div>
-          <div className="grid3">
-            <label className="field">
-              <span className="label">How many</span>
-              <input className="input sm" name="qty" inputMode="decimal" required placeholder="2 (or 0.5)" />
-            </label>
-            <label className="field">
-              <span className="label">ISO maker</span>
-              <select className="select sm" name="maker" defaultValue="Covestro">
-                {ISO_MAKERS.map((m) => <option key={m}>{m}</option>)}
-              </select>
-              <span className="tiny faint">Only for ISO</span>
-            </label>
-            <label className="field">
-              <span className="label">Lot # (on the drum)</span>
-              <input className="input sm" name="lot" maxLength={60} placeholder="Optional" />
-            </label>
-          </div>
+          <label className="field" style={{ maxWidth: 220 }}>
+            <span className="label">How many</span>
+            <input className="input sm" name="qty" inputMode="decimal" required placeholder="2 (or 0.5)" />
+          </label>
           <Submit className="btn sm" pendingText="Adding…">Add to stock</Submit>
         </form>
       ) : null}
@@ -254,8 +257,8 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
               <li key={m.id}>
                 <span className="tiny faint">{dateTime(m.at)}</span>
                 <span className="small">
-                  <b>{KIND[m.kind] ?? m.kind}</b> {unitsText(m.qty, m.unit)} {m.name}
-                  {m.maker || m.lot_no ? ` (${lotText(m)})` : ""}
+                  <b>{KIND[m.kind] ?? m.kind}</b> {unitsText(m.qty, foamGroup("", m.name) ? "drum" : m.unit)} {foamGroup("", m.name)?.name ?? m.name}
+                  {!foamGroup("", m.name) && (m.maker || m.lot_no) ? ` (${lotText(m)})` : ""}
                   {m.kind === "move" ? ` · ${placeName(m.from_kind, m.from_id)} → ${placeName(m.to_kind, m.to_id)}` : m.to_kind ? ` · into ${placeName(m.to_kind, m.to_id)}` : m.from_kind ? ` · out of ${placeName(m.from_kind, m.from_id)}` : ""}
                   {m.note ? ` · ${m.note}` : ""}
                   {m.by_name ? ` · ${m.by_name}` : ""}

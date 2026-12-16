@@ -68,7 +68,9 @@ function FoamCard({ p, book, open, onToggle, canEdit, areas, categories }: { p: 
     return { d, typed, def, labor, perSet, material, cost, price: priceAt(cost, live.margin) };
   });
   // The depths most bid (the rest open with Show all), plus any depth with its own labor.
-  const common = p.kind === "foam_oc" ? FOAM_COMMON.oc : FOAM_COMMON.cc;
+  // Roofing foam's chart is its coverage chart: square feet per set (and sets per 1,000 sq ft) at each thickness.
+  const roof = p.kind === "foam_roof";
+  const common = p.kind === "foam_oc" ? FOAM_COMMON.oc : p.kind === "foam_roof" ? FOAM_COMMON.roof : FOAM_COMMON.cc;
   const shown = all ? rows : rows.filter((r) => common.some((d) => Math.abs(d - r.d.depth_in) < 0.001) || r.typed !== null);
   const sample = foamLaborSqft({ depths: [] }, live.lp, 3.5);
   const changed = depths.filter((d) => (own[d.id] ?? "") !== s(d.labor_sqft));
@@ -166,6 +168,7 @@ function FoamCard({ p, book, open, onToggle, canEdit, areas, categories }: { p: 
                   <th>Depth</th>
                   <th>R-value</th>
                   <th className="r">Sq ft per set</th>
+                  {roof ? <th className="r">Sets per 1,000 sq ft</th> : null}
                   <th className="r">Labor $/sq ft</th>
                   <th className="r">Material $/sq ft (+{f.waste_pct || 0}%)</th>
                   <th className="r">Cost $/sq ft</th>
@@ -179,6 +182,7 @@ function FoamCard({ p, book, open, onToggle, canEdit, areas, categories }: { p: 
                     <td><b>{inch(r.d.depth_in)}</b></td>
                     <td data-l="R-value">{r.d.r_value !== null ? `R-${r.d.r_value}` : "–"}</td>
                     <td className="r" data-l="Sq ft per set">{r.perSet ? int(r.perSet) : "–"}</td>
+                    {roof ? <td className="r" data-l="Sets per 1,000 sq ft">{r.perSet ? (1000 / r.perSet).toFixed(2) : "–"}</td> : null}
                     <td className="r" data-l={r.typed !== null ? "Labor $/sq ft (yours)" : "Labor $/sq ft"}>
                       {canEdit && (r.typed !== null || editing[r.d.id]) ? (
                         <span className="ch-labor">

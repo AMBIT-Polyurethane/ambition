@@ -11,10 +11,15 @@ export function MaterialList({ title, needs, staff }: { title: string; needs: Ne
   const router = useRouter();
   const [qty, setQty] = useState<Record<string, number>>(Object.fromEntries(needs.rows.map((r) => [r.product_id, r.qty])));
   const set = (id: string, v: number) => setQty((q) => ({ ...q, [id]: Math.max(0, Math.min(9999, Math.round(v))) }));
+  // Foam resin: Winter or Summer is picked here, on the order only (Dec 16 2026).
+  const [blend, setBlend] = useState<Record<string, string>>({});
   const count = Object.values(qty).filter((v) => v > 0).length;
   const order = () => {
     const cart = readCart();
-    for (const [id, n] of Object.entries(qty)) if (n > 0) cart[id] = (cart[id] ?? 0) + n;
+    for (const [id, n] of Object.entries(qty)) {
+      const to = blend[id] ?? id;
+      if (n > 0) cart[to] = (cart[to] ?? 0) + n;
+    }
     writeCart(cart);
     router.push("/order");
   };
@@ -29,8 +34,18 @@ export function MaterialList({ title, needs, staff }: { title: string; needs: Ne
           {needs.rows.map((r) => (
             <div key={r.key} className="item mat-row">
               <div className="grow" style={{ minWidth: 0 }}>
-                <div className="t ellipsis">{r.name}</div>
-                <div className="s ellipsis">{r.sku} · needs {r.exact.toLocaleString("en-US", { maximumFractionDigits: 2 })} · {r.why}</div>
+                <div className="t ellipsis">{r.blends ? r.blends.find((b) => b.product_id === (blend[r.product_id] ?? r.product_id))?.name ?? r.name : r.name}</div>
+                {r.blends ? (
+                  <div className="seg sm mat-blend" role="radiogroup" aria-label="Blend">
+                    {r.blends.map((b) => {
+                      const on = (blend[r.product_id] ?? r.product_id) === b.product_id;
+                      return (
+                        <button key={b.product_id} type="button" role="radio" aria-checked={on} className={on ? "on" : ""} onClick={() => setBlend((x) => ({ ...x, [r.product_id]: b.product_id }))}>{b.label}</button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+                <div className="s ellipsis">{r.blends ? r.blends.find((b) => b.product_id === (blend[r.product_id] ?? r.product_id))?.sku ?? r.sku : r.sku} · needs {r.exact.toLocaleString("en-US", { maximumFractionDigits: 2 })} · {r.why}</div>
               </div>
               <div className="mat-qty" role="group" aria-label={`How many ${r.name}`}>
                 <button type="button" onClick={() => set(r.product_id, (qty[r.product_id] ?? 0) - 1)} aria-label="One less"><Minus size={15} /></button>

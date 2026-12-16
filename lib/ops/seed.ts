@@ -39,11 +39,13 @@ const ISO_LB = 500;
 /** Resin drum weights from AMBIT invoices: AMBI-SEAL 5.0 450 lb, AMBI-TITE 204 HFO 475 lb (editable). */
 const resinLb = (sku: string) => (/^AMB-SEAL/i.test(sku) ? 450 : 475);
 
-const FOAM_LINES: { re: RegExp; kind: string; label: string; always: boolean }[] = [
-  { re: /^AMB-SEAL/i, kind: "foam_oc", label: "open cell", always: true },
-  { re: /^AMB-TITE/i, kind: "foam_cc", label: "closed cell", always: true },
-  { re: /^AMB-ROOF/i, kind: "foam_roof", label: "roofing foam", always: false },
-  { re: /^AMB-JACK/i, kind: "foam_other", label: "spray foam", always: false },
+// One product per foam line (Dec 16 2026): contractors bid and stock "Open Cell" and "Closed Cell", never Winter vs
+// Summer. Both blends' SKUs stay on the product (ambit_skus) so the AMBIT order can still pick one.
+const FOAM_LINES: { re: RegExp; kind: string; label: string; name: string; always: boolean }[] = [
+  { re: /^AMB-SEAL/i, kind: "foam_oc", label: "open cell", name: "Open Cell (AMBI-SEAL 5.0)", always: true },
+  { re: /^AMB-TITE/i, kind: "foam_cc", label: "closed cell", name: "Closed Cell (AMBI-TITE 204 HFO)", always: true },
+  { re: /^AMB-ROOF-28/i, kind: "foam_roof", label: "roofing foam", name: "Roofing Foam (AMBI-ROOF 2.8)", always: true },
+  { re: /^AMB-JACK/i, kind: "foam_other", label: "spray foam", name: "AMBI-JACK 4.0", always: false },
 ];
 
 const isBlown = (n: string) => /jet ?stream|climate ?pro|blow|loose.?fill|\bL77\b/i.test(n);
@@ -90,27 +92,29 @@ export async function starterProducts(supabase: SupabaseClient, companyId: strin
 
   // Spray foam: one set = 1 ISO drum + 1 drum of the resin.
   const isoSku = rows.find((r) => /^ISO$/i.test(r.sku))?.sku ?? "ISO";
-  for (const r of rows.filter((x) => /^AMB-(SEAL|TITE|ROOF|JACK)/i.test(x.sku) && /^drums?$/i.test(x.unit))) {
-    const line = FOAM_LINES.find((l) => l.re.test(r.sku))!;
-    const resin = prices.sku[key(r.sku)];
-    const iso = prices.iso[key(r.sku)];
-    if (!line.always && !resin) continue;
-    const cost = resin && iso ? Math.round((resin.price + iso.price) * 100) / 100 : null;
-    const newer = resin && iso ? (Date.parse(resin.on) >= Date.parse(iso.on) ? resin : iso) : null;
-    const season = /-W$/i.test(r.sku) || /\bwinter\b/i.test(r.name) ? "Winter" : /\bsummer\b/i.test(r.name) || rows.some((x) => x.sku.toUpperCase() === `${r.sku.toUpperCase()}-W`) ? "Summer" : null;
-    const name = r.name.replace(/\s*\((summer|winter)\)/i, "").replace(/\s+Spray Foam\b/i, "").replace(/\s+Resin\b.*$/i, "").trim();
+  for (const line of FOAM_LINES) {
+    // Summer first, then Winter: the AMBIT order starts on the blend for the time of year.
+    const blends = rows.filter((x) => line.re.test(x.sku) && /^drums?$/i.test(x.unit)).sort((a, b) => a.sku.localeCompare(b.sku));
+    if (!blends.length) continue;
+    const priced = blends.map((r) => ({ r, resin: prices.sku[key(r.sku)], iso: prices.iso[key(r.sku)] }));
+    if (!line.always && !priced.some((x) => x.resin)) continue;
+    // The newest AMBIT invoice price of either blend.
+    const best = priced.filter((x) => x.resin && x.iso).sort((a, b) => Date.parse(b.resin!.on) - Date.parse(a.resin!.on))[0] ?? null;
+    const main = best?.r ?? blends[0];
+    const cost = best ? Math.round((best.resin!.price + best.iso!.price) * 100) / 100 : null;
+    const newer = best ? (Date.parse(best.resin!.on) >= Date.parse(best.iso!.on) ? best.resin! : best.iso!) : null;
     out.push({
-      product_id: r.id,
-      ambit_skus: [isoSku, r.sku],
+      product_id: main.id,
+      ambit_skus: [isoSku, ...blends.map((r) => r.sku)],
       kind: line.kind,
-      name: `${name}${season ? ` ${season}` : ""} set (${line.label})`,
-      sku: r.sku,
+      name: line.name,
+      sku: main.sku,
       unit: "set",
       cost,
       cost_source: cost !== null ? "ambit" : "manual",
       cost_note: newer ? note(newer) : "No AMBIT invoice price yet",
       yield_bf: line.kind === "foam_oc" ? YIELD_DEFAULTS.foam_oc : line.kind === "foam_cc" ? YIELD_DEFAULTS.foam_cc : line.kind === "foam_roof" ? YIELD_DEFAULTS.foam_roof : null,
-      lb_per_set: ISO_LB + resinLb(r.sku),
+      lb_per_set: ISO_LB + resinLb(main.sku),
       r_value: null,
       sqft_per_unit: null,
       waste_pct: DEFAULT_SETTINGS.waste_pct,

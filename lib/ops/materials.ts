@@ -13,7 +13,17 @@ export type NeedRow = {
   unit: string;
   exact: number; // what the work needs (sets, bags, each), before rounding
   qty: number; // whole units to order
-  why: string; // e.g. "1.45 sets of AMBI-SEAL 5.0 Summer set (open cell)"
+  why: string; // e.g. "1.45 sets of Open Cell (AMBI-SEAL 5.0)"
+  /** Foam resin: the other blends AMBIT makes (Summer / Winter). Only the order asks which one (Dec 16 2026). */
+  blends?: { product_id: string; sku: string; name: string; label: string }[];
+};
+
+/** "Winter" or "Summer" from an AMBIT resin's SKU or name. */
+export const blendLabel = (sku: string, name: string) => (/-W$/i.test(sku) || /winter/i.test(name) ? "Winter" : /summer/i.test(name) || /^AMB-(SEAL|TITE)/i.test(sku) ? "Summer" : name);
+/** Winter blends November through March, Summer the rest of the year. */
+const winterNow = () => {
+  const m = Number(new Date().toLocaleDateString("en-US", { month: "numeric", timeZone: "America/Chicago" }));
+  return m >= 11 || m <= 3;
 };
 
 export type Needs = { rows: NeedRow[]; elsewhere: { name: string; exact: number; unit: string }[]; missing: string[] };
@@ -46,9 +56,11 @@ export function materialNeeds(lines: QLine[], products: Map<string, QProduct>, c
     if (isFoamKind(p.kind)) {
       // A set is an ISO drum plus a drum of the resin; order whole sets.
       const sets = Math.ceil(units - 1e-9);
-      const [isoSku, resinSku] = p.ambit_skus.length >= 2 ? p.ambit_skus : ["ISO", p.sku ?? ""];
+      const [isoSku, ...resinSkus] = p.ambit_skus.length >= 2 ? p.ambit_skus : ["ISO", p.sku ?? ""];
       const iso = bySku(isoSku);
-      const resin = bySku(resinSku);
+      // A product with both blends: start on the one for the time of year; the order list can switch it.
+      const options = resinSkus.map(bySku).filter((x): x is CatalogItem => !!x);
+      const resin = (options.length > 1 ? options.find((c) => (blendLabel(c.sku, c.name) === "Winter") === winterNow()) : null) ?? options[0] ?? null;
       if (!resin) {
         if (p.product_id || p.ambit_skus.length) missing.push(p.name);
         else elsewhere.push({ name: p.name, exact: r2(units), unit: "set" });
@@ -56,6 +68,10 @@ export function materialNeeds(lines: QLine[], products: Map<string, QProduct>, c
       }
       const why = `${r2(units)} set${r2(units) === 1 ? "" : "s"} of ${p.name}`;
       add(resin, units, sets, why);
+      if (options.length > 1) {
+        const row = rows.get(resin.id);
+        if (row) row.blends = options.map((c) => ({ product_id: c.id, sku: c.sku, name: c.name, label: blendLabel(c.sku, c.name) }));
+      }
       if (iso) add(iso, units, sets, why);
       else missing.push(`ISO for ${p.name}`);
       continue;

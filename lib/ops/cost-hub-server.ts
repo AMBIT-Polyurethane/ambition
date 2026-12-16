@@ -127,22 +127,30 @@ export async function seedCostHub(supabase: SupabaseClient, companyId: string, o
     const foamRows = (foamCat ?? []) as { id: string; sku: string; unit: string }[];
     const isoSku = foamRows.find((c) => /^ISO$/i.test(c.sku))?.sku ?? "ISO";
     const resinOf = (oc: boolean) => foamRows.find((c) => (oc ? /^AMB-SEAL/i : /^AMB-TITE/i).test(c.sku) && !/-W$/i.test(c.sku) && /^drums?$/i.test(c.unit));
-    for (const kind of ["foam_oc", "foam_cc"] as const) {
-      if (!prods.some((p) => p.kind === kind)) {
-        const oc = kind === "foam_oc";
-        const resin = resinOf(oc);
+    // One product per foam line (Dec 16 2026): Open Cell, Closed Cell and Roofing Foam, each with every blend's SKU
+    // (Summer, then Winter) so only the AMBIT order asks which blend.
+    const blendsOf = (re: RegExp) => foamRows.filter((c) => re.test(c.sku) && /^drums?$/i.test(c.unit)).map((c) => c.sku).sort();
+    const LINES = [
+      { kind: "foam_oc", re: /^AMB-SEAL/i, name: "Open Cell (AMBI-SEAL 5.0)", fallback: "AMB-SEAL-50", yieldBf: o.yields?.oc ?? 16500, lb: 950 },
+      { kind: "foam_cc", re: /^AMB-TITE/i, name: "Closed Cell (AMBI-TITE 204 HFO)", fallback: "AMB-TITE-20", yieldBf: o.yields?.cc ?? 3700, lb: 975 },
+      { kind: "foam_roof", re: /^AMB-ROOF-28/i, name: "Roofing Foam (AMBI-ROOF 2.8)", fallback: "AMB-ROOF-28", yieldBf: 2800, lb: 975 },
+    ] as const;
+    for (const line of LINES) {
+      if (!prods.some((p) => p.kind === line.kind)) {
+        const blends = blendsOf(line.re);
+        const main = foamRows.find((c) => c.sku === blends[0]);
         await insert({
-          kind,
-          name: oc ? "AMBI-SEAL 5.0 set (open cell)" : "AMBI-TITE 204 HFO set (closed cell)",
-          sku: resin?.sku ?? (oc ? "AMB-SEAL-5.0" : "AMB-TITE-204"),
-          product_id: resin?.id ?? null,
-          ambit_skus: resin ? [isoSku, resin.sku] : [],
+          kind: line.kind,
+          name: line.name,
+          sku: main?.sku ?? line.fallback,
+          product_id: main?.id ?? null,
+          ambit_skus: blends.length ? [isoSku, ...blends] : [],
           unit: "set",
-          yield_bf: (oc ? o.yields?.oc : o.yields?.cc) ?? (oc ? 16500 : 3700),
-          lb_per_set: oc ? 950 : 975,
+          yield_bf: line.yieldBf,
+          lb_per_set: line.lb,
           waste_pct: WASTE_PCT,
           price_unit: "bf",
-          preset: kind,
+          preset: line.kind,
         });
       }
     }
@@ -159,8 +167,8 @@ export async function seedCostHub(supabase: SupabaseClient, companyId: string, o
         labor_unit: p.labor_unit ?? "set",
         margin_pct: p.margin_pct ?? marginDefault("foam"),
       });
-      if (p.kind !== "foam_oc" && p.kind !== "foam_cc") continue;
-      const rows = depthsFor(p.kind).map((d) => ({ company_id: companyId, product_id: p.id, depth_in: d, r_value: p.kind === "foam_oc" ? ocR(d) : ccR(d) }));
+      if (p.kind !== "foam_oc" && p.kind !== "foam_cc" && p.kind !== "foam_roof") continue;
+      const rows = depthsFor(p.kind).map((d) => ({ company_id: companyId, product_id: p.id, depth_in: d, r_value: p.kind === "foam_oc" ? ocR(d) : p.kind === "foam_roof" ? null : ccR(d) }));
       const { error } = await supabase.from("ops_cost_depths").upsert(rows, { onConflict: "product_id,depth_in", ignoreDuplicates: true });
       if (error) throw new Error(error.message);
     }

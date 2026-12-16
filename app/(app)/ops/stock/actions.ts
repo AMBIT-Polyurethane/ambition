@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { foamGroup } from "@/lib/ops/stock";
 import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 
@@ -36,13 +37,14 @@ export async function addStock(f: FormData) {
   if (!to) go(back(f), "err", "Pick the shop or rig.");
   if (!item.item_key) go(back(f), "err", "Pick what it is.");
   if (!(qty > 0)) go(back(f), "err", "Type how many (half a drum is 0.5).");
-  const maker = item.foam === "iso" ? s(f, "maker") : "";
+  // Foam goes in as ISO, Open Cell, Closed Cell or Roofing Foam with no maker or lot (Dec 16 2026).
+  const g = foamGroup(String(item.item_key), String(item.name ?? ""));
   const { error } = await supabase.rpc("ops_stock_add", {
     p_kind: to!.kind,
     p_place: to!.id,
-    p_item: { item_key: item.item_key, product_id: item.product_id ?? null, ops_product_id: item.ops_product_id ?? null, name: item.name, unit: item.unit },
-    p_maker: maker === "Other" ? "" : maker,
-    p_lot: s(f, "lot").slice(0, 60),
+    p_item: g ? { item_key: g.key, product_id: null, ops_product_id: null, name: g.name, unit: "drum" } : { item_key: item.item_key, product_id: item.product_id ?? null, ops_product_id: item.ops_product_id ?? null, name: item.name, unit: item.unit },
+    p_maker: "",
+    p_lot: g ? "" : s(f, "lot").slice(0, 60),
     p_qty: qty,
     p_note: s(f, "note").slice(0, 200) || null,
   });

@@ -7452,3 +7452,6 @@ body:has(.adc) { background: #f4f4f2; }
 .ch-makers { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
 .ch-maker { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--s2); }
 .ch-maker.off { opacity: 0.6; border-style: dashed; }
+/* Material order: Winter or Summer for a foam resin (Dec 16 2026). */
+.mat-blend { display: inline-grid; margin: 4px 0; max-width: 220px; }
+.mat-blend button { height: 30px; font-size: 12.5px; }

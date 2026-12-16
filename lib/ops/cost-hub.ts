@@ -130,11 +130,12 @@ export function ccR(d: number): number {
   return r > 10 ? Math.round(r) : Math.round(r * 10) / 10;
 }
 /** The depths shown before "Show all depths" (Jeremiah, Dec 4 2026). */
-export const FOAM_COMMON = { oc: [3, 3.5, 4, 5.5, 6, 8, 8.5, 9, 9.5], cc: [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5.5, 6] };
+export const FOAM_COMMON = { oc: [3, 3.5, 4, 5.5, 6, 8, 8.5, 9, 9.5], cc: [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5.5, 6], roof: [1, 1.5, 2, 2.5, 3] };
+/** The depths on a foam product's chart. Roofing foam (Dec 16 2026): 1/2" to 4" by the half inch, its coverage chart. */
 export const depthsFor = (kind: string) => {
-  const [a, b] = kind === "foam_oc" ? [3, 14] : [1, 12];
+  const [a, b, step] = kind === "foam_oc" ? [3, 14, 0.25] : kind === "foam_roof" ? [0.5, 4, 0.5] : [1, 12, 0.25];
   const out: number[] = [];
-  for (let d = a; d <= b + 1e-9; d += 0.25) out.push(Math.round(d * 100) / 100);
+  for (let d = a; d <= b + 1e-9; d += step) out.push(Math.round(d * 100) / 100);
   return out;
 };
 

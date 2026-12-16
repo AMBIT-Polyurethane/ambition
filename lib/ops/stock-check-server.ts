@@ -4,7 +4,7 @@ import { LINE_COLS, toLine } from "@/lib/ops/jobs-server";
 import { loadProducts } from "@/lib/ops/quotes";
 import { materialNeeds, type CatalogItem } from "@/lib/ops/materials";
 import type { QLine } from "@/lib/ops/quote-calc";
-import { STOCK_COLS, type CheckRow, type StockRow } from "@/lib/ops/stock";
+import { STOCK_COLS, foamGroup, stockKeyOf, type CheckRow, type StockRow } from "@/lib/ops/stock";
 import type { JobLine } from "@/lib/ops/schedule";
 
 // Does some scheduled work have what it needs? Foam in whole sets (an ISO and a resin drum each), bags.
@@ -40,14 +40,16 @@ export async function checkStock(
   const tripRigs = new Set(trips.map((t) => t.rig_id).filter(Boolean) as string[]);
   const coming = new Map<string, number>();
   type O = { id: string; order_no: number; scheduled_for: string | null; items: { product_id: string | null; sku: string | null; qty: number }[] };
-  for (const o of (orders ?? []) as O[]) for (const i of o.items) if (i.sku) coming.set(i.sku.trim().toUpperCase(), (coming.get(i.sku.trim().toUpperCase()) ?? 0) + Number(i.qty));
+  // Foam is compared as ISO, Open Cell, Closed Cell and Roofing Foam (Dec 16 2026): any blend or lot counts.
+  for (const o of (orders ?? []) as O[]) for (const i of o.items) if (i.sku) coming.set(stockKeyOf(i.sku), (coming.get(stockKeyOf(i.sku)) ?? 0) + Number(i.qty));
   const rows: CheckRow[] = needs.rows.map((n) => {
-    const key = n.sku.trim().toUpperCase();
-    const mine = stock.filter((s) => s.item_key === key);
+    const g = foamGroup(n.sku, n.name);
+    const key = g?.key ?? n.sku.trim().toUpperCase();
+    const mine = stock.filter((s) => stockKeyOf(s.item_key, s.name) === key);
     const onRig = mine.filter((s) => s.place_kind === "rig" && (opts.oneTrip ? tripRigs.has(s.place_id) : true)).reduce((a, s) => a + Number(s.qty), 0);
     const inShop = mine.filter((s) => s.place_kind === "location").reduce((a, s) => a + Number(s.qty), 0);
     const c = coming.get(key) ?? 0;
-    return { item_key: key, product_id: n.product_id, name: n.name, unit: n.unit, need: n.qty, exact: n.exact, onRig, inShop, coming: c, short: Math.max(0, Math.ceil(n.qty - onRig - inShop - c - 1e-9)), why: n.why };
+    return { item_key: key, product_id: n.product_id, name: g?.name ?? n.name, unit: g ? "drum" : n.unit, need: n.qty, exact: n.exact, onRig, inShop, coming: c, short: Math.max(0, Math.ceil(n.qty - onRig - inShop - c - 1e-9)), why: n.why };
   });
   return { rows, short: rows.filter((r) => r.short > 0), elsewhere: needs.elsewhere, missing: needs.missing, coming: coming.size };
 }
