@@ -224,8 +224,8 @@ export default async function RulesPage({ searchParams }: { searchParams: Promis
                     {!c.ok ? <span style={{ color: "var(--err-text)" }}> · failed</span> : null}
                   </span>
                   <span className="tiny faint">
-                    {c.input_tokens ? `${c.input_tokens.toLocaleString()} in / ${(c.output_tokens ?? 0).toLocaleString()} out · ` : ""}
-                    {c.cost_cents ? `${Number(c.cost_cents).toFixed(1)}¢ · ` : ""}
+                    {a.staff && c.input_tokens ? `${c.input_tokens.toLocaleString()} in / ${(c.output_tokens ?? 0).toLocaleString()} out · ` : ""}
+                    {a.staff && c.cost_cents ? `${Number(c.cost_cents).toFixed(1)}¢ · ` : ""}
                     {c.ms ? `${Math.round(c.ms / 1000)}s · ` : ""}
                     {c.rules ? `${c.rules} rules · ` : ""}
                     {dateTime(c.created_at)}

@@ -39,7 +39,7 @@ export async function prescanSheet(takeoffId: string, input: SheetInput): Promis
       description: "What this plan sheet says about insulation, roof pitch, wall heights, garage, porch and attic.",
       schema: SCAN_SCHEMA as unknown as Record<string, unknown>,
     });
-    return { ok: true, scan: cleanScan(data), cost: costCents(model, usage) };
+    return { ok: true, scan: cleanScan(data), cost: a.staff ? costCents(model, usage) : 0 };
   } catch (e) {
     return { ok: false, error: friendlyClaudeError(e) };
   }
@@ -51,7 +51,7 @@ export async function saveScan(takeoffId: string, scan: ScanResult): Promise<{ o
   if (!a || !UUID.test(takeoffId)) return { ok: false };
   const clean: ScanResult = {
     at: new Date().toISOString(),
-    cost_cents: Number(scan.cost_cents) || 0,
+    cost_cents: a.staff ? Number(scan.cost_cents) || 0 : 0,
     sheets: (scan.sheets ?? []).slice(0, 60).map((x) => ({ sheet_id: String(x.sheet_id).slice(0, 40), name: x.name ? String(x.name).slice(0, 80) : null, scan: cleanScan(x.scan) })),
   };
   const { error } = await a.supabase.from("takeoffs").update({ ai_scan: clean }).eq("id", takeoffId);

@@ -21,10 +21,13 @@ export function AiReadDialog({
   run,
   onStart,
   onClose,
+  staff = false,
 }: {
   sheets: SheetLite[];
   builder: string;
   run: RunState | null;
+  /** AMBIT staff see what a read cost; contractors never do (Dec 16 2026). */
+  staff?: boolean;
   onStart: (ids: string[], builder: string) => void;
   onClose: () => void;
 }) {
@@ -92,7 +95,7 @@ export function AiReadDialog({
                   ? "Checking the sheets against each other…"
                   : run.phase === "painting"
                     ? "Painting the envelope on the elevations…"
-                    : `Done. ${done} sheet${done === 1 ? "" : "s"} read${run.cost ? ` · ${cents(run.cost)}` : ""}.`}
+                    : `Done. ${done} sheet${done === 1 ? "" : "s"} read${staff && run.cost ? ` · ${cents(run.cost)}` : ""}.`}
             </div>
             <div className="ai-run">
               {sheets
@@ -206,7 +209,7 @@ export function AiSheetCard({
               {ai.rules.length > visibleRules.length ? <span className="tiny faint">Plus {ai.rules.length - visibleRules.length} of AMBIT&apos;s measuring rules.</span> : null}
             </div>
           ) : null}
-          <span className="tiny faint">{ai.model} · {new Date(ai.at).toLocaleString()}{ai.cost_cents ? ` · ${cents(ai.cost_cents)}` : ""}</span>
+          <span className="tiny faint">{ai.model} · {new Date(ai.at).toLocaleString()}{staff && ai.cost_cents ? ` · ${cents(ai.cost_cents)}` : ""}</span>
         </div>
       ) : null}
       <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>

@@ -3320,6 +3320,7 @@ export function TakeoffWorkspace(props: {
           run={aiRun}
           onStart={(ids, b) => void runAi(ids, b)}
           onClose={() => setAiOpen(false)}
+          staff={Boolean(props.staff)}
         />
       ) : null}
 

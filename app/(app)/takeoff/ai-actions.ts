@@ -182,7 +182,8 @@ export async function readSheetAi(takeoffId: string, input: ReadInput): Promise<
   }
   const read = cleanRead(raw, w, h);
   const cost = usage ? costCents(model, usage) : 0;
-  const ai: SheetAi = { v: 1, at: new Date().toISOString(), model, w, h, px_per_pt: pxPerPt, read, rules: rules.used, cost_cents: cost, correction: corr?.text ?? null };
+  // Contractors never see what a reading cost (Dec 16 2026); AMBIT's call log keeps the real cost.
+  const ai: SheetAi = { v: 1, at: new Date().toISOString(), model, w, h, px_per_pt: pxPerPt, read, rules: rules.used, cost_cents: a.staff ? cost : 0, correction: corr?.text ?? null };
   const { error } = await a.supabase.from("takeoff_sheets").update({ ai, ai_at: ai.at }).eq("id", sheet.id);
   await log(a, t, { sheet_id: sheet.id, sheet_name: name, kind, model, ok: !error, error: error?.message, usage, ms, rules: rules.used.length, result: read });
   if (error) return { ok: false, error: `The reading didn't save: ${error.message}` };
@@ -314,7 +315,7 @@ export async function readTileAi(takeoffId: string, input: TileInput): Promise<T
   }
   const read = cleanRead(raw, w, h);
   await log(a, t, { sheet_id: sheet.id, sheet_name: label, kind: corr ? "correct" : "read", model, ok: true, usage, ms, rules: rules.used.length, result: read });
-  return { ok: true, read, w, h, model, cost_cents: usage ? costCents(model, usage) : 0, rules: rules.used };
+  return { ok: true, read, w, h, model, cost_cents: a.staff && usage ? costCents(model, usage) : 0, rules: rules.used };
 }
 
 /** Saves a sheet's reading put together from its zoomed-in parts (checked again here), and keeps a correction. */
@@ -344,7 +345,7 @@ export async function saveSheetAi(
     px_per_pt: pxPerPt,
     read: cleanRead(ai.read, w, h),
     rules: Array.isArray(ai.rules) ? ai.rules.slice(0, 200) : [],
-    cost_cents: Math.max(0, Number(ai.cost_cents) || 0),
+    cost_cents: a.staff ? Math.max(0, Number(ai.cost_cents) || 0) : 0,
     correction: corr?.text ?? null,
     tiles: Math.max(1, Math.min(16, Math.round(Number(ai.tiles) || 1))),
   };
@@ -436,7 +437,7 @@ export async function reconcileAi(takeoffId: string): Promise<{ ok: true; ai: Ta
     model,
     reconcile: rec,
     checked: rec.discrepancies.map((d) => d.key).filter((k) => prevChecked.has(k)),
-    cost_cents: usage ? costCents(model, usage) : 0,
+    cost_cents: a.staff && usage ? costCents(model, usage) : 0,
     rules: rules.used.length,
   };
   const patch: Record<string, unknown> = { ai_read: ai };
@@ -579,7 +580,7 @@ export async function paintElevationAi(takeoffId: string, input: PaintInput): Pr
     }
   }
   const cost = usage ? costCents(model, usage) : 0;
-  const paint: SheetPaint = { v: 1, at: new Date().toISOString(), model, faces, openings, cost_cents: cost };
+  const paint: SheetPaint = { v: 1, at: new Date().toISOString(), model, faces, openings, cost_cents: a.staff ? cost : 0 };
   const { error } = await a.supabase.from("takeoff_sheets").update({ paint }).eq("id", sheet.id);
   await log(a, t, { sheet_id: sheet.id, sheet_name: name, kind: "paint", model, ok: !error, error: error?.message, usage, ms, result: { faces: faces.length, openings: openings.length } });
   if (error) return { ok: false, error: /paint/.test(error.message) ? "Painting the elevations needs database update 0135 first." : `The painting didn't save: ${error.message}` };
@@ -726,6 +727,6 @@ export async function garageCheckAi(takeoffId: string, input: GarageInput): Prom
     notes: (Array.isArray(x.notes) ? x.notes : []).map((n) => String(n).slice(0, 300)).slice(0, 10),
     w,
     h,
-    cost_cents: usage ? costCents(model, usage) : 0,
+    cost_cents: a.staff && usage ? costCents(model, usage) : 0,
   };
 }
