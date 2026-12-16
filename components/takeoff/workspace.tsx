@@ -235,7 +235,7 @@ const PRESETS: { label: string; item: Draft }[] = [
   { label: "Exterior walls", item: { assembly: "exterior_walls", name: "Exterior walls", kind: "linear", material: "open_cell", thickness_in: 5.5, height_ft: 9, area_code: "EW" } },
   { label: "Garage partition walls", item: { assembly: "garage_partition_walls", name: "Garage partition walls", kind: "linear", material: "fiberglass_batts", height_ft: 9, area_code: "EW" } },
   { label: "Knee walls", item: { assembly: "knee_walls", name: "Knee walls", kind: "linear", material: "open_cell", thickness_in: 5.5, height_ft: 4, area_code: "KW" } },
-  { label: "Attic demising wall", item: { assembly: "attic_demising_walls", name: "Attic demising wall", kind: "linear", material: "open_cell", thickness_in: 5.5, shape: "gable", pitch: TEAM_PITCH, area_code: "RL" } },
+  { label: "Attic demising wall", item: { assembly: "attic_demising_walls", name: "Attic demising wall", kind: "linear", material: "open_cell", thickness_in: 5.5, height_ft: 6, area_code: "DW" } },
   { label: "Gable (GA), on an elevation", item: { assembly: "gable", name: "Gable (GA)", kind: "area", material: "open_cell", thickness_in: 5.5, area_code: "GA" } },
   { label: "Garage gable (GGA), on an elevation", item: { assembly: "garage_gable", name: "Garage gable (GGA)", kind: "area", material: "open_cell", thickness_in: 5.5, area_code: "GGA" } },
   { label: "Gable or dormer wall", item: { assembly: "attic_gable_walls", name: "Gable & dormer walls", kind: "linear", material: "open_cell", thickness_in: 5.5, shape: "gable", pitch: TEAM_PITCH, area_code: "RL" } },
@@ -1842,8 +1842,8 @@ export function TakeoffWorkspace(props: {
       instance: x.instance || "garage",
       shape: x.assembly === "garage_roof_line" ? "polygon" : "line",
       points: x.points.map(([px, py]) => [Math.round(px * k * 10) / 10, Math.round(py * k * 10) / 10] as [number, number]),
-      height_ft: null,
-      pitch: x.pitch,
+      height_ft: x.height_ft ?? null,
+      pitch: x.assembly === "attic_demising_walls" ? null : x.pitch,
       source: "plan",
       note: `Garage check: ${x.note}`.slice(0, 240),
     }));
@@ -3494,7 +3494,7 @@ function ItemEditor({ draft, fromPreset, used, areas, onCancel, onSave, onDelete
             <span className="label">Wall shape</span>
             <div className="seg" role="radiogroup" aria-label="Wall shape">
               <button type="button" role="radio" aria-checked={d.shape !== "gable"} className={d.shape !== "gable" ? "on" : ""} onClick={() => set({ shape: null })}>Wall height</button>
-              <button type="button" role="radio" aria-checked={d.shape === "gable"} className={d.shape === "gable" ? "on" : ""} onClick={() => set({ shape: "gable", pitch: d.pitch ?? 6 })}>Gable (attic demising wall)</button>
+              <button type="button" role="radio" aria-checked={d.shape === "gable"} className={d.shape === "gable" ? "on" : ""} onClick={() => set({ shape: "gable", pitch: d.pitch ?? 6 })}>Gable (triangle from the pitch)</button>
             </div>
             {d.shape === "gable" ? <span className="tiny faint">Trace the bottom of the wall. Its height comes from the roof pitch: a triangle up to the ridge.</span> : null}
           </div>

@@ -75,8 +75,8 @@ export const ASSEMBLIES: Assembly[] = [
   },
   {
     key: "attic_demising_walls", n: 5, label: "Attic demising walls", between: "Encapsulated (sealed) attic ↔ vented attic", measure: "line", height: DEFAULT_HEIGHT.demising,
-    what: "Walls inside the attic that separate a spray-foamed sealed attic from vented attic space, such as over a porch or an unconditioned garage.",
-    material: "open_cell", thickness_in: 5.5, area_code: "RL", color: "#0891b2",
+    what: "Walls inside the attic that separate a spray-foamed sealed attic from vented attic space, such as over a porch or an unconditioned garage. A wall assembly: its length times its height (Jeremiah, Dec 16 2026), not a pitched gable.",
+    material: "open_cell", thickness_in: 5.5, area_code: "DW", color: "#0891b2",
   },
   {
     key: "attic_ceilings", n: 6, label: "Attic ceilings", between: "Conditioned space below ↔ vented attic above", measure: "area",
@@ -179,7 +179,8 @@ export const ASSEMBLIES: Assembly[] = [
 export const ELEVATION_KEYS: AssemblyKey[] = ["gable", "garage_gable"];
 
 /** Walls traced as a line along their base, sized as a triangle from the roof pitch. */
-export const GABLE_KEYS: AssemblyKey[] = ["attic_demising_walls", "attic_gable_walls"];
+/** Measured as a gable triangle from the roof pitch. Attic demising walls are walls (length × height), not gables (Dec 16 2026). */
+export const GABLE_KEYS: AssemblyKey[] = ["attic_gable_walls"];
 export const isGableKey = (k: string | null | undefined) => GABLE_KEYS.includes(k as AssemblyKey);
 
 export const ASSEMBLY_KEYS = ASSEMBLIES.map((a) => a.key) as AssemblyKey[];

@@ -188,11 +188,11 @@ export function setupPrompt(s: TakeoffSetup | null): string {
   if (s.attic === "roof_deck" && (s.garage_attic === "separate" || s.porch_attic === "separate")) {
     out.push(
       s.roof_plan === false
-        ? "- There is NO ROOF PLAN in this set: trace attic_demising_walls on the top floor plan, along the wall between the house and the garage or porch (it's the bottom of a gable-shaped wall in the attic)."
-        : "- Attic demising walls are traced on the ROOF PLAN, never on a floor plan: a line across the roof where the sealed house attic meets the vented garage or porch attic (over the wall that separates them). Give the roof's pitch there (rise per 12) in pitch, and 0 for height: the wall is a gable triangle under that roof.",
+        ? "- There is NO ROOF PLAN in this set: trace attic_demising_walls on the top floor plan, along the wall between the house and the garage or porch. It's a wall: give its height in the attic (feet), 6 ft when the plans don't say."
+        : "- Attic demising walls are traced on the ROOF PLAN, never on a floor plan: a line across the roof where the sealed house attic meets the vented garage or porch attic (over the wall that separates them). It's a wall assembly (length × height): give its height in the attic (feet), 6 ft when the plans don't say, and no pitch.",
     );
   }
-  if (s.roof_plan === false && s.pitch) out.push(`- Roof pitch: ${s.pitch}/12 (from the estimator; there's no roof plan). Use it for roof lines, sloped ceilings and demising gables unless a sheet shows a different pitch.`);
+  if (s.roof_plan === false && s.pitch) out.push(`- Roof pitch: ${s.pitch}/12 (from the estimator; there's no roof plan). Use it for roof lines, sloped ceilings and gable walls unless a sheet shows a different pitch.`);
   out.push(`- Insulation: walls ${insLabel(s.walls)}; floors ${insLabel(s.floors)}; ceilings/roof ${insLabel(s.ceilings)}.`);
   if (s.sound.on) {
     out.push(

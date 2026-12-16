@@ -619,7 +619,7 @@ export type GarageInput = {
   /** Pixels of the roof picture per PDF point. */
   px_per_pt: number;
 };
-export type GarageShape = { assembly: "attic_demising_walls" | "garage_roof_line" | "attic_gable_walls"; instance: string; points: [number, number][]; pitch: number | null; note: string };
+export type GarageShape = { assembly: "attic_demising_walls" | "garage_roof_line" | "attic_gable_walls"; instance: string; points: [number, number][]; pitch: number | null; height_ft?: number | null; note: string };
 export type GarageResult = { ok: true; found: boolean; where: string; outline: [number, number][]; shapes: GarageShape[]; notes: string[]; w: number; h: number; cost_cents: number } | { ok: false; error: string };
 
 /**
@@ -712,7 +712,8 @@ export async function garageCheckAi(takeoffId: string, input: GarageInput): Prom
       .map(([px, py]) => [Math.max(0, Math.min(w, px)), Math.max(0, Math.min(h, py))] as [number, number]);
     if (asm === "garage_roof_line" ? pts.length < 3 : pts.length < 2) continue;
     const pitch = Number(o.pitch);
-    shapes.push({ assembly: asm as GarageShape["assembly"], instance: String(o.instance ?? "garage").slice(0, 80), points: pts, pitch: Number.isFinite(pitch) && pitch >= 0.5 && pitch <= 30 ? pitch : null, note: String(o.note ?? "").slice(0, 240) });
+    const hgt = Number(o.height_ft);
+    shapes.push({ assembly: asm as GarageShape["assembly"], instance: String(o.instance ?? "garage").slice(0, 80), points: pts, pitch: asm !== "attic_demising_walls" && Number.isFinite(pitch) && pitch >= 0.5 && pitch <= 30 ? pitch : null, height_ft: asm === "attic_demising_walls" && Number.isFinite(hgt) && hgt > 0 && hgt <= 40 ? hgt : null, note: String(o.note ?? "").slice(0, 240) });
   }
   const found = x.garage_found === true && (shapes.length > 0 || outline.length >= 3);
   await log(a, t, { sheet_id: input.roof_sheet_id, sheet_name: `${roofName} · garage check`, kind: "garage", model, ok: true, usage, ms, result: raw });

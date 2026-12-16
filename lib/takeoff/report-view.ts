@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadReport, type ReportData } from "@/lib/takeoff/load";
-import { feetInches, isFoam, num, optOf, pitchFactor, type TItem, type TSheet } from "@/lib/takeoff/calc";
+import { feetInches, isFoam, num, optOf, pitchFactor, type TItem, type TMark, type TSheet } from "@/lib/takeoff/calc";
 import { assemblyFor } from "@/lib/takeoff/assemblies";
 import { readSetup, type TakeoffSetup } from "@/lib/takeoff/setup";
 import { defaultPricing, estimate, readPricing } from "@/lib/takeoff/pricing";
@@ -23,6 +23,8 @@ export type ReportView = ReportData & {
   est: ReturnType<typeof estimate>;
   setup: TakeoffSetup | null;
   painted: { sh: TSheet; faces: PaintFace[]; openings: PaintOpening[]; url: string | null }[];
+  /** Every sheet with shapes on it, for the plan pages with the takeoff drawn in color (Dec 16 2026). */
+  plans: { sh: TSheet; marks: TMark[]; url: string | null }[];
   model: EnvelopeModel | null;
   howMeasured: (id: string) => string;
   qty: (id: string) => string;
@@ -55,8 +57,14 @@ export async function reportView(db: SupabaseClient, id: string): Promise<Report
       return p ? { sh, faces: p.faces.filter((f) => painted(f, taken)), openings: p.openings } : null;
     })
     .filter((x): x is NonNullable<typeof x> => Boolean(x && x.faces.length));
-  const { data: fileRows } = paintedSheets.length
-    ? await db.from("takeoff_files").select("id, path").in("id", [...new Set(paintedSheets.map((x) => x.sh.file_id))])
+  // The plan pages: each sheet's counted shapes of items that show (reference shapes and hidden items left out).
+  const shown = new Set(items.filter((i) => !i.hidden).map((i) => i.id));
+  const planSheets = sheets
+    .map((sh) => ({ sh, marks: r.marks.filter((m) => m.sheet_id === sh.id && !m.ref && shown.has(m.item_id) && m.points.length) }))
+    .filter((x) => x.marks.length);
+  const fileIds = [...new Set([...paintedSheets, ...planSheets].map((x) => x.sh.file_id))];
+  const { data: fileRows } = fileIds.length
+    ? await db.from("takeoff_files").select("id, path").in("id", fileIds)
     : { data: [] as { id: string; path: string }[] };
   const rows = (fileRows ?? []) as { id: string; path: string }[];
   const signed = rows.length ? (await db.storage.from("plans").createSignedUrls(rows.map((f) => f.path), 60 * 60 * 6)).data ?? [] : [];
@@ -67,8 +75,15 @@ export async function reportView(db: SupabaseClient, id: string): Promise<Report
   const roofPitch =
     setup?.pitch ??
     (() => {
-      const ps = items.filter((i) => assemblyFor(i) === "roof_line" && i.pitch).map((i) => Number(i.pitch));
-      return ps.length ? ps.sort((a, b) => ps.filter((x) => x === b).length - ps.filter((x) => x === a).length)[0] : null;
+      // The pitch over the most roof (by area), not the pitch on the most pieces: two small 3/12 pieces
+      // shouldn't make a 12/12 roof look 3/12 (Dec 16 2026).
+      const by = new Map<number, number>();
+      for (const i of items) {
+        const a = assemblyFor(i);
+        if ((a !== "roof_line" && a !== "garage_roof_line") || !i.pitch) continue;
+        by.set(Number(i.pitch), (by.get(Number(i.pitch)) ?? 0) + (totals.get(i.id)?.sqft ?? 0));
+      }
+      return by.size ? [...by.entries()].sort((a, b) => b[1] - a[1])[0][0] : null;
     })();
   const model = envelopeModel({ items, marks: r.marks, sheets, overlay: readOverlay(extra.overlay), setup, pitch: roofPitch });
   const howMeasured = (iid: string) => {
@@ -103,6 +118,7 @@ export async function reportView(db: SupabaseClient, id: string): Promise<Report
     est,
     setup,
     painted: paintedSheets.map((x) => ({ ...x, url: urlOf(x.sh.file_id) })),
+    plans: planSheets.map((x) => ({ ...x, url: urlOf(x.sh.file_id) })),
     model,
     howMeasured,
     qty,

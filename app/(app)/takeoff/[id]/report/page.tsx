@@ -20,10 +20,16 @@ export default async function TakeoffReportPage({ params, searchParams }: { para
   const v = await reportView(supabase, id);
   if (!v) notFound();
   const { t, setup } = v;
+  // Two reports (Dec 16 2026): everything, or just the colored plan pages with a key and no measurements.
+  const view = sp.view === "key" ? "key" : "full";
   return (
     <main className="shell wide to-report">
       <div className="row no-print" style={{ gap: 8, flexWrap: "wrap" }}>
         <Link href={`/takeoff/${t.id}`} className="btn sm dark"><ChevronLeft size={16} /> Back to the plan</Link>
+        <div className="seg sm" role="radiogroup" aria-label="Which report">
+          <Link href={`/takeoff/${t.id}/report`} role="radio" aria-checked={view === "full"} className={view === "full" ? "on" : ""}>Full report</Link>
+          <Link href={`/takeoff/${t.id}/report?view=key`} role="radio" aria-checked={view === "key"} className={view === "key" ? "on" : ""}>Colors and key only</Link>
+        </div>
         <span className="grow" />
         <PrintButton label="Print / save PDF" />
         <a href={`/takeoff/${t.id}/report/csv`} className="btn sm dark"><Download size={16} /> Excel</a>
@@ -31,7 +37,7 @@ export default async function TakeoffReportPage({ params, searchParams }: { para
       {sp.msg ? <div className="alert ok no-print" role="status"><CircleCheck size={18} style={{ flex: "none", marginTop: 1 }} /><span>{sp.msg}</span></div> : null}
       {sp.err ? <div className="alert err no-print" role="alert"><CircleAlert size={18} style={{ flex: "none", marginTop: 1 }} /><span>{sp.err}</span></div> : null}
 
-      <ReportPaper v={v} mode="internal" measuredBy={profile.full_name} />
+      <ReportPaper v={v} mode="internal" measuredBy={profile.full_name} view={view} />
 
       <details className="card no-print">
         <summary style={{ cursor: "pointer", fontWeight: 800 }}><Ruler size={16} style={{ verticalAlign: -3, marginRight: 6 }} />Job details and notes</summary>

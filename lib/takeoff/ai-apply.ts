@@ -88,7 +88,7 @@ const feetIn = (ft: number) => {
 /** The value that splits an assembly into separate items: wall height, or pitch for sloped areas. */
 function splitValue(s: ReadShape, pitch?: number | null): number | null {
   const def = assemblyOf(s.assembly)!;
-  // A demising wall is a gable under the roof: its pitch sizes it.
+  // A gable or dormer wall is a triangle under the roof: its pitch sizes it. (Demising walls are walls: their height.)
   if (isGableKey(s.assembly)) return r2(s.pitch || pitch || TEAM_PITCH);
   if (def.measure === "line") return r2(s.height_ft ?? def.height ?? 0) || null;
   if (def.measure === "sloped") return r2(s.pitch ?? def.pitch ?? 0) || null;

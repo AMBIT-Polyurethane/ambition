@@ -4,11 +4,14 @@ import { assemblyOf, colorOf } from "@/lib/takeoff/assemblies";
 import { paintColor, paintColorKey } from "@/lib/takeoff/paint";
 import type { ReportView } from "@/lib/takeoff/report-view";
 import { PaintedSheet } from "@/components/takeoff/painted-sheet";
+import { PlanSheet } from "@/components/takeoff/plan-sheet";
 import { Envelope3D } from "@/components/takeoff/envelope-3d";
 
 // The takeoff report on paper. "internal": the takeoff's own report (every number). "customer" (0162): the
 // color-coded report a contractor attaches to a quote: their name on it, the envelope on the elevations and in 3D,
 // and (if they want) what was measured, without board feet, sets or materials.
+// view (Dec 16 2026): "full" = every number, the plan pages with the takeoff in color, the elevations and the 3D model;
+// "key" = only the colored plan pages and elevations with a key of what each color is, no measurements.
 
 export function ReportPaper({
   v,
@@ -16,6 +19,7 @@ export function ReportPaper({
   brand,
   measures = true,
   measuredBy,
+  view = "full",
 }: {
   v: ReportView;
   mode: "internal" | "customer";
@@ -24,10 +28,12 @@ export function ReportPaper({
   /** customer: show the measured items table too. */
   measures?: boolean;
   measuredBy?: string | null;
+  view?: "full" | "key";
 }) {
   const { t, items, totals, bySheet, materials, sheets } = v;
   const st = STATUS_TEXT[t.status] ?? STATUS_TEXT.in_progress;
   const customer = mode === "customer";
+  if (view === "key") return <KeyReport v={v} brand={customer ? brand : undefined} />;
   return (
     <article className="paper">
       <header className="paper-head">
@@ -185,10 +191,89 @@ export function ReportPaper({
   );
 }
 
+/** The color key: one swatch per item name and color on the plan pages. */
+function planKey(v: ReportView) {
+  const byId = new Map(v.items.map((i) => [i.id, i]));
+  const seen = new Map<string, { color: string; name: string; what: string }>();
+  for (const p of v.plans)
+    for (const m of p.marks) {
+      const it = byId.get(m.item_id);
+      if (!it) continue;
+      const color = colorOf(it);
+      const k = `${color}|${it.name.trim().toLowerCase()}`;
+      if (!seen.has(k)) seen.set(k, { color, name: it.name, what: it.kind === "linear" ? "wall line" : it.kind === "count" ? "count" : "area" });
+    }
+  return [...seen.values()];
+}
+
+/** The plan pages with the takeoff drawn in color, and the key. */
+function PlanPages({ v, intro }: { v: ReportView; intro: string }) {
+  const items = new Map(v.items.map((i) => [i.id, i]));
+  const key = planKey(v);
+  if (!v.plans.length) return null;
+  return (
+    <section className="pp-section">
+      <h2>The takeoff on the plans</h2>
+      <p className="paper-sub">{intro}</p>
+      <div className="env3d-legend pp-key">
+        {key.map((k) => <span key={`${k.color}${k.name}`}><i style={{ background: k.color }} /> {k.name}</span>)}
+      </div>
+      {v.plans.map(({ sh, marks, url }) =>
+        url ? <PlanSheet key={sh.id} url={url} page={sh.page} marks={marks} items={items} colorOf={colorOf} title={sh.name || `Page ${sh.page}`} rotation={sh.rotation} width={sh.width_pt} height={sh.height_pt} /> : null,
+      )}
+    </section>
+  );
+}
+
+/** Only the colored pages and the key: no measurements (Dec 16 2026). */
+function KeyReport({ v, brand }: { v: ReportView; brand?: { name: string; logo: string | null } }) {
+  const { t } = v;
+  return (
+    <article className="paper">
+      <header className="paper-head">
+        <div className="col tight">
+          {brand ? (
+            brand.logo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={brand.logo} alt={brand.name} style={{ maxHeight: 44, maxWidth: 220, objectFit: "contain", alignSelf: "flex-start" }} />
+            ) : (
+              <div className="paper-brand">{brand.name} <i>INSULATION PLAN</i></div>
+            )
+          ) : (
+            <div className="paper-brand">AMBIT <span>INTELLIGENCE</span> <i>INSULATION PLAN</i></div>
+          )}
+          <h1>{t.name}</h1>
+          <div className="paper-sub">{[t.address, t.customer ? `for ${t.customer}` : ""].filter(Boolean).join(" · ") || " "}</div>
+        </div>
+        <dl className="paper-kv">
+          <dt>Date</dt><dd>{dateShort(t.updated_at)}</dd>
+        </dl>
+      </header>
+      {v.plans.length || v.painted.length ? null : <p className="paper-sub">Nothing is drawn on the plans yet.</p>}
+      <PlanPages v={v} intro="Each color is a different part of the insulation, drawn where it goes. The key says what each color is." />
+      {v.painted.length ? (
+        <section className="pp-section">
+          <h2>On the elevations</h2>
+          {v.painted.map(({ sh, faces, openings, url }) =>
+            url ? <PaintedSheet key={sh.id} url={url} page={sh.page} faces={faces} openings={openings} title={sh.name || `Page ${sh.page}`} rotation={sh.rotation} /> : null,
+          )}
+          <div className="env3d-legend">
+            {[...new Set(v.painted.flatMap((x) => x.faces.map((f) => f.assembly)))].map((k) => (
+              <span key={k}><i style={{ background: paintColor(k) }} /> {assemblyOf(paintColorKey(k))?.label ?? k}</span>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      <p className="paper-foot">Colors show where each part of the insulation goes. For the quantities, see the full report.</p>
+    </article>
+  );
+}
+
 /** The envelope painted on the elevations, and in 3D. */
 function Visuals({ v, customer }: { v: ReportView; customer?: boolean }) {
   return (
     <>
+      <PlanPages v={v} intro={customer ? "Your plans, with each part of the insulation drawn in its color." : "Every shape in this takeoff on its plan page, in its item's color. The key says what each color is."} />
       {v.painted.length ? (
         <section className="pp-section">
           <h2>{customer ? "Where your insulation goes" : "The insulated envelope on the elevations"}</h2>
