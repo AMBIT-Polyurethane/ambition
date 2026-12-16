@@ -5,8 +5,9 @@ import { redirect } from "next/navigation";
 import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { applyDefaultLabor, fillAmbitPrices, loadCostBook, seedCostHub, seedServices } from "@/lib/ops/cost-hub-server";
-import { CATEGORIES, FAMILY_LABEL, UNITS, USES_LABEL, ccR, depthsFor, isFamily, marginDefault, ocR, type Family, type ServiceUses } from "@/lib/ops/cost-hub";
+import { CATEGORIES, FAMILY_LABEL, UNITS, USES_LABEL, WASTE_PCT, ccR, depthsFor, isFamily, marginDefault, ocR, type Family, type ServiceUses } from "@/lib/ops/cost-hub";
 import { ANY_AREA, areaTextsOf } from "@/lib/ops/area-text";
+import { chartFor } from "@/lib/ops/coverage";
 
 // AMBIT-OPS Cost HUB (0136): every change to the price book. Owner and office only (the database checks too).
 
@@ -259,6 +260,66 @@ export async function saveItem(input: ItemInput): Promise<Res> {
   }
   done();
   return { ok: true, id: data.id };
+}
+
+/**
+ * Blown fiberglass brands (Dec 16 2026): each maker's own coverage chart is built in (Knauf, Johns Manville, Owens
+ * Corning, CertainTeed). Turning a brand on puts it in the library as a blowing product priced from that maker's
+ * chart (bags by R-value or framing), with the blowing labor from the R-value rows. Off = hidden, kept.
+ */
+export async function setBlowingBrand(key: string, on: boolean): Promise<Res> {
+  const { supabase, ws } = await requireOps(opsCan.manage);
+  const chart = chartFor(key);
+  if (!chart) return { ok: false, error: "That brand's coverage chart isn't in AMBIT Intelligence yet." };
+  const name = `${chart.maker} ${chart.product}`;
+  // The brand's product: by its chart key, or (older libraries) by its name, so it's never added twice.
+  const { data: blown, error: he } = await supabase
+    .from("ops_products")
+    .select("id, name, active, coverage_key, margin_pct, waste_pct")
+    .eq("company_id", ws.company.id)
+    .eq("kind", "blown");
+  if (he) return { ok: false, error: needs136(he.message) };
+  type B = { id: string; name: string; active: boolean; coverage_key: string | null; margin_pct: number | null; waste_pct: number | null };
+  const mine = ((blown ?? []) as B[]).filter((x) => x.coverage_key === chart.key || (!x.coverage_key && chart.match.test(x.name)));
+  const row = mine.find((x) => x.active) ?? mine[0];
+  if (!on) {
+    if (mine.length) {
+      const { error } = await supabase.from("ops_products").update({ active: false }).in("id", mine.map((x) => x.id));
+      if (error) return { ok: false, error: error.message };
+    }
+    done();
+    return { ok: true, note: `${name} is turned off. Turn it back on anytime.` };
+  }
+  const fields = { active: true, kind: "blown", item_type: "product", category: "fiberglass", family: "loose_fg", unit: "bag", buy_unit: "bag", price_unit: "sqft", updated_at: new Date().toISOString() };
+  if (row) {
+    const { error } = await supabase
+      .from("ops_products")
+      .update({ ...fields, coverage_key: chart.key, margin_pct: row.margin_pct ?? marginDefault("fiberglass"), waste_pct: row.waste_pct || WASTE_PCT })
+      .eq("id", row.id);
+    if (error) return { ok: false, error: needs136(error.message) };
+    done();
+    return { ok: true, id: row.id, note: `${name} is on. Type your cost per bag in Blowing products.` };
+  }
+  const { data, error } = await supabase
+    .from("ops_products")
+    .insert({ ...fields, company_id: ws.company.id, name, sku: null, cost: null, cost_source: "manual", coverage_key: chart.key, waste_pct: WASTE_PCT, margin_pct: marginDefault("fiberglass"), sort: 5000 })
+    .select("id")
+    .single<{ id: string }>();
+  if (error || !data) return { ok: false, error: needs136(error?.message ?? "That brand didn't turn on.") };
+  done();
+  return { ok: true, id: data.id, note: `${name} is on. Type your cost per bag in Blowing products.` };
+}
+
+/** Which blown fiberglass product new quotes start with (the Blown-In Fiberglass service). */
+export async function setQuoteBlowing(productId: string): Promise<Res> {
+  const { supabase, ws } = await requireOps(opsCan.manage);
+  if (!UUID.test(productId)) return { ok: false, error: "Product not found." };
+  const { data: p } = await supabase.from("ops_products").select("id, name, family, active").eq("id", productId).eq("company_id", ws.company.id).maybeSingle<{ id: string; name: string; family: string | null; active: boolean }>();
+  if (!p || p.family !== "loose_fg" || !p.active) return { ok: false, error: "Pick a blown fiberglass product that's turned on." };
+  const { error } = await supabase.from("ops_service_templates").update({ product_id: p.id }).eq("company_id", ws.company.id).eq("uses", "loose_fg");
+  if (error) return { ok: false, error: error.message };
+  done();
+  return { ok: true, note: `New quotes start with ${p.name}. Each quote can still pick another.` };
 }
 
 export async function removeItem(id: string): Promise<Res> {

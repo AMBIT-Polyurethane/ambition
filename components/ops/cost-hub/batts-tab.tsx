@@ -4,12 +4,14 @@ import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { itemMargin, priceAt, stockCost, type CostBook, type HubProduct } from "@/lib/ops/cost-hub";
 import { addRate, removeRate, saveQuick, saveRates } from "@/app/(app)/ops/cost-hub/actions";
+import type { ProductCategory, WorkArea } from "@/lib/ops/defaults";
+import { EditItem } from "./edit-item";
 import { Note, NumIn, m2, m3, num, s, useSave } from "./shared";
 
 const size = (name: string) => /(\d+(?:\.\d+)?)"\s*x\s*(\d+(?:\.\d+)?)"/i.exec(name)?.slice(1, 3).join('" x ') ?? null;
 
 /** Batts: labor once per R-value (friction fit, plus face staple on kraft-faced), and every SKU priced per sq ft. */
-export function BattsTab({ book, canEdit }: { book: CostBook; canEdit: boolean }) {
+export function BattsTab({ book, canEdit, areas = [], categories = [] }: { book: CostBook; canEdit: boolean; areas?: WorkArea[]; categories?: ProductCategory[] }) {
   const rates = book.rates.filter((r) => r.family === "batt").sort((a, b) => a.r_value - b.r_value);
   const batts = book.products.filter((p) => p.active && (p.family === "batt" || p.kind === "batt"));
   const skus = (r: number) => batts.filter((b) => Number(b.r_value) === r);
@@ -75,7 +77,7 @@ export function BattsTab({ book, canEdit }: { book: CostBook; canEdit: boolean }
         ) : null}
         <Note msg={save.msg} />
       </section>
-      {pick !== null ? <SkuTable key={pick} r={pick} items={skus(pick)} book={book} canEdit={canEdit} /> : null}
+      {pick !== null ? <SkuTable key={`${pick}-${skus(pick).map((b) => b.id).join()}`} r={pick} items={skus(pick)} book={book} canEdit={canEdit} areas={areas} categories={categories} /> : null}
       {orphan.length ? (
         <div className="alert err small" role="alert">
           <span>{orphan.length} batt{orphan.length === 1 ? " has an R-value" : "s have R-values"} with no labor row ({[...new Set(orphan.map((b) => `R-${b.r_value ?? "?"}`))].join(", ")}). Add the R-value above so they get labor.</span>
@@ -85,7 +87,7 @@ export function BattsTab({ book, canEdit }: { book: CostBook; canEdit: boolean }
   );
 }
 
-function SkuTable({ r, items, book, canEdit }: { r: number; items: HubProduct[]; book: CostBook; canEdit: boolean }) {
+function SkuTable({ r, items, book, canEdit, areas, categories }: { r: number; items: HubProduct[]; book: CostBook; canEdit: boolean; areas: WorkArea[]; categories: ProductCategory[] }) {
   const save = useSave();
   const rate = book.rates.find((x) => x.family === "batt" && x.r_value === r) ?? null;
   const [v, setV] = useState<Record<string, { cost: string; sq: string; margin: string }>>(() =>
@@ -112,6 +114,7 @@ function SkuTable({ r, items, book, canEdit }: { r: number; items: HubProduct[];
               <th className="r">Cost $/sq ft</th>
               <th className="r">Margin</th>
               <th className="r">Price</th>
+              {canEdit ? <th aria-label="Edit" /> : null}
             </tr>
           </thead>
           <tbody>
@@ -136,6 +139,7 @@ function SkuTable({ r, items, book, canEdit }: { r: number; items: HubProduct[];
                   <td className="r">{all !== null ? m3(all) : "–"}</td>
                   <td className="r">{canEdit ? <NumIn value={x.margin} onChange={(nv) => setV((o) => ({ ...o, [p.id]: { ...x, margin: nv } }))} label={`${p.sku} margin`} post="%" width={52} /> : `${margin}%`}</td>
                   <td className="r"><b>{all !== null ? m2(priceAt(all, margin)) : "–"}</b></td>
+                  {canEdit ? <td className="r"><EditItem item={p} book={book} areas={areas} categories={categories} /></td> : null}
                 </tr>
               );
             })}

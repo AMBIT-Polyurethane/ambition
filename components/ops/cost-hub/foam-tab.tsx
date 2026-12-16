@@ -4,27 +4,28 @@ import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { FOAM_COMMON, FOAM_LABOR_SET, buyCost, foamLaborSqft, itemMargin, priceAt, stockCost, type CostBook, type HubProduct } from "@/lib/ops/cost-hub";
 import { addDepth, removeDepth, saveDepthLabor, saveFoam } from "@/app/(app)/ops/cost-hub/actions";
-import type { WorkArea } from "@/lib/ops/defaults";
+import type { ProductCategory, WorkArea } from "@/lib/ops/defaults";
+import { EditItem } from "./edit-item";
 import { AreaTextsCard } from "./area-texts";
 import { Note, NumIn, inch, int, m2, m3, num, s, useSave } from "./shared";
 
 const KIND = { foam_oc: "OPEN CELL", foam_cc: "CLOSED CELL", foam_roof: "ROOFING" } as Record<string, string>;
 
 /** Spray foam: each master product with its cost, yield and labor, and every depth priced per sq ft. */
-export function FoamTab({ book, canEdit, areas = [] }: { book: CostBook; canEdit: boolean; areas?: WorkArea[] }) {
+export function FoamTab({ book, canEdit, areas = [], categories = [] }: { book: CostBook; canEdit: boolean; areas?: WorkArea[]; categories?: ProductCategory[] }) {
   const foams = book.products.filter((p) => p.active && p.kind.startsWith("foam_"));
   const [open, setOpen] = useState<string | null>(foams[0]?.id ?? null);
   if (!foams.length) return <div className="card small muted">No spray foam products yet. Add one with Add item (category Spray foam).</div>;
   return (
     <div className="col" style={{ gap: 14 }}>
       {foams.map((p) => (
-        <FoamCard key={p.id} p={p} book={book} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} canEdit={canEdit} areas={areas} />
+        <FoamCard key={p.id} p={p} book={book} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} canEdit={canEdit} areas={areas} categories={categories} />
       ))}
     </div>
   );
 }
 
-function FoamCard({ p, book, open, onToggle, canEdit, areas }: { p: HubProduct; book: CostBook; open: boolean; onToggle: () => void; canEdit: boolean; areas: WorkArea[] }) {
+function FoamCard({ p, book, open, onToggle, canEdit, areas, categories }: { p: HubProduct; book: CostBook; open: boolean; onToggle: () => void; canEdit: boolean; areas: WorkArea[]; categories: ProductCategory[] }) {
   const { pending, msg, run } = useSave();
   const unit0 = p.labor_unit === "bf" || p.labor_unit === "sqft" ? p.labor_unit : "set";
   const setRate = p.labor_rate ?? FOAM_LABOR_SET;
@@ -74,7 +75,8 @@ function FoamCard({ p, book, open, onToggle, canEdit, areas }: { p: HubProduct; 
 
   return (
     <section className="card col ch-card" style={{ gap: 14 }}>
-      <button type="button" className="ch-card-head" onClick={onToggle} aria-expanded={open}>
+      <div className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+      <button type="button" className="ch-card-head grow" onClick={onToggle} aria-expanded={open}>
         <span className="col" style={{ gap: 2, minWidth: 0, textAlign: "left" }}>
           <span className="ch-kicker">{KIND[p.kind] ?? "SPRAY FOAM"}</span>
           <b className="ch-title">{p.name}</b>
@@ -84,6 +86,8 @@ function FoamCard({ p, book, open, onToggle, canEdit, areas }: { p: HubProduct; 
         </span>
         {open ? <ChevronDown size={20} /> : <ChevronRight size={20} />}
       </button>
+      {canEdit ? <EditItem item={p} book={book} areas={areas} categories={categories} /> : null}
+      </div>
       {open ? (
         <>
           <div className="ch-grid">

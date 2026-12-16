@@ -123,13 +123,13 @@ export function CostHub({ book, tab, base, canEdit, own, services = [], areas = 
       <Note msg={dl.msg} />
       <Note msg={px.msg} />
       <Note msg={catAdd.msg} />
-      {tab === "foam" ? <FoamTab book={book} canEdit={canEdit} areas={areas} /> : null}
-      {tab === "batts" ? <BattsTab book={book} canEdit={canEdit} /> : null}
-      {tab === "blown" ? <BlownTab book={book} canEdit={canEdit} families={["loose_fg", "loose_cell"]} /> : null}
+      {tab === "foam" ? <FoamTab book={book} canEdit={canEdit} areas={areas} categories={categories} /> : null}
+      {tab === "batts" ? <BattsTab book={book} canEdit={canEdit} areas={areas} categories={categories} /> : null}
+      {tab === "blown" ? <BlownTab book={book} canEdit={canEdit} families={["loose_fg", "loose_cell"]} services={services} areas={areas} categories={categories} /> : null}
       {tab === "blown" && book.products.some(loose) ? (
         <ItemsTab book={book} canEdit={canEdit} areas={areas} categories={categories} filter={loose} title="Blown-in with your own coverage chart" note="Loose fill priced from its own chart: each row's depth, R-value, labor and coverage. The pencil opens the item and its chart." addCategory="cellulose" />
       ) : null}
-      {tab === "netblow" ? <BlownTab book={book} canEdit={canEdit} families={["dense_fg", "dense_cell", "wet_cell"]} /> : null}
+      {tab === "netblow" ? <BlownTab book={book} canEdit={canEdit} families={["dense_fg", "dense_cell", "wet_cell"]} services={services} areas={areas} categories={categories} /> : null}
       {tab === "items" ? <ItemsTab book={book} canEdit={canEdit} areas={areas} categories={categories} filter={(p) => isOtherItem(p) && !isOwnCategory(p.category) && !loose(p)} /> : null}
       {tab === "items" ? <CategoriesCard categories={categories} counts={counts} canEdit={canEdit} /> : null}
       {cat ? (

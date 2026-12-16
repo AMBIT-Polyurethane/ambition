@@ -8,6 +8,7 @@ import type { ProductCategory, WorkArea } from "@/lib/ops/defaults";
 import type { AreaTexts } from "@/lib/ops/area-text";
 import { AreaTextFields } from "./area-texts";
 import { ChartDialog, startRows, type ChartIn } from "./chart-dialog";
+import { chartFor } from "@/lib/ops/coverage";
 import { Note, NumIn, m2, m3, num, s, useSave } from "./shared";
 
 const BIG = ["case", "box", "bundle", "pallet", "pack"];
@@ -65,6 +66,8 @@ export function ItemDialog({ item, type, onClose, onSaved, areas, startName, tit
   const foam = !service && f.category === "foam";
   const insul = !service && ["fiberglass", "cellulose", "rock_wool"].includes(f.category);
   const batt = insul && f.labor_from === "batt";
+  // A blown brand priced from its maker's built-in chart (Blown-in › Blown fiberglass brands): no chart of its own.
+  const maker = item && f.labor_from === "loose" ? chartFor(item.coverage_key) : null;
 
   // Coverage chart (0145): the rows saved for this item. Spray foam has a row for every 1/4"; the chart shows the
   // common depths and any depth with its own numbers.
@@ -271,8 +274,11 @@ export function ItemDialog({ item, type, onClose, onSaved, areas, startName, tit
             </div>
             {foam ? <span className="tiny faint">{!item || item.labor_unit === "set" ? "Labor per set covers every depth (each depth's labor per sq ft is worked out from it and the yield). " : "This foam's labor is set on the Spray foam tab. "}Depths 1/4&quot; apart are added for you.</span> : null}
             {f.labor_from === "batt" ? <span className="tiny faint">Labor comes from the R-{f.r_value || "?"} row on the Batts tab.</span> : null}
-            {f.labor_from === "loose" ? <span className="tiny faint">Coverage and labor come from the R-value rows on the Blown-in tab.</span> : null}
-            {!batt ? (
+            {f.labor_from === "loose" && !maker ? <span className="tiny faint">Coverage and labor come from the R-value rows on the Blown-in tab.</span> : null}
+            {maker ? (
+              <span className="tiny faint">Bags come from {maker.maker}&apos;s own coverage chart (Blown-in › Blown fiberglass brands › Coverage chart); labor from the R-value rows.</span>
+            ) : null}
+            {!batt && !maker ? (
               <div className="ch-chart-ask">
                 <span className="grow small">
                   {hasChart ? (
