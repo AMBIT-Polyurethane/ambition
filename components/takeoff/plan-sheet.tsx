@@ -15,7 +15,11 @@ const pdfjs = () =>
     return m;
   }));
 
-export function PlanSheet({ url, page, marks, items, colorOf, title, rotation = 0, width, height }: { url: string; page: number; marks: TMark[]; items: Map<string, TItem>; colorOf: (it: TItem) => string; title: string; rotation?: number | null; width?: number | null; height?: number | null }) {
+/** Each item's kind and color, worked out by the report (plain data: a server page can hand it over). */
+export type PlanItem = { id: string; kind: TItem["kind"]; color: string };
+
+export function PlanSheet({ url, page, marks, items, title, rotation = 0, width, height }: { url: string; page: number; marks: TMark[]; items: PlanItem[]; title: string; rotation?: number | null; width?: number | null; height?: number | null }) {
+  const byId = new Map(items.map((i) => [i.id, i]));
   const ref = useRef<HTMLCanvasElement>(null);
   const [err, setErr] = useState<string | null>(null);
   // The part of the sheet that was taken off, with a margin (PDF points), kept on the page.
@@ -70,11 +74,8 @@ export function PlanSheet({ url, page, marks, items, colorOf, title, rotation = 
     : undefined;
   const sw = Math.max(1.2, Math.max(bw, bh) / 650);
   const pts = (m: TMark) => m.points.map((q) => q.join(",")).join(" ");
-  const kindOf = (m: TMark) => items.get(m.item_id)?.kind ?? "area";
-  const color = (m: TMark) => {
-    const it = items.get(m.item_id);
-    return it ? colorOf(it) : "#888";
-  };
+  const kindOf = (m: TMark) => byId.get(m.item_id)?.kind ?? "area";
+  const color = (m: TMark) => byId.get(m.item_id)?.color ?? "#888";
   const areas = marks.filter((m) => kindOf(m) === "area" && !m.cutout);
   const cuts = marks.filter((m) => m.cutout);
   const lines = marks.filter((m) => kindOf(m) === "linear" && !m.cutout);

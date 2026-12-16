@@ -208,7 +208,9 @@ function planKey(v: ReportView) {
 
 /** The plan pages with the takeoff drawn in color, and the key. */
 function PlanPages({ v, intro }: { v: ReportView; intro: string }) {
-  const items = new Map(v.items.map((i) => [i.id, i]));
+  // Plain data only: this part is drawn on the server and handed to the page's browser code, which can't take
+  // a function (passing colorOf itself crashed every report with plan pages, Dec 16 2026).
+  const items = v.items.map((i) => ({ id: i.id, kind: i.kind, color: colorOf(i) }));
   const key = planKey(v);
   if (!v.plans.length) return null;
   return (
@@ -219,7 +221,7 @@ function PlanPages({ v, intro }: { v: ReportView; intro: string }) {
         {key.map((k) => <span key={`${k.color}${k.name}`}><i style={{ background: k.color }} /> {k.name}</span>)}
       </div>
       {v.plans.map(({ sh, marks, url }) =>
-        url ? <PlanSheet key={sh.id} url={url} page={sh.page} marks={marks} items={items} colorOf={colorOf} title={sh.name || `Page ${sh.page}`} rotation={sh.rotation} width={sh.width_pt} height={sh.height_pt} /> : null,
+        url ? <PlanSheet key={sh.id} url={url} page={sh.page} marks={marks} items={items} title={sh.name || `Page ${sh.page}`} rotation={sh.rotation} width={sh.width_pt} height={sh.height_pt} /> : null,
       )}
     </section>
   );
