@@ -189,6 +189,18 @@ export const stockCost = (p: Pick<HubProduct, "cost" | "buy_cost" | "buy_per_sto
 export const buyCost = (p: Pick<HubProduct, "cost" | "buy_cost" | "buy_per_stock">): number | null =>
   p.cost !== null && p.cost !== undefined && pos(p.buy_per_stock) ? Math.round((p.cost / (p.buy_per_stock as number)) * 10000) / 10000 : p.buy_cost ?? p.cost ?? null;
 
+/** Batt manufacturers (Dec 16 2026): the Batts tab splits SKUs by maker so a contractor can hide the ones they don't use.
+ * Read from the item's name ("… Owens Corning (175 S/F …)", "… KNAUF-155 S/F …"). */
+export const BATT_MAKERS = [
+  { key: "oc", label: "Owens Corning", re: /owens\s*corning/i },
+  { key: "jm", label: "Johns Manville", re: /johns\s*manville|\bJM\b/i },
+  { key: "knauf", label: "Knauf", re: /knauf/i },
+  { key: "ct", label: "CertainTeed", re: /certain\s*teed/i },
+] as const;
+export type BattMaker = (typeof BATT_MAKERS)[number]["key"] | "other";
+export const battMaker = (name: string): BattMaker => BATT_MAKERS.find((m) => m.re.test(name))?.key ?? "other";
+export const battMakerLabel = (k: BattMaker) => BATT_MAKERS.find((m) => m.key === k)?.label ?? "Other batts";
+
 export const itemMargin = (p: { margin_pct: number | null; category: string | null; kind?: string }) =>
   p.margin_pct ?? marginDefault(p.category ?? (p.kind && p.kind.startsWith("foam") ? "foam" : null));
 

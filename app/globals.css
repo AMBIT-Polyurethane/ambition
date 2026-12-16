@@ -7448,3 +7448,7 @@ body:has(.adc) { background: #f4f4f2; }
 .seg a.on { background: var(--red); color: #fff; }
 .pp-key { padding: 10px 12px; border: 1px solid #e4e4e7; border-radius: 8px; background: #fafafa; }
 .pp-key i { opacity: 0.85; }
+/* Cost HUB batts by manufacturer (Dec 16 2026). */
+.ch-makers { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.ch-maker { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--s2); }
+.ch-maker.off { opacity: 0.6; border-style: dashed; }

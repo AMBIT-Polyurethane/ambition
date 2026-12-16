@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { requireOps } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { applyDefaultLabor, fillAmbitPrices, loadCostBook, seedCostHub, seedServices } from "@/lib/ops/cost-hub-server";
-import { CATEGORIES, FAMILY_LABEL, UNITS, USES_LABEL, WASTE_PCT, ccR, depthsFor, isFamily, marginDefault, ocR, type Family, type ServiceUses } from "@/lib/ops/cost-hub";
+import { CATEGORIES, FAMILY_LABEL, UNITS, USES_LABEL, WASTE_PCT, battMaker, battMakerLabel, ccR, depthsFor, isFamily, marginDefault, ocR, type BattMaker, type Family, type ServiceUses } from "@/lib/ops/cost-hub";
 import { ANY_AREA, areaTextsOf } from "@/lib/ops/area-text";
 import { chartFor } from "@/lib/ops/coverage";
 
@@ -267,6 +267,21 @@ export async function saveItem(input: ItemInput): Promise<Res> {
  * Corning, CertainTeed). Turning a brand on puts it in the library as a blowing product priced from that maker's
  * chart (bags by R-value or framing), with the blowing labor from the R-value rows. Off = hidden, kept.
  */
+/** Show or hide one batt manufacturer's SKUs (hidden = off everywhere: the Batts tab, the quote and the takeoff). */
+export async function setBattMaker(maker: BattMaker, on: boolean): Promise<Res> {
+  const { supabase, ws } = await requireOps(opsCan.manage);
+  const { data, error } = await supabase.from("ops_products").select("id, name, kind, family").eq("company_id", ws.company.id).or("family.eq.batt,kind.eq.batt");
+  if (error) return { ok: false, error: error.message };
+  const ids = ((data ?? []) as { id: string; name: string }[]).filter((x) => battMaker(x.name) === maker).map((x) => x.id);
+  if (!ids.length) return { ok: false, error: `No ${battMakerLabel(maker)} batts in your Cost HUB.` };
+  for (let i = 0; i < ids.length; i += 200) {
+    const { error: e } = await supabase.from("ops_products").update({ active: on, updated_at: new Date().toISOString() }).in("id", ids.slice(i, i + 200));
+    if (e) return { ok: false, error: e.message };
+  }
+  done();
+  return { ok: true, note: on ? `${battMakerLabel(maker)} batts are showing (${ids.length} SKUs).` : `${battMakerLabel(maker)} batts are hidden. They're off quotes too. Show them again anytime.` };
+}
+
 export async function setBlowingBrand(key: string, on: boolean): Promise<Res> {
   const { supabase, ws } = await requireOps(opsCan.manage);
   const chart = chartFor(key);

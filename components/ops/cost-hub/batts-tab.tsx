@@ -1,19 +1,26 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
-import { itemMargin, priceAt, stockCost, type CostBook, type HubProduct } from "@/lib/ops/cost-hub";
-import { addRate, removeRate, saveQuick, saveRates } from "@/app/(app)/ops/cost-hub/actions";
+import { Eye, EyeOff, Plus, Trash2 } from "lucide-react";
+import { BATT_MAKERS, battMaker, battMakerLabel, itemMargin, priceAt, stockCost, type BattMaker, type CostBook, type HubProduct } from "@/lib/ops/cost-hub";
+import { addRate, removeRate, saveQuick, saveRates, setBattMaker } from "@/app/(app)/ops/cost-hub/actions";
 import type { ProductCategory, WorkArea } from "@/lib/ops/defaults";
 import { EditItem } from "./edit-item";
 import { Note, NumIn, m2, m3, num, s, useSave } from "./shared";
 
-const size = (name: string) => /(\d+(?:\.\d+)?)"\s*x\s*(\d+(?:\.\d+)?)"/i.exec(name)?.slice(1, 3).join('" x ') ?? null;
+// The batt's size from its name: 3.5" x 15" x 93" (thickness x width x length), or 15" x 93".
+const size = (name: string) => /(\d+(?:\.\d+)?)"\s*x\s*(\d+(?:\.\d+)?)"(?:\s*x\s*(\d+(?:\.\d+)?)")?/i.exec(name)?.slice(1, 4).filter(Boolean).join('" x ') ?? null;
 
 /** Batts: labor once per R-value (friction fit, plus face staple on kraft-faced), and every SKU priced per sq ft. */
 export function BattsTab({ book, canEdit, areas = [], categories = [] }: { book: CostBook; canEdit: boolean; areas?: WorkArea[]; categories?: ProductCategory[] }) {
   const rates = book.rates.filter((r) => r.family === "batt").sort((a, b) => a.r_value - b.r_value);
-  const batts = book.products.filter((p) => p.active && (p.family === "batt" || p.kind === "batt"));
+  const allBatts = book.products.filter((p) => p.family === "batt" || p.kind === "batt");
+  const batts = allBatts.filter((p) => p.active);
+  // Each manufacturer on its own (Dec 16 2026): the four makers, then any batts with no maker in their name.
+  const makers = ([...BATT_MAKERS.map((m) => m.key), "other"] as BattMaker[])
+    .map((k) => ({ k, all: allBatts.filter((b) => battMaker(b.name) === k), on: batts.filter((b) => battMaker(b.name) === k) }))
+    .filter((m) => m.all.length);
+  const brand = useSave();
   const skus = (r: number) => batts.filter((b) => Number(b.r_value) === r);
   const save = useSave();
   const [lab, setLab] = useState<Record<string, { l: string; st: string }>>(() => Object.fromEntries(rates.map((r) => [r.id, { l: s(r.labor_sqft), st: s(r.staple_sqft) }])));
@@ -25,6 +32,33 @@ export function BattsTab({ book, canEdit, areas = [], categories = [] }: { book:
 
   return (
     <div className="col" style={{ gap: 14 }}>
+      {makers.length ? (
+        <section className="card col" style={{ gap: 10 }}>
+          <div className="col" style={{ gap: 2 }}>
+            <b>Manufacturers</b>
+            <span className="tiny faint">Hide the makers you don&apos;t buy from: their SKUs leave this tab, your quotes and your takeoffs. Show them again anytime.</span>
+          </div>
+          <div className="ch-makers">
+            {makers.map((m) => {
+              const showing = m.on.length > 0;
+              return (
+                <div key={m.k} className={`ch-maker${showing ? "" : " off"}`}>
+                  <span className="col tight grow" style={{ minWidth: 0 }}>
+                    <b>{battMakerLabel(m.k)}</b>
+                    <span className="tiny faint">{m.all.length} SKU{m.all.length === 1 ? "" : "s"} · {showing ? (m.on.length < m.all.length ? `${m.on.length} showing` : "showing") : "hidden"}</span>
+                  </span>
+                  {canEdit ? (
+                    <button type="button" className={`btn sm${showing ? " dark" : ""}`} disabled={brand.pending} onClick={() => brand.run(() => setBattMaker(m.k, !showing), "")}>
+                      {showing ? <><EyeOff size={14} /> Hide</> : <><Eye size={14} /> Show</>}
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+          <Note msg={brand.msg} />
+        </section>
+      ) : null}
       <section className="card col" style={{ gap: 10 }}>
         <div className="tbl-wrap">
           <table className="table ch-table tbl-cards">
@@ -77,7 +111,14 @@ export function BattsTab({ book, canEdit, areas = [], categories = [] }: { book:
         ) : null}
         <Note msg={save.msg} />
       </section>
-      {pick !== null ? <SkuTable key={`${pick}-${skus(pick).map((b) => b.id).join()}`} r={pick} items={skus(pick)} book={book} canEdit={canEdit} areas={areas} categories={categories} /> : null}
+      {pick !== null
+        ? makers
+            .filter((m) => m.on.some((b) => Number(b.r_value) === pick))
+            .map((m) => {
+              const list = skus(pick).filter((b) => battMaker(b.name) === m.k);
+              return <SkuTable key={`${pick}-${m.k}-${list.map((b) => b.id).join()}`} r={pick} maker={battMakerLabel(m.k)} items={list} book={book} canEdit={canEdit} areas={areas} categories={categories} />;
+            })
+        : null}
       {orphan.length ? (
         <div className="alert err small" role="alert">
           <span>{orphan.length} batt{orphan.length === 1 ? " has an R-value" : "s have R-values"} with no labor row ({[...new Set(orphan.map((b) => `R-${b.r_value ?? "?"}`))].join(", ")}). Add the R-value above so they get labor.</span>
@@ -87,7 +128,7 @@ export function BattsTab({ book, canEdit, areas = [], categories = [] }: { book:
   );
 }
 
-function SkuTable({ r, items, book, canEdit, areas, categories }: { r: number; items: HubProduct[]; book: CostBook; canEdit: boolean; areas: WorkArea[]; categories: ProductCategory[] }) {
+function SkuTable({ r, maker, items, book, canEdit, areas, categories }: { r: number; maker?: string; items: HubProduct[]; book: CostBook; canEdit: boolean; areas: WorkArea[]; categories: ProductCategory[] }) {
   const save = useSave();
   const rate = book.rates.find((x) => x.family === "batt" && x.r_value === r) ?? null;
   const [v, setV] = useState<Record<string, { cost: string; sq: string; margin: string }>>(() =>
@@ -97,7 +138,7 @@ function SkuTable({ r, items, book, canEdit, areas, categories }: { r: number; i
   return (
     <section className="card col" style={{ gap: 10 }}>
       <div className="col" style={{ gap: 2 }}>
-        <b>R-{r} · {items.length} SKU{items.length === 1 ? "" : "s"}</b>
+        <b>{maker ? `${maker} · ` : ""}R-{r} · {items.length} SKU{items.length === 1 ? "" : "s"}</b>
         <span className="tiny faint">Labor filled in from the R-{r} row · bought by the bag</span>
       </div>
       <div className="tbl-wrap">
@@ -149,7 +190,7 @@ function SkuTable({ r, items, book, canEdit, areas, categories }: { r: number; i
       {canEdit ? (
         <div className="row" style={{ gap: 8 }}>
           <button type="button" className="btn sm" disabled={save.pending || !changed.length} onClick={() => save.run(() => saveQuick(changed.map((p) => ({ id: p.id, cost: v[p.id].cost, sqft_per_unit: v[p.id].sq, margin_pct: v[p.id].margin }))), `R-${r} batts saved.`)}>
-            Save R-{r} batts{changed.length ? ` (${changed.length})` : ""}
+            Save {maker ? `${maker} ` : ""}R-{r} batts{changed.length ? ` (${changed.length})` : ""}
           </button>
         </div>
       ) : null}
