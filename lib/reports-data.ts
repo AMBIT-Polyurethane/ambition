@@ -60,7 +60,7 @@ const n = (v: unknown) => (v === null || v === undefined || v === "" ? null : Nu
 const pct = (x: number) => Math.round(x * 1000) / 10; // 0.1234 → 12.3
 const T = (v: boolean[]) => v;
 
-async function names(db: SupabaseClient) {
+export async function names(db: SupabaseClient) {
   const [{ data: people }, { data: branches }] = await Promise.all([
     db.from("profiles").select("id, full_name, email"),
     db.from("branches").select("id, name, sort").order("sort"),
@@ -73,7 +73,7 @@ const repName = (o: { sales_rep_id: string | null; house_account?: boolean | nul
   o.sales_rep_id ? person.get(o.sales_rep_id) ?? "Unknown rep" : o.house_account ? "House account" : "No rep";
 
 type SaleLine = { product_id: string | null; sku: string; name: string; unit: string; qty: number; unit_price: number | null; line_total: number | null; customer_priced: boolean; added_by_customer?: boolean };
-type SaleOrder = {
+export type SaleOrder = {
   id: string;
   order_no: number;
   company_id: string | null;
@@ -90,7 +90,7 @@ type SaleOrder = {
  * Orders that count as sales between two days (the same rules as Sales goals): not cancelled, not a return, on the
  * day they were placed, at the invoice prices entered so far (a line still waiting for its price counts $0).
  */
-async function salesOrders(c: Ctx, from: string | null, to: string | null, opts: { branch?: string | null } = {}): Promise<SaleOrder[]> {
+export async function salesOrders(c: Ctx, from: string | null, to: string | null, opts: { branch?: string | null } = {}): Promise<SaleOrder[]> {
   const branch = opts.branch === undefined ? c.branch : opts.branch;
   const rows = await every<SaleOrder>(
     (a, z) => {
@@ -111,11 +111,11 @@ async function salesOrders(c: Ctx, from: string | null, to: string | null, opts:
   );
   return rows.filter((o) => o.kind !== "return" && (o.order_items ?? []).length);
 }
-const orderTotal = (o: SaleOrder) => r2((o.order_items ?? []).reduce((s, l) => s + (l.line_total == null ? 0 : Number(l.line_total)), 0));
+export const orderTotal = (o: SaleOrder) => r2((o.order_items ?? []).reduce((s, l) => s + (l.line_total == null ? 0 : Number(l.line_total)), 0));
 const waitingPrice = (o: SaleOrder) => (o.order_items ?? []).some((l) => l.line_total == null);
 
 /** The same length of time just before [from, to] (for "compared with the period before"). */
-function before(from: string | null, to: string | null): { from: string; to: string } | null {
+export function before(from: string | null, to: string | null): { from: string; to: string } | null {
   if (!from || !to) return null;
   const len = daysBetween(from, to) + 1;
   return { from: addDays(from, -len), to: addDays(from, -1) };

@@ -27,6 +27,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const def = reportDef(key);
   if (!def || def.href) notFound();
   const { supabase, profile } = await requireActive();
+  if (key === "sales-location" && profile.role === "admin") redirect("/exec/sales-location");
   if (!isEmployee(profile) || !canSee(profile, key)) redirect("/reports");
   const today = todayCentral();
   const base = `/reports/${key}`;

@@ -97,6 +97,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           { href: "/academy", label: "Academy", icon: "academy" },
           { href: "/how-to", label: "How To Use A.I.", icon: "howto" },
         ]),
+        // Executive reports (Dec 16 2026): the big picture for AMBIT leadership, every admin.
+        profile.role === "admin" && { href: "/exec", label: "Executive reports", icon: "exec" },
         profile.role === "admin" && { href: "/admin", label: "Admin", icon: "admin" },
         { href: "/profile", label: "Profile", icon: "profile" },
       ]

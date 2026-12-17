@@ -94,7 +94,8 @@ export function canSee(p: Profile, key: string): boolean {
     case "addons":
       return salesScope(p) !== null;
     case "sales-location":
-      return salesScope(p) === "all";
+      // Admins have Executive reports › Sales by Warehouse Location instead (Dec 16 2026).
+      return salesScope(p) === "all" && p.role !== "admin";
     case "price-requests":
       return admin || can(p, "prf_approve") || can(p, "order_desk") || can(p, "credit_check") || can(p, "price_requests");
     case "open-orders":
@@ -136,6 +137,14 @@ export function reportsElsewhere(p: Profile): ReportCard[] {
   if (!isEmployee(p)) return [];
   const admin = p.role === "admin";
   const out: (ReportCard | false)[] = [
+    admin && {
+      key: "exec-sales-location",
+      group: "sales",
+      title: "Sales by Warehouse Location",
+      blurb: "Executive reports: each warehouse's sales, share and growth, with its top customers and products.",
+      href: "/exec/sales-location",
+      icon: "pin",
+    },
     can(p, "inv_reports") && {
       key: "inventory",
       group: "inventory",

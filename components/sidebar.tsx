@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { MessagesSquare, TrendingUp, Gauge, CirclePlay, Blocks, ClipboardCheck, NotebookPen, Boxes, CalendarRange, Package, PackageOpen, ClipboardList, Download, FileSignature, FileText, FileChartColumn, GraduationCap, House, Landmark, HandCoins, MessageSquareWarning, Receipt, Ruler, ShieldCheck, Contact, Settings, ShoppingCart, Sparkles, SquareKanban, Tag, Truck, User, Users, ChevronRight, ClipboardPen, BookOpen, type LucideIcon, BadgeDollarSign } from "lucide-react";
+import { MessagesSquare, TrendingUp, Gauge, ChartColumnIncreasing, CirclePlay, Blocks, ClipboardCheck, NotebookPen, Boxes, CalendarRange, Package, PackageOpen, ClipboardList, Download, FileSignature, FileText, FileChartColumn, GraduationCap, House, Landmark, HandCoins, MessageSquareWarning, Receipt, Ruler, ShieldCheck, Contact, Settings, ShoppingCart, Sparkles, SquareKanban, Tag, Truck, User, Users, ChevronRight, ClipboardPen, BookOpen, type LucideIcon, BadgeDollarSign } from "lucide-react";
 import { cartCount, onCartChange, readCart } from "@/lib/cart";
 import { BrandImg } from "@/components/brand";
 import { PageSearch, type PageLink } from "@/components/page-search";
@@ -52,6 +52,7 @@ const ICONS = {
   learn: BookOpen,
   sales: TrendingUp,
   salesdash: Gauge,
+  exec: ChartColumnIncreasing,
   commission: BadgeDollarSign,
 } satisfies Record<string, LucideIcon>;
 

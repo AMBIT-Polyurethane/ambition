@@ -55,6 +55,8 @@ export async function homeApps(
         (can(profile, "credit_check") || can(profile, "order_desk") || admin) && { key: "credit", label: "Credit", href: "/credit", icon: "credit", color: APP_COLOR.emerald },
         // Reports (the Sell Price List and the rest): every AMBIT employee.
         { key: "reports", label: "Reports", href: "/reports", icon: "report", color: APP_COLOR.steel },
+        // Executive reports (Dec 16 2026): every admin.
+        admin && { key: "exec", label: "Exec reports", href: "/exec", icon: "sales", color: APP_COLOR.red },
         (can(profile, "credit_check") || admin) && { key: "tax", label: "Tax certificates", href: "/tax", icon: "tax", color: APP_COLOR.emerald, folder: taxFront ? undefined : "admin" },
         can(profile, "ordering") && { key: "intake", label: "Paste an order", href: "/order/intake", icon: "intake", color: APP_COLOR.fuchsia, folder: "sales" },
         can(profile, "ordering") && { key: "due", label: "Due to order", href: "/orders/due", icon: "due", color: APP_COLOR.steel, folder: "sales" },
