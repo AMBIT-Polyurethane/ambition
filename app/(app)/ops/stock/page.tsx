@@ -3,14 +3,15 @@ import { ArrowRightLeft, CircleAlert, CircleCheck, Factory, PackageCheck, Plus, 
 import { requireOps, locationsOf } from "@/lib/ops/server";
 import { opsCan } from "@/lib/ops/roles";
 import { loadRigs } from "@/lib/ops/jobs-server";
-import { loadProducts } from "@/lib/ops/quotes";
-import { STOCK_COLS, foamGroup, lotText, qtyText, stockItems, stockKeyOf, totals, type Place, type StockRow } from "@/lib/ops/stock";
+import { PRODUCT_COLS, toProduct } from "@/lib/ops/quotes";
+import { STOCK_COLS, foamGroup, lotText, qtyText, stockItems, stockKeyOf, totals, type Place, type StockRow, type StockSource } from "@/lib/ops/stock";
 import type { CatalogItem } from "@/lib/ops/materials";
 import { dateShort, dateTime, orderNo } from "@/lib/format";
 import { unitsText } from "@/lib/ops/schedule";
 import { Submit } from "@/components/forms";
 import { TopBar } from "@/components/ui";
 import { OrderButton } from "@/components/ops/order-button";
+import { StockPick } from "@/components/ops/stock-pick";
 import { addStock, countStock, moveStock, setReorder } from "./actions";
 
 export const metadata = { title: "Stock" };
@@ -27,10 +28,11 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
   const { supabase, ws } = await requireOps(opsCan.jobs);
   const co = ws.company.id;
   const dispatch = opsCan.dispatch(ws.role);
-  const [locations, rigs, products, { data: stockRows }, { data: mins }, { data: moves }, { data: orders }, { data: cat }] = await Promise.all([
+  const [locations, rigs, { data: prodRows }, { data: stockRows }, { data: mins }, { data: moves }, { data: orders }, { data: cat }] = await Promise.all([
     locationsOf(supabase, co),
     loadRigs(supabase, co),
-    loadProducts(supabase, co),
+    // Every Cost HUB item can be stocked (Dec 17 2026), so read whether each is a product or a service and its category.
+    supabase.from("ops_products").select(`${PRODUCT_COLS}, item_type, category, family`).eq("company_id", co).order("sort").order("name"),
     supabase.from("ops_stock").select(STOCK_COLS).eq("company_id", co).order("name"),
     supabase.from("ops_stock_min").select("item_key, product_id, name, unit, min_qty").eq("company_id", co),
     supabase.from("ops_stock_moves").select("id, at, kind, name, unit, maker, lot_no, qty, from_kind, from_id, to_kind, to_id, note, by_name").eq("company_id", co).order("at", { ascending: false }).limit(25),
@@ -38,13 +40,21 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
     supabase.from("products").select("id, sku, name, unit").eq("active", true),
   ]);
   const catalog = new Map(((cat ?? []) as CatalogItem[]).map((c) => [c.sku.trim().toUpperCase(), c]));
-  const items = stockItems(products, catalog);
+  const products: StockSource[] = ((prodRows ?? []) as Record<string, unknown>[]).map((r) => ({
+    ...toProduct(r),
+    item_type: (r.item_type as string | null) ?? null,
+    category: (r.category as string | null) ?? null,
+    family: (r.family as string | null) ?? null,
+  }));
+  const items = stockItems(products, catalog, ws.settings.product_categories ?? []);
+  const itemName = new Map(items.map((i) => [i.item_key, i.name]));
   // Foam is ISO, Open Cell, Closed Cell and Roofing Foam: no makers, lots or blends (Dec 16 2026). Empty rows aren't listed.
   const rows = ((stockRows ?? []) as StockRow[])
     .filter((r) => Number(r.qty) !== 0)
     .map((r) => {
       const g = foamGroup(r.item_key, r.name);
-      return g ? { ...r, item_key: g.key, name: g.name, unit: "drum", maker: "", lot_no: "" } : r;
+      // Everything else by the name it has in their Cost HUB.
+      return g ? { ...r, item_key: g.key, name: g.name, unit: "drum", maker: "", lot_no: "" } : { ...r, name: itemName.get(r.item_key) ?? r.name };
     });
   const places: Place[] = [...locations.map((l) => ({ kind: "location" as const, id: l.id, name: l.name })), ...rigs.map((r) => ({ kind: "rig" as const, id: r.id, name: r.name, color: r.color }))];
   const placeName = (k: string | null, id: string | null) => places.find((p) => p.kind === k && p.id === id)?.name ?? (k === "rig" ? "a rig" : k === "location" ? "the shop" : "");
@@ -71,7 +81,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
     const i = items.find((x) => x.item_key === k);
     const m = minBy.get(k);
     const g = foamGroup(k);
-    return { name: g?.name ?? r?.name ?? i?.name ?? m?.name ?? k, unit: g ? "drum" : r?.unit ?? i?.unit ?? m?.unit ?? "each", product_id: (g ? orderIdOf(k) : null) ?? r?.product_id ?? i?.product_id ?? m?.product_id ?? null };
+    return { name: g?.name ?? i?.name ?? r?.name ?? m?.name ?? k, unit: g ? "drum" : r?.unit ?? i?.unit ?? m?.unit ?? "each", product_id: (g ? orderIdOf(k) : null) ?? r?.product_id ?? i?.product_id ?? m?.product_id ?? null };
   };
   const low = keys
     .map((k) => ({ k, ...info(k), have: tot.get(k) ?? 0, coming: coming.get(k) ?? 0, min: minBy.get(k)?.min_qty ?? 0 }))
@@ -208,21 +218,19 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
         <form action={addStock} className="card col" style={{ gap: 10 }}>
           <input type="hidden" name="back" value={backTo} />
           <b><Plus size={16} style={{ verticalAlign: -3 }} /> Add stock</b>
-          <span className="tiny faint">For a starting count, or anything bought somewhere other than AMBIT. AMBIT orders come in by themselves.</span>
-          <div className="grid2">
-            <label className="field">
-              <span className="label">Where</span>
-              <select className="select sm" name="place" defaultValue={places[0] ? `${places[0].kind}:${places[0].id}` : ""}>
-                {places.map((p) => <option key={`${p.kind}${p.id}`} value={`${p.kind}:${p.id}`}>{p.name}{p.kind === "rig" ? " (rig)" : ""}</option>)}
-              </select>
-            </label>
-            <label className="field">
-              <span className="label">What</span>
-              <select className="select sm" name="item" required defaultValue="">
-                <option value="" disabled>Pick…</option>
-                {items.map((i) => <option key={i.item_key} value={JSON.stringify(i)}>{i.name}{i.foam === "iso" ? " (A side, drums)" : i.foam === "resin" ? " (B side, drums)" : ""}</option>)}
-              </select>
-            </label>
+          <span className="tiny faint">
+            For a starting count, or anything bought somewhere other than AMBIT: pick any item in your Cost HUB. AMBIT orders come in by themselves.
+            {" "}Not on the list? <Link href="/ops/cost-hub?tab=items">Add it in the Cost HUB</Link> first.
+          </span>
+          <label className="field" style={{ maxWidth: 360 }}>
+            <span className="label">Where</span>
+            <select className="select sm" name="place" defaultValue={places[0] ? `${places[0].kind}:${places[0].id}` : ""}>
+              {places.map((p) => <option key={`${p.kind}${p.id}`} value={`${p.kind}:${p.id}`}>{p.name}{p.kind === "rig" ? " (rig)" : ""}</option>)}
+            </select>
+          </label>
+          <div className="field">
+            <span className="label">What</span>
+            <StockPick items={items} />
           </div>
           <label className="field" style={{ maxWidth: 220 }}>
             <span className="label">How many</span>

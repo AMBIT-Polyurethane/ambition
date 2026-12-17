@@ -3,6 +3,7 @@
 
 import { isFoamKind, type QProduct } from "@/lib/ops/quote-calc";
 import type { CatalogItem } from "@/lib/ops/materials";
+import { BATT_MAKERS, battMaker, battMakerLabel, categoryLabel } from "@/lib/ops/cost-hub";
 
 export type StockRow = {
   id: string;
@@ -23,8 +24,14 @@ export type Place = { kind: "location" | "rig"; id: string; name: string; color?
 
 export const STOCK_COLS = "id, place_kind, place_id, item_key, product_id, ops_product_id, name, unit, maker, lot_no, qty, updated_at";
 
-/** Something that can be stocked: an AMBIT item (by SKU) or one of the contractor's own products. */
-export type StockItem = { item_key: string; product_id: string | null; ops_product_id: string | null; name: string; unit: string; foam: "iso" | "resin" | null };
+/**
+ * Something that can be stocked: a Cost HUB item (Dec 17 2026: every product in the contractor's Cost HUB, by the name
+ * they gave it), kept under AMBIT's SKU when it's an item AMBIT sells (so AMBIT deliveries add to the same line), else
+ * under its own id. `group` is the heading it sits under in the Add stock list.
+ */
+export type StockItem = { item_key: string; product_id: string | null; ops_product_id: string | null; name: string; unit: string; foam: "iso" | "resin" | null; group: string; sku: string | null };
+/** A Cost HUB product as Stock reads it (product or service, its category, its family). */
+export type StockSource = QProduct & { item_type?: string | null; category?: string | null; family?: string | null };
 
 export const ISO_MAKERS = ["Covestro", "Wanhua", "Huntsman", "BASF", "Other"];
 
@@ -54,26 +61,45 @@ export const stockKeyOf = (itemKey: string, name = "") => foamGroup(itemKey, nam
 
 const unitOf = (u: string | null | undefined) => (u && u.trim() ? u.trim() : "each");
 
-/** The things a contractor stocks: ISO and each resin for their foam sets, their fiberglass and supplies. */
-export function stockItems(products: QProduct[], catalog: Map<string, CatalogItem>): StockItem[] {
+/** The heading a Cost HUB item sits under in the Add stock list, and that list's order. */
+const FOAM_GROUP = "Spray foam (from AMBIT)";
+function groupOf(p: StockSource, own: { key: string; label: string }[]): string {
+  if (p.kind === "batt" || p.family === "batt") return `Batts · ${battMakerLabel(battMaker(p.name))}`;
+  if (p.kind === "blown" || (p.family ?? "").startsWith("loose") || (p.family ?? "").startsWith("dense") || (p.family ?? "") === "wet_cell") return "Blown-in";
+  if (p.category && p.category !== "other" && p.category !== "foam") return categoryLabel(p.category, own);
+  return "Supplies and other";
+}
+const GROUP_ORDER = [FOAM_GROUP, ...BATT_MAKERS.map((m) => `Batts · ${m.label}`), "Batts · Other batts", "Blown-in", "Fiberglass", "Cellulose", "Rock wool", "Air seal", "Mesh / net", "Poly / plastic", "Coatings"];
+const groupRank = (g: string) => {
+  const i = GROUP_ORDER.indexOf(g);
+  return i >= 0 ? i : g === "Supplies and other" ? 1000 : 500;
+};
+
+/**
+ * The things a contractor can stock: every product in their Cost HUB (not services), by the name they gave it. Foam is
+ * always AMBIT's: ISO plus Open Cell, Closed Cell and Roofing Foam, in drums.
+ */
+export function stockItems(products: StockSource[], catalog: Map<string, CatalogItem>, own: { key: string; label: string }[] = []): StockItem[] {
   const out = new Map<string, StockItem>();
   const add = (i: StockItem) => { if (!out.has(i.item_key)) out.set(i.item_key, i); };
   const byId = new Map([...catalog.values()].map((c) => [c.id, c]));
   for (const p of products) {
-    if (!p.active || ["labor", "other", "removal", "air_seal"].includes(p.kind)) continue;
+    if (!p.active || p.item_type === "service" || ["labor", "removal", "service"].includes(p.kind)) continue;
     if (isFoamKind(p.kind)) {
       // Foam: ISO plus the product's foam (Open Cell, Closed Cell, Roofing Foam), in drums.
       const g = foamGroup(p.sku ?? "", `${p.name} ${p.kind === "foam_oc" ? "open cell" : p.kind === "foam_cc" ? "closed cell" : p.kind === "foam_roof" ? "roofing foam" : ""}`);
-      add({ item_key: "FOAM:ISO", product_id: null, ops_product_id: null, name: "ISO", unit: "drum", foam: "iso" });
-      if (g && g.key !== "FOAM:ISO") add({ item_key: g.key, product_id: null, ops_product_id: null, name: g.name, unit: "drum", foam: "resin" });
-      else add({ item_key: `OPS:${p.id}`.toUpperCase(), product_id: null, ops_product_id: p.id, name: p.name, unit: "set", foam: null });
+      add({ item_key: "FOAM:ISO", product_id: null, ops_product_id: null, name: "ISO", unit: "drum", foam: "iso", group: FOAM_GROUP, sku: null });
+      if (g && g.key !== "FOAM:ISO") add({ item_key: g.key, product_id: null, ops_product_id: null, name: g.name, unit: "drum", foam: "resin", group: FOAM_GROUP, sku: null });
       continue;
     }
+    // An item AMBIT sells stays under AMBIT's SKU (deliveries and "Order what's low" line up), shown by their name.
     const c = (p.product_id ? byId.get(p.product_id) : null) ?? (p.sku ? catalog.get(p.sku.trim().toUpperCase()) : null) ?? null;
-    if (c) add({ item_key: c.sku.trim().toUpperCase(), product_id: c.id, ops_product_id: null, name: c.name, unit: unitOf(c.unit), foam: null });
-    else add({ item_key: `OPS:${p.id}`.toUpperCase(), product_id: null, ops_product_id: p.id, name: p.name, unit: unitOf(p.unit), foam: null });
+    const group = groupOf(p, own);
+    if (c) add({ item_key: c.sku.trim().toUpperCase(), product_id: c.id, ops_product_id: null, name: p.name || c.name, unit: unitOf(p.unit || c.unit), foam: null, group, sku: c.sku });
+    else add({ item_key: `OPS:${p.id}`.toUpperCase(), product_id: null, ops_product_id: p.id, name: p.name, unit: unitOf(p.unit), foam: null, group, sku: p.sku ?? null });
   }
-  return [...out.values()].sort((a, b) => (a.foam === b.foam ? a.name.localeCompare(b.name) : a.foam === "iso" ? -1 : b.foam === "iso" ? 1 : a.foam ? -1 : 1));
+  const foamRank = (i: StockItem) => (i.foam === "iso" ? 0 : i.foam ? 1 : 2);
+  return [...out.values()].sort((a, b) => foamRank(a) - foamRank(b) || groupRank(a.group) - groupRank(b.group) || a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
 }
 
 /** "Covestro · Lot PA86002836" */
