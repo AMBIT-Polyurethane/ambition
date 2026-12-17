@@ -59,6 +59,7 @@ import { scopeText } from "@/lib/ops/proposal";
 import { BATT_MAKERS, battMaker, battMakerLabel, FAMILY_LABEL, FOAM_COMMON, categoryLabel, ccR, chartOf, chartRow, chartStart, isFamily, isOwnCategory, stockCost, usesChart, fillDescription, itemMargin, ocR, packageMath, perSqft, priceAt, proposalName, type CostBook, type HubProduct, type ServiceTemplate } from "@/lib/ops/cost-hub";
 import type { LaborRate, ProductCategory, WorkArea } from "@/lib/ops/defaults";
 import { addressLine } from "@/lib/ops/crm";
+import { NewAddress } from "@/components/ops/job-address";
 import { dateShort, dateTime } from "@/lib/format";
 import { Submit } from "@/components/forms";
 import { approveQuote, attachReport, copyQuote, deletePackage, deleteQuote, saveQuote, savePackage, sendQuote, setBidStyle, takeoffLines, type QuoteFields, type QuoteRow } from "../actions";
@@ -230,6 +231,10 @@ export function QuoteEditor(props: {
   const hubOf = (id: string | null) => (book && id ? book.products.find((x) => x.id === id) ?? null : null);
   const st = props.settings;
   const readOnly = !props.can.edit;
+  // Job addresses typed in on this quote (Dec 17 2026): saved to the customer, listed with the ones they had.
+  const [newProps, setNewProps] = useState<Customer["properties"]>([]);
+  const [addingAddr, setAddingAddr] = useState(false);
+  const jobProps = [...(props.customer?.properties ?? []), ...newProps];
   const [fields, setFields] = useState<QuoteFields>({
     title: q.title,
     property_id: q.property_id,
@@ -1698,12 +1703,28 @@ export function QuoteEditor(props: {
               </label>
               <label className="field" style={{ flex: "1 1 220px" }}>
                 <span className="label">Job address</span>
-                <select className="select sm" value={fields.property_id ?? ""} disabled={readOnly} onChange={(e) => setF({ property_id: e.target.value || null })}>
+                <select className="select sm" value={addingAddr ? "__new" : fields.property_id ?? ""} disabled={readOnly} onChange={(e) => {
+                  if (e.target.value === "__new") return setAddingAddr(true);
+                  setAddingAddr(false);
+                  setF({ property_id: e.target.value || null });
+                }}>
                   <option value="">None</option>
-                  {(props.customer?.properties ?? []).map((p) => <option key={p.id} value={p.id}>{addressLine(p) || p.label || "Address"}</option>)}
+                  {jobProps.map((p) => <option key={p.id} value={p.id}>{addressLine(p) || p.label || "Address"}</option>)}
+                  {props.customer && !readOnly ? <option value="__new">+ New address…</option> : null}
                 </select>
               </label>
             </div>
+            {addingAddr && props.customer ? (
+              <NewAddress
+                customerId={props.customer.id}
+                onSaved={(p) => {
+                  setNewProps((x) => [...x, p]);
+                  setAddingAddr(false);
+                  setF({ property_id: p.id });
+                }}
+                onCancel={() => setAddingAddr(false)}
+              />
+            ) : null}
           </section>
 
           <div className="q-view">

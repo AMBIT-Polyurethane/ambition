@@ -68,6 +68,18 @@ export function ItemDialog({ item, type, onClose, onSaved, areas, startName, tit
   const batt = insul && f.labor_from === "batt";
   // A blown brand priced from its maker's built-in chart (Blown-in › Blown fiberglass brands): no chart of its own.
   const maker = item && f.labor_from === "loose" ? chartFor(item.coverage_key) : null;
+  // Priced by the each (Dec 17 2026): a dehumidifier, a pump, a vent kit. No coverage: a quote asks how many.
+  const [byEach, setByEach] = useState(() =>
+    item ? item.item_type === "product" && !item.kind.startsWith("foam") && item.family !== "batt" && !(item.family ?? "").startsWith("loose") && !item.sqft_per_unit && !depths.some((d) => d.product_id === item.id) : false,
+  );
+  const pickEach = (on: boolean) => {
+    setByEach(on);
+    if (on)
+      setF((x) => {
+        const fresh = !item && x.buy_unit === "tube" && x.stock_unit === "tube";
+        return { ...x, coverage: "", labor_unit: x.labor_unit === "sqft" ? "unit" : x.labor_unit, waste_pct: x.waste_pct === "10" ? "0" : x.waste_pct, ...(fresh ? { buy_unit: "each", stock_unit: "each" } : {}) };
+      });
+  };
 
   // Coverage chart (0145): the rows saved for this item. Spray foam has a row for every 1/4"; the chart shows the
   // common depths and any depth with its own numbers.
@@ -105,9 +117,14 @@ export function ItemDialog({ item, type, onClose, onSaved, areas, startName, tit
     const overhead = num(f.overhead) ?? 0;
     const margin = num(f.margin_pct) ?? 0;
     if (service) return { stock, material: null, cost: labor + overhead, price: priceAt(labor + overhead, margin), margin };
+    if (byEach) {
+      const each = stock !== null ? stock * (1 + waste) : null;
+      const c = each !== null ? each + (f.labor_unit === "unit" ? labor : 0) : null;
+      return { stock, material: each, cost: c, price: c !== null ? priceAt(c, margin) : null, margin };
+    }
     const perSq = material !== null ? material + (f.labor_unit === "sqft" ? labor : 0) : null;
     return { stock, material, cost: perSq, price: perSq !== null ? priceAt(perSq, margin) : null, margin };
-  }, [f, service]);
+  }, [f, service, byEach]);
 
   const unitSelect = (value: string, onChange: (v: string) => void, custom: boolean, setCustom: (b: boolean) => void, label: string) =>
     custom || !(UNITS as readonly string[]).includes(value) ? (
@@ -225,6 +242,16 @@ export function ItemDialog({ item, type, onClose, onSaved, areas, startName, tit
           </div>
         ) : null}
 
+        {!service && !foam && !batt && f.labor_from !== "loose" && !hasChart ? (
+          <div className="field">
+            <span className="label">Priced by</span>
+            <div className="seg sm" role="radiogroup" aria-label="Priced by">
+              <button type="button" role="radio" aria-checked={!byEach} className={!byEach ? "on" : ""} onClick={() => pickEach(false)}>The sq ft it covers</button>
+              <button type="button" role="radio" aria-checked={byEach} className={byEach ? "on" : ""} onClick={() => pickEach(true)}>Each</button>
+            </div>
+            <span className="tiny faint">{byEach ? `Sold and installed ${!f.stock_unit || f.stock_unit === "each" ? "one at a time" : `by the ${f.stock_unit}`}, like a dehumidifier or a pump. A quote asks how many.` : "Caulk, mesh, poly and the like: a quote works out how many from the sq ft."}</span>
+          </div>
+        ) : null}
         {!service ? (
           <>
             <div className="ch-grid">
@@ -252,7 +279,7 @@ export function ItemDialog({ item, type, onClose, onSaved, areas, startName, tit
                     <label className="field"><span className="label">Labor per set</span><NumIn value={f.labor_rate} onChange={set("labor_rate")} label="Labor per set" pre="$" width={80} placeholder="475" /></label>
                   ) : null}
                 </>
-              ) : hasChart ? null : f.labor_from !== "loose" ? (
+              ) : hasChart || byEach ? null : f.labor_from !== "loose" ? (
                 <label className="field"><span className="label">Covers (sq ft per {f.stock_unit || "unit"})</span><NumIn value={f.coverage} onChange={set("coverage")} label="Sq ft per stocked unit" width={90} placeholder={f.category === "poly" ? "Your roll size" : "45"} /></label>
               ) : null}
               {!foam && f.labor_from === "own" && !hasChart ? (
@@ -278,7 +305,7 @@ export function ItemDialog({ item, type, onClose, onSaved, areas, startName, tit
             {maker ? (
               <span className="tiny faint">Bags come from {maker.maker}&apos;s own coverage chart (Blown-in › Blown fiberglass brands › Coverage chart); labor from the R-value rows.</span>
             ) : null}
-            {!batt && !maker ? (
+            {!batt && !maker && !byEach ? (
               <div className="ch-chart-ask">
                 <span className="grow small">
                   {hasChart ? (
@@ -292,7 +319,10 @@ export function ItemDialog({ item, type, onClose, onSaved, areas, startName, tit
                 <button type="button" className="btn sm dark" onClick={() => setChartOpen(true)}>{hasChart || foam ? "Open the coverage chart" : "Set up a coverage chart"}</button>
               </div>
             ) : null}
-            {calc.material !== null && calc.cost !== null && !hasChart ? (
+            {byEach && calc.material !== null && calc.cost !== null ? (
+              <div className="ch-sum">Per {f.stock_unit || "each"}: material <b>{m2(calc.material)}</b>{num(f.waste_pct) ? ` (with ${f.waste_pct}% waste)` : ""}{f.labor_unit === "unit" && num(f.labor_rate) ? <> + labor <b>{m2(num(f.labor_rate) ?? 0)}</b></> : null} = cost <b>{m2(calc.cost)}</b> · price at {calc.margin}% <b>{m2(calc.price ?? 0)}</b></div>
+            ) : null}
+            {calc.material !== null && calc.cost !== null && !hasChart && !byEach ? (
               <div className="ch-sum">Per sq ft: material <b>{m3(calc.material)}</b> (with {f.waste_pct || 0}% waste){f.labor_unit === "sqft" && f.labor_from === "own" ? <> + labor <b>{m3(num(f.labor_rate) ?? 0)}</b></> : null} = cost <b>{m3(calc.cost)}</b> · price at {calc.margin}% <b>{m2(calc.price ?? 0)}</b></div>
             ) : null}
           </>

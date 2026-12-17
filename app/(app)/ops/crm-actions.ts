@@ -376,6 +376,35 @@ export async function searchCustomers(q: string): Promise<CustomerHit[]> {
   return (data ?? []) as unknown as CustomerHit[];
 }
 
+/** Quotes (Dec 17 2026): a customer typed in on the quote screen is saved to the customer list, with their job address. */
+export type QuickCustomer = { ok: true; customer: CustomerHit; propertyId: string | null } | { ok: false; error: string; dup?: { id: string; name: string } };
+export async function quickCustomer(f: FormData): Promise<QuickCustomer> {
+  const r = await insertCustomer(f);
+  if ("error" in r) return { ok: false, error: r.error ?? "Could not save the customer.", dup: "dup" in r ? r.dup : undefined };
+  revalidatePath("/ops/customers");
+  const customer = await getCustomer(r.customerId);
+  if (!customer) return { ok: false, error: "The customer saved, but it didn't load back. Search for them by name." };
+  return { ok: true, customer, propertyId: r.propertyId };
+}
+
+/** Quotes: a new job address for a customer, typed in on the quote screen and saved to their customer record. */
+export type JobAddress = { street: string; city: string; state: string; zip: string };
+export async function addJobAddress(customerId: string, a: JobAddress): Promise<{ ok: true; property: CustomerHit["properties"][number] } | { ok: false; error: string }> {
+  const { supabase, ws } = await requireOps(opsCan.editCrm);
+  if (!/^[0-9a-f-]{36}$/i.test(customerId)) return { ok: false, error: "Customer not found." };
+  const cut = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max) || null;
+  const street = cut(a.street, 160);
+  if (!street) return { ok: false, error: "Type the street address." };
+  const { data, error } = await supabase
+    .from("ops_properties")
+    .insert({ company_id: ws.company.id, customer_id: customerId, street, city: cut(a.city, 80), state: cut(a.state, 2)?.toUpperCase() ?? null, zip: cut(a.zip, 10) })
+    .select("id, label, street, city, state, zip")
+    .single();
+  if (error || !data) return { ok: false, error: error?.message ?? "Could not save the address." };
+  revalidatePath(`/ops/customers/${customerId}`);
+  return { ok: true, property: data as CustomerHit["properties"][number] };
+}
+
 export async function getCustomer(id: string): Promise<CustomerHit | null> {
   const { supabase } = await requireOps(opsCan.editCrm);
   const { data } = await supabase.from("ops_customers").select("id, name, phone, email, properties:ops_properties(id, label, street, city, state, zip)").eq("id", id).maybeSingle();
