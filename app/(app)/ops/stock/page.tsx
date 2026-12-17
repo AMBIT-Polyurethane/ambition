@@ -48,6 +48,9 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
   }));
   const items = stockItems(products, catalog, ws.settings.product_categories ?? []);
   const itemName = new Map(items.map((i) => [i.item_key, i.name]));
+  // The SKU their Cost HUB shows (K1254...); an AMBIT item no longer in the Cost HUB shows AMBIT's.
+  const itemSku = new Map(items.map((i) => [i.item_key, i.sku]));
+  const skuOf = (k: string) => itemSku.get(k) ?? (foamGroup(k) || k.startsWith("OPS:") ? null : k);
   // Foam is ISO, Open Cell, Closed Cell and Roofing Foam: no makers, lots or blends (Dec 16 2026). Empty rows aren't listed.
   const rows = ((stockRows ?? []) as StockRow[])
     .filter((r) => Number(r.qty) !== 0)
@@ -81,7 +84,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
     const i = items.find((x) => x.item_key === k);
     const m = minBy.get(k);
     const g = foamGroup(k);
-    return { name: g?.name ?? i?.name ?? r?.name ?? m?.name ?? k, unit: g ? "drum" : r?.unit ?? i?.unit ?? m?.unit ?? "each", product_id: (g ? orderIdOf(k) : null) ?? r?.product_id ?? i?.product_id ?? m?.product_id ?? null };
+    return { name: g?.name ?? i?.name ?? r?.name ?? m?.name ?? k, sku: skuOf(k), unit: g ? "drum" : r?.unit ?? i?.unit ?? m?.unit ?? "each", product_id: (g ? orderIdOf(k) : null) ?? r?.product_id ?? i?.product_id ?? m?.product_id ?? null };
   };
   const low = keys
     .map((k) => ({ k, ...info(k), have: tot.get(k) ?? 0, coming: coming.get(k) ?? 0, min: minBy.get(k)?.min_qty ?? 0 }))
@@ -106,7 +109,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
           <b><CircleAlert size={16} style={{ verticalAlign: -3, color: "var(--warn)" }} /> Running low</b>
           <ul className="stock-list">
             {low.map((x) => (
-              <li key={x.k}><span className="grow">{x.name}</span><span className="small">{qtyText(x.have)}{x.coming ? ` + ${qtyText(x.coming)} coming` : ""} of {unitsText(x.min, x.unit)}</span></li>
+              <li key={x.k}><span className="grow">{x.name}{x.sku ? <span className="tiny faint"> · {x.sku}</span> : null}</span><span className="small">{qtyText(x.have)}{x.coming ? ` + ${qtyText(x.coming)} coming` : ""} of {unitsText(x.min, x.unit)}</span></li>
             ))}
           </ul>
           <OrderButton
@@ -131,7 +134,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
                   const isLow = m && total + (coming.get(k) ?? 0) < m.min_qty;
                   return (
                     <tr key={k} className={isLow ? "low" : ""}>
-                      <td><span className="col tight"><span>{i.name}</span><span className="tiny faint">{i.unit}</span></span></td>
+                      <td><span className="col tight"><span>{i.name}</span><span className="tiny faint">{[i.sku, i.unit].filter(Boolean).join(" · ")}</span></span></td>
                       {places.map((p) => {
                         const n = rows.filter((r) => r.item_key === k && r.place_kind === p.kind && r.place_id === p.id).reduce((a, r) => a + Number(r.qty), 0);
                         return <td key={`${p.kind}${p.id}`} className="num">{n ? qtyText(n) : <span className="faint">–</span>}</td>;
@@ -177,7 +180,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
                   <li key={r.id}>
                     <span className="grow col tight" style={{ minWidth: 0 }}>
                       <span className="small ellipsis">{r.name}</span>
-                      <span className="tiny faint ellipsis">{[lotText(r), `updated ${dateShort(r.updated_at)}`].filter(Boolean).join(" · ")}</span>
+                      <span className="tiny faint ellipsis">{[skuOf(r.item_key), lotText(r), `updated ${dateShort(r.updated_at)}`].filter(Boolean).join(" · ")}</span>
                     </span>
                     <b className="stock-qty">{unitsText(r.qty, r.unit) ?? "0"}</b>
                     {dispatch ? (

@@ -29,7 +29,7 @@ export const STOCK_COLS = "id, place_kind, place_id, item_key, product_id, ops_p
  * they gave it), kept under AMBIT's SKU when it's an item AMBIT sells (so AMBIT deliveries add to the same line), else
  * under its own id. `group` is the heading it sits under in the Add stock list.
  */
-export type StockItem = { item_key: string; product_id: string | null; ops_product_id: string | null; name: string; unit: string; foam: "iso" | "resin" | null; group: string; sku: string | null };
+export type StockItem = { item_key: string; product_id: string | null; ops_product_id: string | null; name: string; unit: string; foam: "iso" | "resin" | null; group: string; sku: string | null; alt_sku?: string | null; hidden?: boolean };
 /** A Cost HUB product as Stock reads it (product or service, its category, its family). */
 export type StockSource = QProduct & { item_type?: string | null; category?: string | null; family?: string | null };
 
@@ -77,15 +77,23 @@ const groupRank = (g: string) => {
 
 /**
  * The things a contractor can stock: every product in their Cost HUB (not services), by the name they gave it. Foam is
- * always AMBIT's: ISO plus Open Cell, Closed Cell and Roofing Foam, in drums.
+ * always AMBIT's: ISO plus Open Cell, Closed Cell and Roofing Foam, in drums. `sku` is the SKU their Cost HUB shows (K1254,
+ * U1339...); `alt_sku` is AMBIT's when it differs, so a search finds either. Items hidden in the Cost HUB stay stockable
+ * (Dec 17 2026: hiding a maker for quotes doesn't empty the shelf) and come back as `hidden`.
  */
 export function stockItems(products: StockSource[], catalog: Map<string, CatalogItem>, own: { key: string; label: string }[] = []): StockItem[] {
   const out = new Map<string, StockItem>();
-  const add = (i: StockItem) => { if (!out.has(i.item_key)) out.set(i.item_key, i); };
+  const add = (i: StockItem) => {
+    const was = out.get(i.item_key);
+    if (!was || (was.hidden && !i.hidden)) out.set(i.item_key, i);
+  };
+  const clean = (t: string | null | undefined) => (t && t.trim() ? t.trim() : null);
   const byId = new Map([...catalog.values()].map((c) => [c.id, c]));
   for (const p of products) {
-    if (!p.active || p.item_type === "service" || ["labor", "removal", "service"].includes(p.kind)) continue;
+    if (p.item_type === "service" || ["labor", "removal", "service"].includes(p.kind)) continue;
+    const hidden = !p.active;
     if (isFoamKind(p.kind)) {
+      if (hidden) continue;
       // Foam: ISO plus the product's foam (Open Cell, Closed Cell, Roofing Foam), in drums.
       const g = foamGroup(p.sku ?? "", `${p.name} ${p.kind === "foam_oc" ? "open cell" : p.kind === "foam_cc" ? "closed cell" : p.kind === "foam_roof" ? "roofing foam" : ""}`);
       add({ item_key: "FOAM:ISO", product_id: null, ops_product_id: null, name: "ISO", unit: "drum", foam: "iso", group: FOAM_GROUP, sku: null });
@@ -95,11 +103,15 @@ export function stockItems(products: StockSource[], catalog: Map<string, Catalog
     // An item AMBIT sells stays under AMBIT's SKU (deliveries and "Order what's low" line up), shown by their name.
     const c = (p.product_id ? byId.get(p.product_id) : null) ?? (p.sku ? catalog.get(p.sku.trim().toUpperCase()) : null) ?? null;
     const group = groupOf(p, own);
-    if (c) add({ item_key: c.sku.trim().toUpperCase(), product_id: c.id, ops_product_id: null, name: p.name || c.name, unit: unitOf(p.unit || c.unit), foam: null, group, sku: c.sku });
-    else add({ item_key: `OPS:${p.id}`.toUpperCase(), product_id: null, ops_product_id: p.id, name: p.name, unit: unitOf(p.unit), foam: null, group, sku: p.sku ?? null });
+    const hubSku = clean(p.sku);
+    if (c) {
+      const ambit = c.sku.trim();
+      const sku = hubSku ?? ambit;
+      add({ item_key: ambit.toUpperCase(), product_id: c.id, ops_product_id: null, name: p.name || c.name, unit: unitOf(p.unit || c.unit), foam: null, group, sku, alt_sku: sku.toUpperCase() === ambit.toUpperCase() ? null : ambit, hidden });
+    } else add({ item_key: `OPS:${p.id}`.toUpperCase(), product_id: null, ops_product_id: p.id, name: p.name, unit: unitOf(p.unit), foam: null, group, sku: hubSku, hidden });
   }
   const foamRank = (i: StockItem) => (i.foam === "iso" ? 0 : i.foam ? 1 : 2);
-  return [...out.values()].sort((a, b) => foamRank(a) - foamRank(b) || groupRank(a.group) - groupRank(b.group) || a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
+  return [...out.values()].sort((a, b) => foamRank(a) - foamRank(b) || groupRank(a.group) - groupRank(b.group) || a.group.localeCompare(b.group) || Number(Boolean(a.hidden)) - Number(Boolean(b.hidden)) || a.name.localeCompare(b.name));
 }
 
 /** "Covestro · Lot PA86002836" */
