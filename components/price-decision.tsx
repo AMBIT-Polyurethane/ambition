@@ -7,6 +7,11 @@ import { Check, CircleAlert, Sparkles, X } from "lucide-react";
 import { money, rate } from "@/lib/format";
 import { decidePriceRequest, editPriceRequest } from "@/app/(app)/price-requests/native-actions";
 import type { PrDetails } from "@/lib/pr-details";
+import type { SampleResult } from "@/lib/prf-sample";
+
+/** What happened to a new customer's sample estimate once the request was approved (0172), for the saved message. */
+const sampleNote = (x: SampleResult | null | undefined) =>
+  !x ? "" : !x.ok ? ` The customer's sample estimate didn't go out: ${x.error}` : x.sentTo ? ` The customer was emailed sample estimate ${x.estNo} at the approved prices (${x.sentTo}).` : ` Sample estimate ${x.estNo} was made at the approved prices.${x.problem ? ` ${x.problem}` : ""}`;
 
 /** cost (admins only): AMBIT's cost on a fiberglass line, per the line's unit, for the margin at the asked price. */
 type L = { id: number; name: string; sku: string; unit: string | null; list: number | null; requested: number; volume: string | null; status: string; approved: number | null; auto: boolean; rule: string | null; floor: number | null; cost?: number | null };
@@ -46,13 +51,13 @@ export function PriceDecision({ id, lines, edit }: { id: number; lines: L[]; edi
           answerChanged ? { lines: lines.filter((l) => !l.auto || moved(l)).map((l) => ({ id: l.id, ...pick[l.id] })), note } : null,
         );
         if (!res.ok) return setError(res.error);
-        router.push(`/price-requests/n/${id}?msg=${encodeURIComponent(res.emailed ? "Changes saved. The rep was emailed the new prices." : "Changes saved.")}`);
+        router.push(`/price-requests/n/${id}?msg=${encodeURIComponent(`${res.emailed ? "Changes saved. The rep was emailed the new prices." : "Changes saved."}${sampleNote(res.sample)}`)}`);
         router.refresh();
         return;
       }
       const res = await decidePriceRequest(id, lines.filter((l) => !l.auto).map((l) => ({ id: l.id, ...pick[l.id] })), note);
       if (!res.ok) return setError(res.error);
-      router.push(`/price-requests/n/${id}?msg=${encodeURIComponent("Saved. The rep was emailed.")}`);
+      router.push(`/price-requests/n/${id}?msg=${encodeURIComponent(`Saved. The rep was emailed.${sampleNote(res.sample)}`)}`);
       router.refresh();
     });
   const d = (k: keyof PrDetails, v: string) => setDetails((x) => (x ? { ...x, [k]: v } : x));

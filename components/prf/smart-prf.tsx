@@ -272,13 +272,15 @@ export function SmartPrf({ companies, items, rules, branch, startCompany, hints 
                 <CircleCheck size={16} style={{ flex: "none", marginTop: 2 }} />
                 <span>
                   Sample estimate <Link href={`/estimates/${done.sample.id}`}>{done.sample.estNo}</Link>{" "}
-                  {done.sample.sentTo ? `(one of each item at these prices) was emailed to ${done.sample.sentTo}.` : "was made."}
+                  {done.sample.sentTo ? `(one of each item at the approved prices) was emailed to ${done.sample.sentTo}.` : "was made at the approved prices."}
                   {done.sample.problem ? ` ${done.sample.problem} Open it to download the PDF or send it.` : ""}
                 </span>
               </div>
             ) : (
               <div className="alert err small" role="alert"><CircleAlert size={16} style={{ flex: "none", marginTop: 2 }} /><span>The sample estimate didn&apos;t go out: {done.sample.error}</span></div>
             )
+          ) : isNew ? (
+            <span className="small muted center">The customer gets a sample estimate by email once the prices are approved, at the approved prices.</span>
           ) : null}
           <div className="row wrap center" style={{ gap: 8 }}><Link href={`/price-requests/n/${done.id}`} className="btn dark">Open it</Link><Link href="/price-requests/new" className="btn dark">New request</Link></div>
         </div>

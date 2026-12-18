@@ -2,6 +2,7 @@ import "server-only";
 import { serviceClient, serviceReady } from "@/lib/supabase/service";
 import { priceRules, tellApprovers, tellRep, type PrLine, type PrRow } from "@/lib/price-requests";
 import { computeScore, type Line, type Req } from "@/lib/prf-score";
+import { sendApprovedSample } from "@/lib/prf-sample";
 
 /**
  * 0094: right after a rep sends a price request, score it and let the score rule approve it (85 or better, in the name
@@ -38,5 +39,9 @@ export async function scoreAndDecide(id: number): Promise<void> {
   const fresh = await load();
   if (!fresh.r) return;
   if (status === "pending") await tellApprovers(db, fresh.r, fresh.lines).catch(() => null);
-  else await tellRep(db, fresh.r, fresh.lines).catch(() => null);
+  else {
+    await tellRep(db, fresh.r, fresh.lines).catch(() => null);
+    // A new customer: approved by the score rule, so their sample estimate goes out now, at the approved prices (0172).
+    await sendApprovedSample(db, id);
+  }
 }

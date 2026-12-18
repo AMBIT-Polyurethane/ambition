@@ -10,7 +10,7 @@ import { priceRules, prRef, tellApprovers, tellRep, type PrLine, type PrRow } fr
 import { scorePriceRequest, type Line, type PrScore, type Req } from "@/lib/prf-score";
 import { DETAIL_KEYS, type PrDetails } from "@/lib/pr-details";
 import { scoreAndDecide, scoreRuleOn } from "@/lib/prf-auto";
-import { sampleEstimateForPrf, type SampleResult } from "@/lib/prf-sample";
+import { sendApprovedSample, type SampleResult } from "@/lib/prf-sample";
 import { zipPoint } from "@/lib/zip3";
 import { serviceClient, serviceReady } from "@/lib/supabase/service";
 
@@ -67,12 +67,12 @@ export async function submitSmartPrf(input: SmartPrfInput): Promise<{ ok: false;
   }
   const res = data as { id: number; lines: number; auto: number };
   await notifyNew(s.supabase, res);
-  // A new customer gets a sample estimate right away (0128): one of each item at these prices, emailed to them.
+  // A new customer's sample estimate (0172): only once the prices are approved, at the approved prices. When the rules
+  // approve all of it right now, it goes out now; otherwise when a manager (or the score rule) approves it.
   let sample: SampleResult | null = null;
   if (input.customer_kind !== "existing") {
-    sample = await sampleEstimateForPrf(s.supabase, s.profile, res.id, { email: String(input.customer.email ?? ""), name: String(input.customer.contact_first ?? "") })
-      .catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : "The sample estimate didn't work." }));
-    revalidatePath("/estimates");
+    sample = await sendApprovedSample(s.supabase, res.id);
+    if (sample) revalidatePath("/estimates");
   }
   revalidatePath("/price-requests", "layout");
   return { ok: true, id: res.id, auto: res.auto, lines: res.lines, sample };
@@ -161,7 +161,7 @@ export async function submitPriceRequest(input: PrInput): Promise<{ ok: false; e
   return { ok: true, id: res.id, auto: res.auto, lines: res.lines };
 }
 
-export async function decidePriceRequest(id: number, lines: { id: number; status: "approved" | "denied"; price: string }[], note: string): Promise<{ ok: false; error: string } | { ok: true; status: string }> {
+export async function decidePriceRequest(id: number, lines: { id: number; status: "approved" | "denied"; price: string }[], note: string): Promise<{ ok: false; error: string } | { ok: true; status: string; sample: SampleResult | null }> {
   const s = await getSession();
   if (!s?.profile || !can(s.profile, "prf_approve")) return { ok: false, error: "Only price approvers can do that." };
   const { data, error } = await s.supabase.rpc("price_request_decide", {
@@ -171,9 +171,15 @@ export async function decidePriceRequest(id: number, lines: { id: number; status
   });
   if (error) return { ok: false, error: missing(error.message) ? NEEDS : error.message };
   const { r, lines: saved } = await load(s.supabase, id);
-  if (r && r.status !== "pending") await tellRep(s.supabase, r, saved).catch(() => null);
+  let sample: SampleResult | null = null;
+  if (r && r.status !== "pending") {
+    await tellRep(s.supabase, r, saved).catch(() => null);
+    // A new customer: now that it's approved, their sample estimate at the approved prices (0172).
+    sample = await sendApprovedSample(s.supabase, id);
+    if (sample) revalidatePath("/estimates");
+  }
   revalidatePath("/price-requests", "layout");
-  return { ok: true, status: String(data) };
+  return { ok: true, status: String(data), sample };
 }
 
 /**
@@ -185,7 +191,7 @@ export async function editPriceRequest(
   id: number,
   details: PrDetails,
   answer: { lines: { id: number; status: "approved" | "denied"; price: string }[]; note: string } | null,
-): Promise<{ ok: false; error: string } | { ok: true; emailed: boolean }> {
+): Promise<{ ok: false; error: string } | { ok: true; emailed: boolean; sample: SampleResult | null }> {
   const s = await getSession();
   if (!s?.profile || !can(s.profile, "prf_approve")) return { ok: false, error: "Only price approvers can do that." };
   const p: Record<string, string> = {};
@@ -195,6 +201,7 @@ export async function editPriceRequest(
   const { error } = await s.supabase.rpc("price_request_edit", { p_id: id, p });
   if (error) return { ok: false, error: /price_request_edit|schema cache|does not exist/i.test(error.message) ? "Editing needs the 0092 database update first (Supabase > SQL Editor)." : error.message };
   let emailed = false;
+  let sample: SampleResult | null = null;
   if (answer) {
     const { error: e2 } = await s.supabase.rpc("price_request_decide", {
       p_id: id,
@@ -206,10 +213,12 @@ export async function editPriceRequest(
     if (r && r.status !== "pending") {
       await tellRep(s.supabase, r, saved).catch(() => null);
       emailed = Boolean(r.created_by);
+      sample = await sendApprovedSample(s.supabase, id);
+      if (sample) revalidatePath("/estimates");
     }
   }
   revalidatePath("/price-requests", "layout");
-  return { ok: true, emailed };
+  return { ok: true, emailed, sample };
 }
 
 export async function withdrawPriceRequest(form: FormData) {
