@@ -17,7 +17,7 @@ export function ResignBox({ id, email: e0, name: n0, label }: { id: number; emai
       <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
         <FileSignature size={18} style={{ flex: "none", marginTop: 2 }} />
         <span className="small grow">
-          <b>Signed on the shorter wording.</b> They signed {label}. Send it back so they sign the full terms: their answers
+          <b>Signed without the full terms.</b> They signed {label}. Send it back so they sign the full terms: their answers
           (and bank numbers) are already filled in, so it takes them about 2 minutes. This copy stays as it was signed and closes
           when the new one comes in.
         </span>

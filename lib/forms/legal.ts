@@ -26,6 +26,23 @@ const JF_VERIFY =
 export const CREDIT_VERIFY =
   "Verification By AMBIT Polyurethane\nAMBIT Polyurethane, 2925 Galleria Drive, Arlington, TX 76011 · Phone: (817) 677-1200 · Info@AmbitPU.com\nAMBIT Customer Setup Form & Personal Guarantee · Last Revision 03 03 2025";
 
+// The Customer Account Setup Form's wording: the printed page under AMBIT's Jotform ("AMBIT Customer Setup Form &
+// Personal Guarantee, Last Revision 03 03 2025"), word for word, with only "AMBIT'S" corrected (Dec 18, 2026). The
+// Jotform printed it from its background PDF, so it wasn't among the form's questions and the app's first version
+// left it out.
+
+/** Tax step: AMBIT's payment terms, printed above the ACC training question. */
+export const SETUP_PAY_TERMS =
+  "All transactions are CASH ONLY and must be paid prior to shipping or pick-up. We accept check, wire transfer, and ACH payment. Credit card payments will be subject to a 2% convenience fee (3% for AMEX payments). If credit account is offered all terms are Net 30 Days Maximum. No alternative terms are being issued at this time.";
+
+/** Guarantee step: the personal guaranty the guarantors sign. */
+export const SETUP_GUARANTEE =
+  "To induce the extension of credit to Purchaser, undersigned Guarantors hereby guarantee payment of all existing and future indebtedness of Purchaser to AMBIT, including any costs, expenses, and reasonable attorneys' fees payable as a consequence of AMBIT's collection efforts. The Guarantors agree that their liability hereunder is joint and several, with each other and with Purchaser. This personal guaranty is absolute, complete, unconditional, irrevocable, and continuing and it shall not be necessary for AMBIT to give notice to Guarantors of any extension of credit to Purchaser, any renewal thereof, any modification of the terms thereof, or AMBIT's arrangements with any other Guarantor. A Guarantor may by written notice, sent via certified or registered mail to AMBIT at its Corporate Headquarters as described above (Attn: Credit Dept.), terminate its guaranty as to any new extensions of credit to Purchaser made more than ten days after such written notice, but such Guarantor shall continue to be obligated in respect of any credit extended within ten days after AMBIT's receipt of such notice and any credit AMBIT remains obligated to extend Purchaser at the close of business on the tenth day following AMBIT's receipt of such notice. Guarantors agree to provide personal financial information as reasonably requested by AMBIT. The terms of the Credit Agreement are incorporated herein by reference. Each undersigned Guarantor has, independently and without reliance upon AMBIT and based upon such documents and information as it has deemed appropriate, made its own credit analysis and decision to enter into this Personal Guaranty, and has established adequate procedures for continually obtaining information to, and is now and at all times will be completely familiar with, the business, condition (financial or otherwise), operations, performance, and prospects of Purchaser and each other Guarantor. All those owning 25% or more of Purchaser must sign.";
+
+/** The page's footer: who AMBIT is (the "Corporate Headquarters as described above") and the form's revision. */
+export const SETUP_REV =
+  "AMBIT Polyurethane, 2925 Galleria Drive, Arlington, TX 76011 · Phone: (817) 677-1200 · Info@AmbitPU.com\nAMBIT Customer Setup Form & Personal Guarantee · Last Revision 03 03 2025";
+
 /** resign: forms signed on it should be sent back to sign the current wording (it left terms out). */
 type Version = { label: string; text: Record<string, string>; resign?: boolean };
 
@@ -51,6 +68,22 @@ export const LEGAL_VERSIONS: Record<string, { current: string; first: string; ve
       "2026-12-11b": {
         label: "AMBIT's full Credit Application wording (the Jotform's, Last Revision 03 03 2025, typos corrected)",
         text: { bank_auth: CREDIT_BANK_AUTH, cert: CREDIT_AGREEMENT, verify: CREDIT_VERIFY },
+      },
+    },
+  },
+  account_setup: {
+    current: "2026-12-18",
+    // Signed before versions were recorded: the app's first Account Setup form (Dec 8 to Dec 18, 2026).
+    first: "2026-12-08",
+    versions: {
+      "2026-12-08": {
+        label: "the app's first Account Setup form (Dec 8 to Dec 18, 2026), which left out the personal guarantee and payment terms wording",
+        resign: true,
+        text: {},
+      },
+      "2026-12-18": {
+        label: "AMBIT's full Customer Setup Form & Personal Guarantee wording (Last Revision 03 03 2025)",
+        text: { pay_terms: SETUP_PAY_TERMS, guarantee: SETUP_GUARANTEE, setup_rev: SETUP_REV },
       },
     },
   },

@@ -1,5 +1,5 @@
 import { filled, is, num, str, starts, type Data, type Field, type Score, type Spec, type Step } from "@/lib/forms/engine";
-import { CREDIT_AGREEMENT, CREDIT_BANK_AUTH, CREDIT_VERIFY } from "@/lib/forms/legal";
+import { CREDIT_AGREEMENT, CREDIT_BANK_AUTH, CREDIT_VERIFY, SETUP_GUARANTEE, SETUP_PAY_TERMS, SETUP_REV } from "@/lib/forms/legal";
 
 // Every AMBIT form that used to live in Jotform, rebuilt in the app. Same questions, smarter: they're split into
 // short steps, things that don't apply stay hidden, numbers add themselves up, and private numbers are encrypted.
@@ -124,6 +124,7 @@ export const accountSetup: Spec = {
       { t: "file", k: "tax_cert", label: "Resale / exemption certificate", show: is("tax_exempt", "Yes"), req: is("tax_exempt", "Yes"), multi: true, accept: "image/*,application/pdf" },
       { t: "choice", k: "company_type", label: "Company type", req: true, style: "select",
         opts: ["Sole Proprietorship", "Partnership", "Corporation", "Joint Venture", "Limited Partnership (LP)", "Limited Liability Partnership (LLP)", "Limited Liability Corporation (LLC)"] },
+      { t: "note", k: "pay_terms", tone: "legal", text: SETUP_PAY_TERMS },
       { t: "choice", k: "acc_training", label: "American Chemistry Council (ACC) training completed?", opts: YN, style: "pills", req: true },
     ] },
     { key: "ship", title: "Shipping", sub: "Where and how we deliver.", fields: [
@@ -136,10 +137,12 @@ export const accountSetup: Spec = {
       { t: "choice", k: "delivery", label: "Delivery needs", multi: true, style: "pills", opts: ["Lift Gate Required", "Pallet Jack Required", "Driver Assist Needed"], hint: "Pick any that apply" },
       { t: "note", k: "resi", tone: "warn", text: "Residential deliveries need a lift gate and may cost more.", show: is("address_type", "Residential") },
     ] },
-    { key: "guar", title: "Personal guarantee", sub: "The owner personally guarantees the account.", fields: [
+    { key: "guar", title: "Personal guarantee", sub: "The owner personally guarantees the account. Read it before you sign.", fields: [
+      { t: "note", k: "guarantee", tone: "legal", text: SETUP_GUARANTEE },
       ...guarantor(1),
       { t: "choice", k: "g2_add", label: "Add a second guarantor?", opts: YN, style: "pills", req: true },
       ...guarantor(2, is("g2_add", "Yes")),
+      { t: "note", k: "setup_rev", tone: "info", text: SETUP_REV },
     ] },
     { key: "dl", title: "Driver's license", fields: [
       { t: "file", k: "dl_file", label: "Photo of the guarantor's driver's license", req: true, multi: true, accept: "image/*,application/pdf" },

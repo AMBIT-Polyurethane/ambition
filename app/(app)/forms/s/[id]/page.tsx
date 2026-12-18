@@ -69,7 +69,7 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
       {canResend && resent ? (
         <div className="alert small"><Copy size={16} /><span>Sent back to sign the full terms {dateTime(resent.created_at)}. <Link href={`/forms/s/${resent.id}`}>{resent.status === "sent" ? "Waiting on them" : `Signed again${resent.ref_no ? ` as ${resent.ref_no}` : ""}`}</Link></span></div>
       ) : canResend && vLabel ? (
-        <ResignBox id={s.id} email={str(d.ap_email) || str(d.own1_email)} name={str(d.ap_contact) || str(d.own1_name)} label={vLabel} />
+        <ResignBox id={s.id} email={str(d.ap_email) || str(d.own1_email) || str(d.company_email)} name={str(d.ap_contact) || str(d.own1_name) || str(d.g1_name) || str(d.purchaser)} label={vLabel} />
       ) : null}
 
       {s.status === "sent" && s.public_token ? (
