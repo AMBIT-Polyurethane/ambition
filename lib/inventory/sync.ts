@@ -1037,6 +1037,24 @@ async function syncLotsIn(
     if (ex) {
       id = ex.id;
       matched.add(ex.id);
+      // Our own write that landed without being confirmed (the last run stopped between writing the cell and saving
+      // that it did): the sheet already holds the app's number plus what it was writing. Confirm it, never count it
+      // twice (Dec 17, 2026: OKC lot LW8040 went from 2 left to -1 this way). The same if someone typed the pickup in too.
+      const ext = ex as DbLotRow & { adj_unsynced?: number; in_unsynced?: number };
+      const pend = { out: Number(ext.out_unsynced ?? 0), adj: Number(ext.adj_unsynced ?? 0), in: Number(ext.in_unsynced ?? 0) };
+      if (pend.out && same(r2(r.out), r2(Number(ex.shipped_out) + pend.out))) {
+        await db.rpc("inventory_lot_written", { p_lot: ex.id, p_sheet_out: Number(ex.shipped_out), p_written: pend.out });
+        ex.shipped_out = r2(r.out);
+        ex.out_unsynced = 0;
+      }
+      if (pend.adj && same(r2(r.adj), r2(Number(ex.adj) + pend.adj))) {
+        await db.rpc("inventory_lot_fold", { p_lot: ex.id, p_col: "adj", p_sheet: Number(ex.adj), p_written: pend.adj });
+        ex.adj = r2(r.adj);
+      }
+      if (pend.in && same(r2(r.in), r2(Number(ex.shipped_in) + pend.in))) {
+        await db.rpc("inventory_lot_fold", { p_lot: ex.id, p_col: "in", p_sheet: Number(ex.shipped_in), p_written: pend.in });
+        ex.shipped_in = r2(r.in);
+      }
       const patch: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(fields)) {
         // A date fixed in the app (Change lots) and not written onto the sheet yet: the app's date stands.
