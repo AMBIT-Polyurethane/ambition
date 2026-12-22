@@ -2,10 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Blocks, ClipboardList, Palette, PlugZap, Tags, Users, Warehouse, Workflow } from "lucide-react";
+import { ClipboardList, Palette, PlugZap, Tags, Users, Warehouse, Workflow } from "lucide-react";
 
-/** ops: the owner also runs a crew on AMBIT-OPS with this login, so "My AMBIT-OPS" opens it (lib/session.ts). */
-export function DeskTabs({ slug, newOrders, ops = false }: { slug: string; newOrders: number; ops?: boolean }) {
+export function DeskTabs({ slug, newOrders }: { slug: string; newOrders: number }) {
   const path = usePathname();
   const base = `/store/${slug}/desk`;
   const tabs = [
@@ -16,7 +15,6 @@ export function DeskTabs({ slug, newOrders, ops = false }: { slug: string; newOr
     { href: `${base}/ops`, label: "Customers on AMBIT-OPS", icon: Workflow },
     { href: `${base}/store`, label: "Store & shipping", icon: Palette },
     { href: `${base}/connect`, label: "QuickBooks & email", icon: PlugZap },
-    ...(ops ? [{ href: "/ops", label: "My AMBIT-OPS", icon: Blocks }] : []),
   ] as { href: string; label: string; icon: typeof Tags; n?: number }[];
   return (
     <nav className="ptn-desk-tabs" aria-label="Desk">

@@ -49,7 +49,8 @@ export function DeskStock({ store, branches, items }: { store: string; branches:
           return (
             <button key={b.id} type="button" className={`ptn-stock-tile${loc === b.id ? " on" : ""}${inStock ? "" : " nostock"}`} onClick={() => setLoc(loc === b.id ? "all" : b.id)} aria-pressed={loc === b.id}>
               <b>{b.name}</b>
-              <span className="ptn-stock-big">{inStock}<small> of {carried.length} parts in stock</small></span>
+              <span className="ptn-stock-big">{inStock}<small> / {carried.length}</small></span>
+              <span className="small">parts in stock</span>
               <span className="adc-muted small">{fmt(pieces)} pieces available · updated {day(b.updated)}</span>
             </button>
           );

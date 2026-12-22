@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Eye, LogOut, Store } from "lucide-react";
+import { Blocks, Eye, LogOut, Store } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { getPartner, partnerMe } from "@/lib/partner-store";
 import { partnerSignOut } from "@/app/store/actions";
@@ -27,6 +27,8 @@ export default async function DeskLayout({ params, children }: { params: Promise
           </Link>
           <span className="ptn-desk-label">Store desk</span>
           <span className="ptn-desk-sp" />
+          {/* The owner also runs a crew on AMBIT-OPS with this same login (lib/session.ts partnerOpsOwner). */}
+          {me.kind === "owner" && me.ops ? <Link href="/ops" className="ptn-acct ptn-ops-btn"><Blocks size={18} aria-hidden="true" /><span>My AMBIT-OPS</span></Link> : null}
           <Link href={`/store/${slug}`} className="ptn-acct"><Store size={18} aria-hidden="true" /><span>View store</span></Link>
           {me.kind === "owner" ? (
             <form action={partnerSignOut}>
@@ -35,7 +37,7 @@ export default async function DeskLayout({ params, children }: { params: Promise
             </form>
           ) : null}
         </div>
-        <DeskTabs slug={slug} newOrders={count ?? 0} ops={me.kind === "owner" && me.ops} />
+        <DeskTabs slug={slug} newOrders={count ?? 0} />
       </header>
       {me.kind === "viewer" ? (
         <div className="ptn-ro"><Eye size={16} aria-hidden="true" /> Read only. You&apos;re looking at {partner.name}&apos;s desk from AMBIT. Only {partner.owner_name ?? "the owner"} can change things here.</div>
