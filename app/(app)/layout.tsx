@@ -114,6 +114,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           ]
         : [
             { href: "/ops", label: "Home", icon: "home", exact: true },
+            // A distributor's owner who also runs a crew (lib/session.ts partnerOpsOwner): back to their store desk.
+            !!profile.partner_id && profile.partner_role === "owner" && {
+              href: `/store/${profile.partner_id}/desk`,
+              label: `${supplier?.id === profile.partner_id ? supplier.short : "Store"} store desk`,
+              icon: "desk",
+              sub: "Your store's orders, customers and prices",
+            },
             ask,
             opsCan.crm(profile.ops_role) && { href: "/ops/pipeline", label: "Leads", icon: "pipeline" },
             opsCan.crm(profile.ops_role) && { href: "/ops/customers", label: "Customers", icon: "customers" },

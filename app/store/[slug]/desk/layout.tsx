@@ -35,7 +35,7 @@ export default async function DeskLayout({ params, children }: { params: Promise
             </form>
           ) : null}
         </div>
-        <DeskTabs slug={slug} newOrders={count ?? 0} />
+        <DeskTabs slug={slug} newOrders={count ?? 0} ops={me.kind === "owner" && me.ops} />
       </header>
       {me.kind === "viewer" ? (
         <div className="ptn-ro"><Eye size={16} aria-hidden="true" /> Read only. You&apos;re looking at {partner.name}&apos;s desk from AMBIT. Only {partner.owner_name ?? "the owner"} can change things here.</div>

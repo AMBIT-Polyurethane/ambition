@@ -5413,6 +5413,30 @@ body:has(.adc) { background: #f4f4f2; }
 .ptn-card.wide { grid-column: 1 / -1; }
 .ptn-card-h { display: inline-flex; align-items: center; gap: 8px; font-size: 17px; }
 .ptn-card-h svg { color: var(--p-ink); }
+/* Store desk › AMBIT stock (0173): the store's parts on the shelf at each AMBIT location. */
+.ptn-stock-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.ptn-stock-tile { text-align: left; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px; border-radius: 14px; border: 1px solid var(--a-line); background: var(--a-card); color: var(--a-ink); font: inherit; cursor: pointer; }
+.ptn-stock-tile.on { border-color: var(--a-ink); box-shadow: 0 0 0 2px var(--a-ink) inset; }
+.ptn-stock-tile.nostock .ptn-stock-big { color: var(--a-red); }
+.ptn-stock-big { font-size: 26px; font-weight: 900; line-height: 1.1; }
+.ptn-stock-big small { font-size: 13px; font-weight: 700; color: var(--a-ink2); }
+.ptn-stock-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.ptn-stock-bar .adc-search { flex: 1 1 280px; }
+.ptn-stock-loc select { height: 46px; }
+.ptn-stock-wrap { overflow-x: auto; border: 1px solid var(--a-line); border-radius: 14px; background: var(--a-card); }
+.ptn-stock-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ptn-stock-table th, .ptn-stock-table td { padding: 10px 12px; border-bottom: 1px solid var(--a-line); text-align: left; vertical-align: top; }
+.ptn-stock-table thead th { position: sticky; top: 0; background: var(--a-card); font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--a-ink2); white-space: nowrap; }
+.ptn-stock-table tbody th { font-weight: 500; min-width: 220px; }
+.ptn-stock-table tbody th b { display: block; font-weight: 800; }
+.ptn-stock-table tbody th span { color: var(--a-ink2); font-size: 13px; }
+.ptn-stock-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ptn-stock-table td.num { font-weight: 800; }
+.ptn-stock-table td small { display: block; font-size: 11px; font-weight: 600; color: var(--a-ink3); }
+.ptn-stock-table td.out { color: var(--a-red); }
+.ptn-stock-table td.none { color: var(--a-ink3); font-weight: 500; }
+.ptn-stock-table td.tot { background: #fafaf8; }
+.ptn-stock-table tbody tr:last-child th, .ptn-stock-table tbody tr:last-child td { border-bottom: 0; }
 .ptn-logo-prev { height: 96px; border-radius: 14px; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .ptn-logo-prev img { max-height: 56px; max-width: 100%; }
 .ptn-logo-prev b { color: #fff; font-size: 22px; }

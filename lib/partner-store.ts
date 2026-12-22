@@ -75,7 +75,8 @@ export type PartnerCustomer = {
 /** Who is looking at a partner's store. */
 export type PartnerMe =
   | { kind: "guest" }
-  | { kind: "owner"; id: string; email: string; name: string | null }
+  /** ops: the owner also runs a crew on AMBIT-OPS with this same login (lib/session.ts partnerOpsOwner). */
+  | { kind: "owner"; id: string; email: string; name: string | null; ops: boolean }
   | { kind: "customer"; id: string; email: string; name: string | null; customer: PartnerCustomer }
   /** AMBIT's partner viewer (Jeremiah): may look at the desk, can't change anything. */
   | { kind: "viewer"; id: string; email: string; name: string | null }
@@ -107,12 +108,12 @@ export const partnerMe = cache(async (slug: string): Promise<PartnerMe> => {
   if (!sub) return { kind: "guest" };
   const { data: p } = await supabase
     .from("profiles")
-    .select("id, email, full_name, status, role, company_id, partner_id, partner_role, partner_customer_id")
+    .select("id, email, full_name, status, role, company_id, partner_id, partner_role, partner_customer_id, ops_role")
     .eq("id", sub)
-    .maybeSingle<{ id: string; email: string; full_name: string | null; status: string; role: string; company_id: string | null; partner_id: string | null; partner_role: string | null; partner_customer_id: string | null }>();
+    .maybeSingle<{ id: string; email: string; full_name: string | null; status: string; role: string; company_id: string | null; partner_id: string | null; partner_role: string | null; partner_customer_id: string | null; ops_role: string | null }>();
   if (!p) return { kind: "guest" };
   const base = { id: p.id, email: p.email, name: p.full_name };
-  if (p.status === "active" && p.partner_id === slug && p.partner_role === "owner") return { kind: "owner", ...base };
+  if (p.status === "active" && p.partner_id === slug && p.partner_role === "owner") return { kind: "owner", ...base, ops: p.role === "customer" && !!p.ops_role && !!p.company_id };
   if (p.status === "active" && p.partner_id === slug && p.partner_role === "customer" && p.partner_customer_id) {
     const { data: c } = await supabase.from("partner_customers").select("*").eq("id", p.partner_customer_id).maybeSingle();
     if (c) return { kind: "customer", ...base, customer: { ...(c as PartnerCustomer), off_pct: Number((c as PartnerCustomer).off_pct) } };
