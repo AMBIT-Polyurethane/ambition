@@ -1312,6 +1312,41 @@ html:has(#ambit-splash:not(.out)), html:has(#ambit-splash:not(.out)) body { over
   .paper-table tr, .paper-tiles { break-inside: avoid; }
 }
 
+/* In stock & prices (/in-stock, components/inventory/instock-sheet.tsx): photos, counts and sell prices on white paper,
+   one column on phones, two on computers and on paper. */
+.ist-tools { gap: 8px; flex-wrap: wrap; align-items: center; }
+.ist-search { flex: 1 1 260px; max-width: 420px; display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 12px; border-radius: 12px; background: var(--s1); border: 1px solid var(--line); color: var(--text3); }
+.ist-search input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; outline: none; }
+.ist-logo { height: 30px; width: auto; align-self: flex-start; margin-bottom: 8px; }
+.ist-cat h2 { margin: 6px 0 2px; padding-bottom: 6px; border-bottom: 1px solid #e4e4e7; }
+.ist-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 28px; }
+@media (min-width: 900px) { .ist-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ist-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #f0f0f2; break-inside: avoid; }
+.ist .pph { border: 1px solid #ececef; }
+.ist .pph.empty { background: #f4f4f5; border: 1px dashed #d4d4d8; color: #a1a1aa; }
+.ist-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ist-name { font-weight: 800; font-size: 14.5px; line-height: 1.25; }
+.ist-sku { font-size: 12px; color: #71717a; font-variant-numeric: tabular-nums; }
+.ist-count { font-size: 13px; color: #3f3f46; margin-top: 2px; }
+.ist-count b { font-size: 15px; font-weight: 900; color: #15803d; font-variant-numeric: tabular-nums; }
+.ist-price { flex: none; min-width: 96px; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; text-align: right; }
+.ist-price b { font-size: 17px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.ist-price span { font-size: 12px; color: #71717a; white-space: nowrap; }
+.ist-price .ist-ask { font-size: 13px; font-weight: 700; color: #52525b; }
+.ist-price .ist-sale { font-style: normal; font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #fff; background: #e33527; border-radius: 6px; padding: 2px 6px; margin-bottom: 2px; }
+.ist-price .ist-sale + b { color: #c0261b; }
+.ist-price .ist-was { text-decoration: line-through; }
+@media (max-width: 700px) { .paper.ist { padding: 20px 14px; } .ist .pph { width: 52px !important; height: 52px !important; } .ist-price { min-width: 80px; } }
+@media print {
+  .paper.ist { gap: 10px; }
+  .ist-logo { height: 26px; }
+  .ist-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 22px; }
+  .ist-row { padding: 6px 0; }
+  .ist .pph { width: 52px !important; height: 52px !important; }
+  .ist .pph-zoom { display: none !important; }
+  .ist-cat h2 { break-after: avoid; }
+}
+
 /* "A new version is ready" bar (components/splash.tsx) */
 #ambit-update {
   position: fixed; z-index: 2147482000; left: 50%; transform: translateX(-50%);

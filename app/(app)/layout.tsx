@@ -50,6 +50,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           !!deskAccess(profile) && { href: "/orders/desk", label: "Order desk", icon: "desk", sub: "Every open order, by stage" },
           !!deskAccess(profile) && { href: "/orders", label: "All orders", icon: "orders", exact: true },
           seesInventory(profile) && { href: "/inventory", label: "Inventory", icon: "inventory" },
+          { href: "/in-stock", label: "In stock & prices", icon: "stock", sub: "Each location, with photos and prices" },
           { href: "/reports", label: "Order & sales reports", icon: "reports" },
         ]),
         canSalesHub(profile) &&

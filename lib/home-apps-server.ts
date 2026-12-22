@@ -51,6 +51,8 @@ export async function homeApps(
         { key: "howto", label: "How To Use A.I.", href: "/how-to", icon: "play", color: APP_COLOR.indigo },
         !!desk && { key: "desk", label: "Order desk", href: "/orders/desk", icon: "truck", color: APP_COLOR.orange },
         seesInventory(profile) && { key: "inventory", label: "Inventory", href: "/inventory", icon: "boxes", color: APP_COLOR.cyan },
+        // In stock & prices (Dec 21 2026): every employee; what a location has, with photos and sell prices, to print or show a customer.
+        { key: "instock", label: "In stock & prices", href: "/in-stock", icon: "store", color: APP_COLOR.teal },
         can(profile, "takeoff") && { key: "ops", label: "AMBIT-OPS", href: "/ops", icon: "ops", color: APP_COLOR.sky },
         (can(profile, "credit_check") || can(profile, "order_desk") || admin) && { key: "credit", label: "Credit", href: "/credit", icon: "credit", color: APP_COLOR.emerald },
         // Reports (the Sell Price List and the rest): every AMBIT employee.
