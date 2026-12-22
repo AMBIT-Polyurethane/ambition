@@ -37,14 +37,14 @@ export default async function FormsPage({ searchParams }: { searchParams: Promis
       <TopBar title="Forms" back="/" right={profile.role === "admin" ? <Link href="/pulse" className="btn sm dark"><Icon name="target" size={15} /> Pulse dashboard</Link> : null} />
       <nav className="chips" aria-label="Forms">
         <Link href="/forms" className={`chip${tab === "new" ? " on" : ""}`}>Start a form</Link>
-        <Link href="/forms?t=review" className={`chip${tab === "review" ? " on" : ""}`}>Waiting on me{todo.length ? <span className="chip-n">{todo.length}</span> : null}</Link>
+        <Link href="/forms?t=review" className={`chip${tab === "review" ? " on" : ""}`}>{profile.role === "admin" ? "Waiting for approval" : "Waiting on me"}{todo.length ? <span className="chip-n">{todo.length}</span> : null}</Link>
         <Link href="/forms?t=mine" className={`chip${tab === "mine" ? " on" : ""}`}>Sent by me</Link>
         {reviews.size ? <Link href="/forms?t=all" className={`chip${tab === "all" ? " on" : ""}`}>All sent in</Link> : null}
       </nav>
       {tab === "all" ? (
         <nav className="chips" aria-label="Which form">
           <Link href="/forms?t=all" className={`chip sm${!sp.k ? " on" : ""}`}>Every form I review</Link>
-          {[...reviews].filter((k) => SPECS[k]?.group === "customer").map((k) => (
+          {[...reviews].filter((k) => SPECS[k] && SPECS[k].group !== "pulse").map((k) => (
             <Link key={k} href={`/forms?t=all&k=${k}`} className={`chip sm${sp.k === k ? " on" : ""}`}>{SPECS[k].title}</Link>
           ))}
         </nav>
@@ -75,7 +75,7 @@ export default async function FormsPage({ searchParams }: { searchParams: Promis
               </section>
             );
           })}
-          <p className="tiny faint" style={{ margin: 0 }}>Older Jotform submissions are still under <Link href="/admin/forms">Admin › Forms hub</Link>.</p>
+          {profile.role === "admin" ? <p className="tiny faint" style={{ margin: 0 }}>Old Jotform submissions (read-only) are in <Link href="/admin/forms">Admin › Jotform archive</Link>.</p> : null}
         </>
       ) : (
         <List subs={(tab === "review" ? todo : tab === "all" ? all ?? [] : (mine ?? [])) as Sub[]} empty={tab === "review" ? "Nothing waiting on you." : tab === "all" ? "Nothing has been sent in yet." : "You haven't sent any forms yet."} />

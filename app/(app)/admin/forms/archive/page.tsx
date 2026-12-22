@@ -26,7 +26,7 @@ export default async function JotformArchivePage() {
     <main className="shell">
       <TopBar title="Copy from Jotform" back="/admin/forms" />
       <p className="small muted" style={{ marginTop: 0 }}>
-        Saves every Jotform form, every submission (all of its answers) and every attached file and signature into A.I. The Forms hub,
+        Saves every Jotform form, every submission (all of its answers) and every attached file and signature into A.I. The Jotform archive,
         credit applications, account setups, older price requests and receipt photos then keep working after Jotform is cancelled.
         Running it again only adds what&apos;s new.
       </p>

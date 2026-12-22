@@ -73,6 +73,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         ]),
         G("forms", "Forms", "forms", [
           { href: "/forms", label: "All forms", icon: "forms", exact: true, badge: formsWaiting || undefined, sub: formsWaiting ? `${formsWaiting} waiting on you` : undefined },
+          profile.role === "admin" && { href: "/forms?t=review", label: "Form approvals", icon: "forms", sub: "Any admin can approve any form" },
           (can(profile, "price_requests") || profile.role === "admin") && { href: "/price-requests/new", label: "Price request", icon: "prices" },
           { href: "/forms/credit_app", label: "Credit application", icon: "credit" },
           { href: "/forms/account_setup", label: "Customer account setup", icon: "customers" },

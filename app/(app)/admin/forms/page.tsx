@@ -10,7 +10,7 @@ import { extraForms } from "./reviews";
 import { addHubForm } from "./actions";
 import { Submit } from "@/components/forms";
 
-export const metadata = { title: "Forms hub" };
+export const metadata = { title: "Jotform archive" };
 export const dynamic = "force-dynamic";
 
 const ICON: Record<HubForm["kind"], string> = { credit: "card", account: "building", prf: "tag", other: "form" };
@@ -23,7 +23,7 @@ export default async function FormsHubPage({ searchParams }: { searchParams: Pro
   if (!jotformReady()) {
     return (
       <main className="shell">
-        <TopBar title="Forms hub" back="/admin" />
+        <TopBar title="Jotform archive" back="/admin" />
         <div className="alert warn">The app needs a Jotform key first. Add JOTFORM_API_KEY in Vercel, then redeploy.</div>
       </main>
     );
@@ -64,11 +64,19 @@ export default async function FormsHubPage({ searchParams }: { searchParams: Pro
 
   return (
     <main className="shell">
-      <TopBar title="Forms hub" back="/admin" />
+      <TopBar title="Jotform archive" back="/admin" />
       <p className="muted small" style={{ margin: 0 }}>
-        Every form from AMBIT&apos;s Jotform account. Open one to read past submissions, approve credit applications and account setups, and
-        download any submission as a PDF.
+        AMBIT&apos;s old Jotform forms, kept in A.I. so Jotform can be cancelled. Open one to read past submissions and download any as a PDF.
+        New forms are filled in and approved inside A.I.
       </p>
+      <Link href="/forms?t=review" className="card row" style={{ gap: 12, alignItems: "center", textDecoration: "none", color: "inherit" }}>
+        <Icon name="form" />
+        <span className="grow" style={{ minWidth: 0 }}>
+          <b className="small">Form approvals</b>
+          <span className="tiny muted" style={{ display: "block" }}>Travel, time off, credit applications, account setups and returns sent in through A.I. Any admin can approve them.</span>
+        </span>
+        <ChevronRight size={18} className="chev" />
+      </Link>
       <Link href="/admin/forms/archive" className="card row" style={{ gap: 12, alignItems: "center", textDecoration: "none", color: "inherit" }}>
         <CloudDownload size={20} style={{ flex: "none" }} />
         <span className="grow" style={{ minWidth: 0 }}>

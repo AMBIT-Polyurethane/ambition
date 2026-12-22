@@ -66,12 +66,14 @@ export async function homeApps(
         complaints && { ...complaints, folder: ccrTeam && admin ? "admin" : "forms" },
         can(profile, "prf_approve") && { key: "prices", label: "Price approvals", href: "/price-requests/approvals", icon: "tag", color: APP_COLOR.amber, folder: "admin" },
         { key: "expenses", label: "Expenses", href: "/expenses", icon: "receipt", color: APP_COLOR.emerald, folder: "forms" },
+        { key: "forms", label: "All forms", href: "/forms", icon: "docs", color: APP_COLOR.slate, folder: "forms" },
         { key: "tsb", label: "Bulletins", href: "/docs?type=tsb", icon: "bulletin", color: APP_COLOR.blue, folder: "learn" },
         { key: "docs", label: "Product docs", href: "/docs", icon: "docs", color: APP_COLOR.teal, folder: "learn" },
         { key: "academy", label: "Academy", href: "/academy", icon: "academy", color: APP_COLOR.violet, folder: "learn" },
         { key: "directory", label: "Directory", href: "/directory", icon: "users", color: APP_COLOR.green, folder: "learn" },
         { key: "branches", label: "Branches", href: "/branches", icon: "pin", color: APP_COLOR.pink, folder: "learn" },
-        admin && { key: "credit", label: "Credit apps", href: "/admin/forms", icon: "card", color: APP_COLOR.indigo, folder: "admin" },
+        // Form approvals (Dec 22 2026): every A.I. form waiting on a decision; any admin can approve any of them.
+        admin && { key: "approvals", label: "Form approvals", href: "/forms?t=review", icon: "card", color: APP_COLOR.indigo },
         admin && { key: "admin", label: "Admin", href: "/admin", icon: "shield", color: "#52525B", folder: "admin" },
       ]
     : [

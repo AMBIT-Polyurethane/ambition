@@ -192,7 +192,7 @@ export const rma: Spec = {
 const travelTotal = (d: Data) => ["air", "lodging", "car", "mileage_amt", "meals", "other_cost"].reduce((s, k) => s + (num(d[k]) ?? 0), 0);
 export const travel: Spec = {
   key: "travel", title: "Travel Request", short: "Travel", icon: "plane", group: "team", decide: true,
-  desc: "Ask before you book. Your manager approves it, and the estimate rolls up for you.",
+  desc: "Ask before you book. Your manager (or any admin) approves it, and the estimate rolls up for you.",
   summary: (d) => [str(d.destination), str(d.depart) ? `${str(d.depart)} → ${str(d.return)}` : "", travelTotal(d) ? usd(travelTotal(d)) : ""].filter(Boolean).join(" · "),
   steps: [
     { key: "you", title: "You", fields: [
@@ -243,7 +243,7 @@ const days = (a: string, b: string) => {
 };
 export const timeOff: Spec = {
   key: "time_off", title: "Time Off Request", short: "Time off", icon: "calendar", group: "team", decide: true,
-  desc: "Vacation, sick, personal and the rest. It's not approved until your manager says so.",
+  desc: "Vacation, sick, personal and the rest. It's not approved until your manager (or an admin) says so.",
   summary: (d) => [str(d.kind), str(d.first) ? `${str(d.first)} → ${str(d.last)}` : "", num(d.hours) ? `${num(d.hours)} h` : ""].filter(Boolean).join(" · "),
   steps: [
     { key: "you", title: "You", fields: [

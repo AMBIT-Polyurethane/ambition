@@ -287,7 +287,7 @@ async function WaitingWidget({ db, known }: { db: Db; known: HomeKnown }) {
         <div className="wg-rows">
           {recv.length ? <Row n={recv.length} label={`Receiving ${recv.length === 1 ? "Report" : "Reports"} to approve`} href={recv.length === 1 ? `/inventory/incoming/${recv[0].id}` : `/inventory/incoming?b=${recv[0].branch_id}`} tone="warn" icon={<Truck size={15} />} /> : null}
           {counts.length ? <Row n={counts.length} label={`inventory ${counts.length === 1 ? "count differs" : "counts differ"} from the app: approve`} href={counts.length === 1 ? `/inventory/counts/${counts[0].id}` : `/inventory/counts?b=${counts[0].branch_id}`} tone="warn" icon={<ClipboardCheck size={15} />} /> : null}
-          {apps ? <Row n={apps} label="credit applications / account setups" href="/admin/forms" tone="warn" icon={<FileCheck size={15} />} /> : null}
+          {apps ? <Row n={apps} label={`${apps === 1 ? "form" : "forms"} waiting for approval`} href="/forms?t=review" tone="warn" icon={<FileCheck size={15} />} /> : null}
           {access ? <Row n={access} label={`access ${access === 1 ? "request" : "requests"}`} href="/admin/users" tone="warn" icon={<UserCheck size={15} />} /> : null}
           {roles ? <Row n={roles} label={`staff ${roles === 1 ? "account needs" : "accounts need"} a job role`} href="/admin/users?tab=norole" icon={<UserCog size={15} />} /> : null}
           {tax?.pending ? <Row n={tax.pending} label="tax certificates to verify" href="/tax" icon={<Landmark size={15} />} /> : null}

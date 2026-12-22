@@ -4,7 +4,6 @@ import { todayCentral } from "@/lib/sale";
 import { addDaysIso, closureText, closuresAround, greetingOn, seasonOn } from "@/lib/holidays";
 import { Festive, HolidayCard } from "@/components/holiday";
 import { unreadTotal } from "@/lib/chat";
-import { unstable_cache } from "next/cache";
 import { Bell, CalendarClock, ChevronRight, CircleAlert, Landmark, Plus, RefreshCw, Sparkles, Truck, UserCheck } from "lucide-react";
 import { redirect } from "next/navigation";
 import { requireActive, isEmployee } from "@/lib/session";
@@ -45,35 +44,6 @@ const PRODUCT_ART = [
   ["#4ADE80", "#15803D"],
 ];
 
-/**
- * Credit applications and account setups nobody has decided on yet (admins). It asks Jotform, which is slow, so the
- * answer is kept for 5 minutes (the same for every admin) and the home screen never waits more than 1.2 seconds.
- */
-async function creditWaiting(supabase: Awaited<ReturnType<typeof requireActive>>["supabase"]): Promise<number> {
-  const cached = unstable_cache(() => creditWaitingNow(supabase), ["home-credit-waiting"], { revalidate: 300 });
-  return Promise.race([cached().catch(() => 0), new Promise<number>((resolve) => setTimeout(() => resolve(0), 1200))]);
-}
-
-async function creditWaitingNow(supabase: Awaited<ReturnType<typeof requireActive>>["supabase"]): Promise<number> {
-  try {
-    const [{ hubForms, formSubmissions, reviewable }, { extraForms, reviewsFor }] = await Promise.all([
-      import("@/lib/forms"),
-      import("@/app/(app)/admin/forms/reviews"),
-    ]);
-    const work = (async () => {
-      const forms = (await hubForms(await extraForms(supabase))).filter((f) => reviewable(f.kind));
-      if (!forms.length) return 0;
-      const reviews = await reviewsFor(supabase);
-      const lists = await Promise.all(forms.map((f) => formSubmissions(f.id, 120).catch(() => [])));
-      return lists.flat().filter((s) => !reviews.has(s.id)).length;
-    })();
-    const timeout = new Promise<number>((resolve) => setTimeout(() => resolve(0), 2500));
-    return await Promise.race([work, timeout]);
-  } catch {
-    return 0;
-  }
-}
-
 export default async function HomePage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const { supabase, profile } = await requireActive();
@@ -100,7 +70,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     credit ? count(supabase.from("orders").select("id", { count: "exact", head: true }).eq("stage", "credit")) : 0,
     admin ? count(supabase.from("profiles").select("id", { count: "exact", head: true }).eq("status", "pending")) : 0,
     emp && seesOrders(profile) ? count(supabase.from("orders").select("id", { count: "exact", head: true }).eq("status", "new")) : 0,
-    admin ? creditWaiting(supabase) : 0,
+    // Forms waiting for an approval (travel, time off, credit applications, account setups, returns): admins approve any.
+    admin ? count(supabase.from("form_submissions").select("id", { count: "exact", head: true }).eq("status", "submitted").not("form_key", "like", "pulse_%")) : 0,
     // Reorder repeats this: a contractor's company's latest order, or the last order this staff member placed.
     canOrder
       ? (emp
@@ -152,7 +123,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const apps = arrangeApps(
     await homeApps(supabase, profile, {
       desk: needPo + toSchedule + needCredit,
-      credit: waitingApps,
+      approvals: waitingApps,
       tax: taxWork,
       due: due?.length ?? 0,
       inventory: emp && can(profile, "inventory") ? await reorderCount(supabase, profile.branch_id) : 0,
