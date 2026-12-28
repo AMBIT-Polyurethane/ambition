@@ -363,18 +363,27 @@ export async function saveProduct(form: FormData) {
   // Drop shipped by a partner (0104): gun parts from CFS.
   const hasDs = form.has("drop_ship_partner");
   const drop_ship_partner = s(form, "drop_ship_partner") === "cfs" ? "cfs" : null;
+  // Sold one at a time that also comes in packs (0174): pieces per pack and the pack's name, saved on their own too.
+  const hasPack = form.has("pack_qty");
+  const pack = (() => {
+    const q = num(form.get("pack_qty"));
+    const n = q !== null && q >= 2 && q <= 100000 ? Math.round(q) : null;
+    return { pack_qty: n, pack_unit: n ? (s(form, "pack_unit").toLowerCase().slice(0, 20) || "pack") : null };
+  })();
   if (id) {
     await supabase.from("products").update(row).eq("id", id);
     if (hasShip) await supabase.from("products").update(ship).eq("id", id);
     if (hasMsrp) await supabase.from("products").update({ msrp }).eq("id", id);
     if (hasLbs) await supabase.from("products").update({ drum_lbs }).eq("id", id);
     if (hasDs) await supabase.from("products").update({ drop_ship_partner }).eq("id", id);
+    if (hasPack) await supabase.from("products").update(pack).eq("id", id);
   } else {
     const { data: made } = await supabase.from("products").insert(row).select("id").maybeSingle();
     if (hasShip && made) await supabase.from("products").update(ship).eq("id", (made as { id: string }).id);
     if (hasMsrp && made) await supabase.from("products").update({ msrp }).eq("id", (made as { id: string }).id);
     if (hasLbs && made) await supabase.from("products").update({ drum_lbs }).eq("id", (made as { id: string }).id);
     if (hasDs && made) await supabase.from("products").update({ drop_ship_partner }).eq("id", (made as { id: string }).id);
+    if (hasPack && made) await supabase.from("products").update(pack).eq("id", (made as { id: string }).id);
   }
   revalidatePath("/admin/products");
   revalidatePath("/order");

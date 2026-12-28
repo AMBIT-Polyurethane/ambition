@@ -28,6 +28,9 @@ export type AdcItem = {
   is_set: boolean;
   /** Guns & parts (0105): list_price is the maker's MSRP (shown with an "MSRP" tag), never a sale price. */
   msrp: boolean;
+  /** Sold one at a time that also comes in packs (0174, VB22X48: 50 per bundle). Prices and quantities are per piece. */
+  pack_qty: number | null;
+  pack_unit: string | null;
 };
 export type AdcSale = { slug: string; name: string; starts_on: string; ends_on: string; foam_off_per_lb: number | null };
 
@@ -40,16 +43,21 @@ const loadCatalog = unstable_cache(
   async (): Promise<{ items: AdcItem[]; sale: AdcSale | null; ready: boolean }> => {
     if (!SUPABASE_URL || !SUPABASE_KEY) return { items: [], sale: null, ready: false };
     const supabase = createAnon(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-    const [cat, sale] = await Promise.all([supabase.rpc("adc_catalog"), supabase.rpc("adc_sale")]);
+    const [cat, sale, packs] = await Promise.all([supabase.rpc("adc_catalog"), supabase.rpc("adc_sale"), supabase.rpc("adc_packs")]);
     // A failed read throws, so it isn't kept: the next page view tries again.
     if (cat.error) throw new Error(cat.error.message);
     const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+    // Packs (0174): before that update the function isn't there yet, and nothing comes in packs.
+    const packOf = new Map(((packs.error ? [] : packs.data ?? []) as { id: string; pack_qty: number; pack_unit: string }[]).map((r) => [r.id, r]));
     const items = ((cat.data ?? []) as AdcItem[])
-      .map((i) => ({ ...i, list_price: n(i.list_price), sale_price: n(i.sale_price), truck_qty: n(i.truck_qty), ship: (i.ship ?? "parcel") as ShipMode, is_set: Boolean(i.is_set), msrp: Boolean(i.msrp) }))
+      .map((i) => ({
+        ...i, list_price: n(i.list_price), sale_price: n(i.sale_price), truck_qty: n(i.truck_qty), ship: (i.ship ?? "parcel") as ShipMode, is_set: Boolean(i.is_set), msrp: Boolean(i.msrp),
+        pack_qty: n(packOf.get(i.id)?.pack_qty), pack_unit: packOf.get(i.id)?.pack_unit ?? null,
+      }))
       .sort((a, b) => a.cat_sort - b.cat_sort || a.sort - b.sort || a.name.localeCompare(b.name));
     return { items, sale: ((sale.data ?? []) as AdcSale[])[0] ?? null, ready: true };
   },
-  ["adc-catalog-v3"],
+  ["adc-catalog-v4"],
   { revalidate: 60, tags: [ADC_CATALOG_TAG] },
 );
 

@@ -13,7 +13,8 @@ import { usPhone } from "@/lib/sms-text";
 import { adcShipEstimate, placeAdcOrder, type ShipQuote } from "@/app/adc/actions";
 import { useAdc } from "@/components/adc/lang";
 import { useMyPrices } from "@/components/adc/my-prices";
-import { errText } from "@/lib/adc-i18n";
+import { errText, unitName } from "@/lib/adc-i18n";
+import { usdEach } from "@/lib/adc-pack";
 
 export type CatInfo = {
   sku: string;
@@ -29,6 +30,9 @@ export type CatInfo = {
   is_set: boolean;
   /** Guns & parts: the price is the maker's MSRP (0105). */
   msrp?: boolean;
+  /** Sold one at a time that also comes in packs (0174): pieces in one pack and its name. */
+  pack_qty?: number | null;
+  pack_unit?: string | null;
 };
 /** The signed-in shopper (prefills checkout; their AM-BUCKS can go on the order). */
 export type AdcMe = {
@@ -200,8 +204,11 @@ export function AdcCheckout({ cat, branches, foamNote, me, saleName = null }: { 
             )}
             <span className="adc-line-b">
               <b>{r.c?.name ?? r.name}</b>
-              <span>{t.partLine(r.sku)}{r.gone ? ` · ${t.gone}` : r.price === null ? ` · ${t.toConfirm}` : ` · ${t.each(usd(r.price))}`}{r.yours ? <> <span className="adc-msrp sm yours">{t.yourPrice}</span></> : r.c?.msrp && r.price !== null ? <> <abbr className="adc-msrp sm" title={t.msrpTitle}>{t.msrp}</abbr></> : null}</span>
+              <span>{t.partLine(r.sku)}{r.gone ? ` · ${t.gone}` : r.price === null ? ` · ${t.toConfirm}` : ` · ${t.each(usdEach(r.price))}`}{r.yours ? <> <span className="adc-msrp sm yours">{t.yourPrice}</span></> : r.c?.msrp && r.price !== null ? <> <abbr className="adc-msrp sm" title={t.msrpTitle}>{t.msrp}</abbr></> : null}</span>
               {r.c?.is_set ? <span className="adc-set">{t.setBadge} · {t.sets(r.qty)}</span> : null}
+              {r.c?.pack_qty && r.c.pack_qty > 1 && r.qty >= r.c.pack_qty ? (
+                <span className="adc-line-pack">= {t.packs(Math.floor(r.qty / r.c.pack_qty), unitName(r.c.pack_unit || "pack", lang), r.qty % r.c.pack_qty)}</span>
+              ) : null}
               {seasonOf({ sku: r.sku, name: r.c?.name ?? r.name, category_id: r.c ? (r.c.foam ? "ambit-foam" : "other") : null }) ? (
                 <span className="adc-line-season"><SeasonChip season={seasonOf({ sku: r.sku, name: r.c?.name ?? r.name, category_id: r.c ? (r.c.foam ? "ambit-foam" : "other") : null })} lang={lang} /></span>
               ) : null}

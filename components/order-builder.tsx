@@ -12,7 +12,8 @@ import { ProductPhoto } from "@/components/product-photo";
 import { PartsDiagram, type PartInfo } from "@/components/parts-diagram";
 import { diagramFor, diagramSkus, type Diagram } from "@/lib/diagrams";
 import { readCart, writeCart, readOrderBranch, writeOrderBranch, readLots, writeLots, NO_LOTS, type Cart, type LotPicks } from "@/lib/cart";
-import { money, plural } from "@/lib/format";
+import { money, plural, rate } from "@/lib/format";
+import { packText, plural as pluralWord, type Pack } from "@/lib/pack";
 import { customerDetails, customerFavorites, customerRep, placeOrder, type Favorite } from "@/app/(app)/order/actions";
 import { saveOrderForLink } from "@/app/(app)/order/parts-link-actions";
 import { HOUSE, RepOptions, staffName, type Staff } from "@/components/rep-options";
@@ -34,6 +35,8 @@ export type CatalogProduct = {
   sale?: boolean;
   cp: boolean; // "Based on customer pricing"
   sqft: number | null; // batts: square feet per bag (order by bags or by square feet)
+  /** Sold one at a time that also comes in packs (VB22X48: 50 per bundle). Quantity and price are per piece. */
+  pack?: Pack | null;
   /** Staff: spray foam ISO (A side) or resin (B side) by the drum or tote, for a custom foam order. */
   foam?: "iso" | "resin";
   /** An ISO brand: only offered on the custom foam order (the store sells one "ISO A-Side"). */
@@ -122,6 +125,16 @@ type Props = {
 function PriceLine({ p }: { p: CatalogProduct }) {
   if (p.cp) return <span className="cp-tag">Based on customer pricing</span>;
   if (p.list_price === null) return <div className="price faint">Price confirmed on invoice</div>;
+  if (p.pack) {
+    return (
+      <div className="price">
+        {p.sale ? <span className="sale-tag">Sale</span> : null}
+        {money(p.list_price * p.pack.n)} <span className="faint">/ {p.pack.unit} of {p.pack.n}</span>
+        {p.was ? <s className="was">{money(p.was * p.pack.n)}</s> : null}
+        <span className="faint"> · {rate(p.list_price)} each</span>
+      </div>
+    );
+  }
   return (
     <div className="price">
       {p.sale ? <span className="sale-tag">Sale</span> : null}
@@ -217,6 +230,65 @@ function SqftBox({ p, qty, onQty }: { p: CatalogProduct; qty: number; onQty: (n:
           <span className="faint">
             {sqftText(per)} sq ft per bag{perBundle ? ` · ${perBundle} bags per bundle` : ""}
           </span>
+        )}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Sold one at a time that also comes in packs: type whole packs or single pieces and the quantity (always single
+ * pieces) fills in. Changing it with the + / - buttons clears the box so the two never disagree.
+ */
+function PackBox({ p, qty, onQty }: { p: CatalogProduct; qty: number; onQty: (n: number) => void }) {
+  const pack = p.pack as Pack;
+  const [by, setBy] = useState<"pack" | "each">("pack");
+  const [val, setVal] = useState("");
+  const whole = (v: string) => Math.min(99999, Math.floor(Number(v.replace(/[^\d]/g, "")) || 0));
+  const toQty = (n: number, b: typeof by) => (b === "pack" ? n * pack.n : n);
+  useEffect(() => {
+    if (val && toQty(whole(val), by) !== qty) setVal("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qty]);
+  const apply = (v: string, b: typeof by) => {
+    const n = whole(v);
+    if (n > 0) onQty(toQty(n, b));
+  };
+  const packs = pluralWord(2, pack.unit);
+  return (
+    <div className="sqft">
+      <label className="sqft-in">
+        <input
+          inputMode="numeric"
+          placeholder={by === "pack" ? packs.replace(/^\w/, (c) => c.toUpperCase()) : "Each"}
+          value={val}
+          aria-label={`How many ${p.name}`}
+          onChange={(e) => {
+            setVal(e.target.value);
+            apply(e.target.value, by);
+          }}
+        />
+        <select
+          className="sqft-unit"
+          value={by}
+          aria-label="Order by"
+          onChange={(e) => {
+            const b = e.target.value as typeof by;
+            setBy(b);
+            apply(val, b);
+          }}
+        >
+          <option value="pack">{packs}</option>
+          <option value="each">each</option>
+        </select>
+      </label>
+      <span className="sqft-out">
+        {qty > 0 ? (
+          <>
+            = <b>{qty.toLocaleString("en-US")} each</b> <span className="faint">({packText(qty, pack)})</span>
+          </>
+        ) : (
+          <span className="faint">{pack.n} per {pack.unit}, or buy them one at a time</span>
         )}
       </span>
     </div>
@@ -947,13 +1019,14 @@ export function OrderBuilder(props: Props) {
                     ) : p.list_price !== null ? (
                       <div className="price">
                         {p.sale ? <span className="sale-tag">Sale</span> : null}
-                        {money(p.list_price * qty)} <span className="faint">({money(p.list_price)} / {p.unit})</span>
+                        {money(p.list_price * qty)} <span className="faint">({p.pack ? rate(p.list_price) : money(p.list_price)} / {p.unit})</span>
                       </div>
                     ) : (
                       <div className="price faint">Price confirmed on invoice</div>
                     )}
                     {p.sqft ? <div className="tiny muted" style={{ marginTop: 2 }}>Covers {sqftText(qty * p.sqft)} sq ft</div> : null}
                     {p.sqft ? <SqftBox p={p} qty={qty} onQty={(n) => setQty(p.id, n)} /> : null}
+                    {p.pack ? <PackBox p={p} qty={qty} onQty={(n) => setQty(p.id, n)} /> : null}
                     <StockTag s={stockHere?.[p.id]} staff={isEmployee} />
                     {isEmployee && stockHere?.[p.id]?.net != null && qty > Math.max(0, stockHere[p.id].net ?? 0) ? (
                       <div className="tiny" style={{ color: "var(--warn-text)", marginTop: 2 }}>
@@ -1226,7 +1299,7 @@ export function OrderBuilder(props: Props) {
         {qty > 0 ? (
           <Stepper qty={qty} label={p.name} onChange={(n) => setQty(p.id, n)} />
         ) : (
-          <button type="button" className="add" onClick={() => setQty(p.id, 1)} aria-label={`Add ${p.name}`}>ADD</button>
+          <button type="button" className="add" onClick={() => setQty(p.id, p.pack ? p.pack.n : 1)} aria-label={p.pack ? `Add one ${p.pack.unit} of ${p.name}` : `Add ${p.name}`}>ADD</button>
         )}
       </div>
     );
@@ -1371,6 +1444,7 @@ export function OrderBuilder(props: Props) {
           <StockTag s={stockHere?.[p.id]} staff={isEmployee} />
           {dsMode && p.ds ? <div className="stock-tag none">Ships from {partnerShort(p.ds)}</div> : null}
           {p.sqft ? <SqftBox p={p} qty={qty} onQty={(n) => setQty(p.id, n)} /> : null}
+          {p.pack ? <PackBox p={p} qty={qty} onQty={(n) => setQty(p.id, n)} /> : null}
           {diagramFor(p.sku) ? (
             <button type="button" className="b2 quiet sm pd-open" onClick={() => setParts(diagramFor(p.sku))}>
               <Layers size={16} /> Every part (diagram)
@@ -1380,7 +1454,7 @@ export function OrderBuilder(props: Props) {
         {qty > 0 ? (
           <Stepper qty={qty} label={p.name} onChange={(n) => setQty(p.id, n)} />
         ) : (
-          <button type="button" className="add" onClick={() => setQty(p.id, 1)} aria-label={`Add ${p.name}`}>ADD</button>
+          <button type="button" className="add" onClick={() => setQty(p.id, p.pack ? p.pack.n : 1)} aria-label={p.pack ? `Add one ${p.pack.unit} of ${p.name}` : `Add ${p.name}`}>ADD</button>
         )}
       </div>
     );

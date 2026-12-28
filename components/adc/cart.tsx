@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 /** A cart line: a catalog item (id), or a part from a parts diagram that isn't in the catalog yet (sku + name). */
-export type CartLine = { key: string; id: string | null; sku: string; name: string; qty: number; image?: string | null };
+export type CartLine = { key: string; id: string | null; sku: string; name: string; qty: number; image?: string | null; /** Pieces in one pack (0174): the badge counts packs, not pieces. */ pack?: number };
 
 type Cart = {
   lines: CartLine[];
@@ -46,16 +46,16 @@ export function AdcCartProvider({ children }: { children: React.ReactNode }) {
     const key = l.id ?? `sku:${l.sku}`;
     setLines((cur) => {
       const have = cur.find((x) => x.key === key);
-      if (have) return cur.map((x) => (x.key === key ? { ...x, qty: Math.min(9999, x.qty + qty) } : x));
+      if (have) return cur.map((x) => (x.key === key ? { ...x, pack: l.pack ?? x.pack, qty: Math.min(99999, x.qty + qty) } : x));
       return [...cur, { ...l, key, qty }];
     });
     setFlash(l.name);
   }, []);
   const setQty = useCallback((key: string, qty: number) => {
-    setLines((cur) => (qty <= 0 ? cur.filter((x) => x.key !== key) : cur.map((x) => (x.key === key ? { ...x, qty: Math.min(9999, Math.round(qty)) } : x))));
+    setLines((cur) => (qty <= 0 ? cur.filter((x) => x.key !== key) : cur.map((x) => (x.key === key ? { ...x, qty: Math.min(99999, Math.round(qty)) } : x))));
   }, []);
   const clear = useCallback(() => setLines([]), []);
-  const value = useMemo(() => ({ lines, count: lines.reduce((n, l) => n + l.qty, 0), add, setQty, clear, ready, flash }), [lines, add, setQty, clear, ready, flash]);
+  const value = useMemo(() => ({ lines, count: lines.reduce((n, l) => n + (l.pack && l.pack > 1 ? Math.max(1, Math.ceil(l.qty / l.pack)) : l.qty), 0), add, setQty, clear, ready, flash }), [lines, add, setQty, clear, ready, flash]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

@@ -101,6 +101,9 @@ export type Product = {
   msrp?: number | null;
   /** Spray foam: pounds in one drum or tote (0106), so a $/lb price becomes a drum price. */
   drum_lbs?: number | null;
+  /** Sold one at a time (unit each) and also by the pack (0174): pieces in one pack, and what a pack is called. */
+  pack_qty?: number | null;
+  pack_unit?: string | null;
   /** Private label (Alpha): only admins ever see it. */
   admin_only?: boolean;
   /** Receiving asks for the Lot / Batch # and expiration (0041). */

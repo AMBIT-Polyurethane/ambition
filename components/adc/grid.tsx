@@ -4,6 +4,7 @@ import type { AdcItem, AdcSale } from "@/lib/adc";
 import { seasonOf } from "@/lib/adc-season";
 import { SeasonChip } from "@/components/adc/season";
 import { AdcAddButton, AdcPrice } from "@/components/adc/bits";
+import { adcPack } from "@/lib/adc-pack";
 import { catName, dict, type Lang } from "@/lib/adc-i18n";
 
 const href = (sku: string) => `/adc/p/${encodeURIComponent(sku)}`;
@@ -39,9 +40,9 @@ export function AdcGrid({ items, sale, lang = "en" }: { items: AdcItem[]; sale: 
               <span className="adc-sku">{i.sku}{i.category ? ` · ${catName(i.category, lang).toUpperCase()}` : ""}</span>
               <Link href={href(i.sku)} className="adc-card-n">{i.name}</Link>
               {i.is_set ? <span className="adc-set">{t.setBadge}</span> : null}
-              <AdcPrice id={i.id} list={i.list_price} sale={i.sale_price} quote={i.quote} msrp={i.msrp} />
+              <AdcPrice id={i.id} list={i.list_price} sale={i.sale_price} quote={i.quote} msrp={i.msrp} pack={adcPack(i)} />
               {note ? <span className="adc-promo">{note}</span> : null}
-              <AdcAddButton id={i.id} sku={i.sku} name={i.name} image={i.image} quote={i.quote} />
+              <AdcAddButton id={i.id} sku={i.sku} name={i.name} image={i.image} quote={i.quote} pack={adcPack(i)} />
             </div>
           </div>
         );

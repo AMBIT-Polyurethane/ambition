@@ -11,6 +11,7 @@ import { packCustomer } from "@/lib/customers";
 import { smartDraft } from "@/lib/reorder";
 import { stockRows } from "@/lib/inventory/carried";
 import { soldByProduct } from "@/lib/inventory/reorder";
+import { packOf } from "@/lib/pack";
 import type { Staff } from "@/components/rep-options";
 import type { Branch, Category, Company, Product } from "@/lib/types";
 
@@ -135,6 +136,7 @@ export default async function OrderPage({ searchParams }: { searchParams: Promis
       sale,
       cp: !sale && (p.customer_priced ?? (p.category_id ? cpByCat.get(p.category_id) ?? false : false)),
       sqft: p.sqft_per_unit != null && Number(p.sqft_per_unit) > 0 ? Number(p.sqft_per_unit) : null,
+      pack: packOf(p),
       foam: foamOf(p),
       custom: p.custom || undefined,
       ds: (p as Product & { drop_ship_partner?: string | null }).drop_ship_partner || undefined,

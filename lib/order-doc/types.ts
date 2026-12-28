@@ -8,6 +8,8 @@ export type DocItem = Pick<OrderItem, "id" | "sku" | "name" | "unit" | "qty" | "
   foam?: FoamSide;
   /** Brand and lot each drum comes from: the warehouse copy only (AMBIT staff). */
   picks?: LotPick[];
+  /** Sold one at a time that also comes in packs (0174): pieces in one pack, so 100 reads "= 2 bundles". */
+  pack?: { n: number; unit: string };
 };
 
 export type DocCompany = {

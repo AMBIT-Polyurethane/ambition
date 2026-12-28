@@ -63,8 +63,8 @@ const GROUPS_ZH: Record<string, string> = {
   "Check valve parts": "单向阀零件",
   "Gun body": "枪体",
 };
-const UNITS_ZH: Record<string, string> = { each: "个", drum: "桶", pail: "桶", box: "盒", case: "箱", roll: "卷", bag: "袋", tote: "吨桶", gallon: "加仑", can: "罐", pack: "包", kit: "套件", set: "套" };
-const UNITS_ES: Record<string, string> = { each: "Cada uno", drum: "Tambor", pail: "Cubeta", box: "Caja", case: "Caja", roll: "Rollo", bag: "Bolsa", tote: "Tote", gallon: "Galón", can: "Lata", pack: "Paquete", kit: "Kit" };
+const UNITS_ZH: Record<string, string> = { bundle: "捆", each: "个", drum: "桶", pail: "桶", box: "盒", case: "箱", roll: "卷", bag: "袋", tote: "吨桶", gallon: "加仑", can: "罐", pack: "包", kit: "套件", set: "套" };
+const UNITS_ES: Record<string, string> = { bundle: "Paquete", each: "Cada uno", drum: "Tambor", pail: "Cubeta", box: "Caja", case: "Caja", roll: "Rollo", bag: "Bolsa", tote: "Tote", gallon: "Galón", can: "Lata", pack: "Paquete", kit: "Kit" };
 
 export const catName = (name: string | null | undefined, lang: Lang) =>
   name ? (lang === "es" ? CATS_ES[name] ?? name : lang === "zh" ? CATS_ZH[name] ?? name : name) : "";
@@ -162,6 +162,12 @@ const EN = {
   gone: "no longer in the store",
   toConfirm: "price to confirm",
   each: (p: string) => `${p} each`,
+  // sold one at a time that also comes in packs (VB22X48: 50 per bundle)
+  packOf: (unit: string, n: number) => `${unit} of ${n}`,
+  eachOpt: "Each",
+  buyBy: "Buy by",
+  packs: (n: number, unit: string, rest: number) => `${n.toLocaleString("en-US")} ${unit.toLowerCase()}${n === 1 ? "" : "s"}${rest ? ` + ${rest}` : ""}`,
+  piecesTotal: (n: number) => `${n.toLocaleString("en-US")} total`,
   salePrice: "Sale price",
   msrp: "MSRP",
   msrpTitle: "Manufacturer's suggested retail price",
@@ -400,6 +406,11 @@ const ES: Dict = {
   gone: "ya no está en la tienda",
   toConfirm: "precio por confirmar",
   each: (p) => `${p} c/u`,
+  packOf: (unit, n) => `${unit} de ${n}`,
+  eachOpt: "Por pieza",
+  buyBy: "Comprar por",
+  packs: (n, unit, rest) => `${n.toLocaleString("es-MX")} ${unit.toLowerCase()}${n === 1 ? "" : "s"}${rest ? ` + ${rest}` : ""}`,
+  piecesTotal: (n) => `${n.toLocaleString("es-MX")} en total`,
   salePrice: "Precio de oferta",
   msrp: "MSRP",
   msrpTitle: "Precio de venta sugerido por el fabricante",
@@ -631,6 +642,11 @@ const ZH: Dict = {
   gone: "已下架",
   toConfirm: "价格待确认",
   each: (p) => `每件 ${p}`,
+  packOf: (unit, n) => `每${unit} ${n} 个`,
+  eachOpt: "单件",
+  buyBy: "购买方式",
+  packs: (n, unit, rest) => `${n} ${unit}${rest ? ` + ${rest} 个` : ""}`,
+  piecesTotal: (n) => `共 ${n} 个`,
   salePrice: "特价",
   msrp: "MSRP",
   msrpTitle: "制造商建议零售价",

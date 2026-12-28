@@ -390,6 +390,7 @@ async function runOnce(db: SupabaseClient, cfg: Cfg): Promise<SyncSummary> {
 
     // -------------------------------------------------------------- TOTAL IN STOCK and the rest of each row
     const now = await loadInventory(db, branch);
+    const packPer = await loadPacks(db);
     const stockCol = count.cols.stock!;
     const seenProducts = new Set<string>();
     for (const item of count.items) {
@@ -505,8 +506,13 @@ async function runOnce(db: SupabaseClient, cfg: Cfg): Promise<SyncSummary> {
           sum.to_sheet++;
         }
       } else if (!same(item.max, num(row.max_qty))) patch.max_qty = item.max;
-      if (!same(item.weight, num(row.unit_weight))) patch.unit_weight = item.weight;
-      if (!same(item.price, num(row.sell_price))) patch.sell_price = item.price;
+      // Sold one at a time that also comes in packs (0174, VB22X48): the sheet counts single pieces but keeps its
+      // Sell Price and Weight per pack (a $39.60, 9 lb bundle of 50), so the app stores them per piece.
+      const per = packPer.get(pid) ?? 1;
+      const sheetWeight = item.weight === null || per === 1 ? item.weight : Math.round((item.weight / per) * 1000) / 1000;
+      const sheetPrice = item.price === null || per === 1 ? item.price : Math.round((item.price / per) * 10000) / 10000;
+      if (!same(sheetWeight, num(row.unit_weight))) patch.unit_weight = sheetWeight;
+      if (!same(sheetPrice, num(row.sell_price))) patch.sell_price = sheetPrice;
       if (row.sheet_row !== item.row) patch.sheet_row = item.row;
       if (!row.on_sheet) patch.on_sheet = true;
       if (row.sku !== item.sku) patch.sku = item.sku;
@@ -584,6 +590,13 @@ async function runOnce(db: SupabaseClient, cfg: Cfg): Promise<SyncSummary> {
   } finally {
     await wb.close();
   }
+}
+
+/** Items sold one at a time that also come in packs (0174): product id -> pieces per pack. Empty before that update. */
+async function loadPacks(db: SupabaseClient): Promise<Map<string, number>> {
+  const { data, error } = await db.from("products").select("id, pack_qty").not("pack_qty", "is", null);
+  if (error) return new Map();
+  return new Map(((data ?? []) as { id: string; pack_qty: number }[]).filter((p) => Number(p.pack_qty) > 1).map((p) => [p.id, Number(p.pack_qty)]));
 }
 
 async function loadInventory(db: SupabaseClient, branch: string): Promise<Map<string, Inv>> {

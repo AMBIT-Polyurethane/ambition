@@ -2,7 +2,8 @@ import "server-only";
 import { Document, Font, Image, Link, Page, Path, StyleSheet, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import QRCode from "qrcode";
 import { NOT_ORDER_FINE, NOT_ORDER_TITLE } from "@/lib/order-doc/wording";
-import { DELIVERY_LABEL, dateShort, dateTime, money, orderNo, qtyText } from "@/lib/format";
+import { DELIVERY_LABEL, dateShort, dateTime, money, orderNo, qtyText, rate } from "@/lib/format";
+import { packText } from "@/lib/pack";
 import { LOGO_ASPECT, LOGO_PNG } from "@/lib/order-doc/logo";
 import { awaitingCustomer, type OrderDoc } from "@/lib/order-doc/types";
 import { foamLoads, pickText, rowPrice, splitNote } from "@/lib/order-doc/loads";
@@ -431,6 +432,7 @@ function OrderPdf({ doc, approveUrl, qr, audience }: { doc: OrderDoc; approveUrl
             <View style={[s.td, s.cDesc]}>
               <Text style={{ fontFamily: "Helvetica-Bold" }}>{it.name}</Text>
               {splitNote(row, plural(it.unit, 2)) ? <Text style={s.splitNote}>{splitNote(row, plural(it.unit, 2))}</Text> : null}
+              {it.pack && row.qty >= it.pack.n ? <Text style={s.splitNote}>= {packText(row.qty, it.pack)}</Text> : null}
               {(row.picks ?? []).map((p, k) => (
                 <Text key={k} style={s.pick}>
                   <Text style={s.pickQ}>{qtyText(p.qty, it.unit)}</Text>  {pickText(p)}
@@ -450,7 +452,7 @@ function OrderPdf({ doc, approveUrl, qr, audience }: { doc: OrderDoc; approveUrl
               </>
             ) : (
               <>
-                <Text style={[s.td, s.cPrice]}>{money(rowPrice(it, row).each)}</Text>
+                <Text style={[s.td, s.cPrice]}>{rate(rowPrice(it, row).each)}</Text>
                 <Text style={[s.td, s.cAmt]}>{money(rowPrice(it, row).total)}</Text>
               </>
             )}

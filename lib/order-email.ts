@@ -1,6 +1,6 @@
 import "server-only";
 import { NOT_ORDER_FINE, NOT_ORDER_TITLE } from "@/lib/order-doc/wording";
-import { DELIVERY_LABEL, dateShort, dateTime, escapeHtml as h, firstName, money, orderNo, plural, qtyText } from "@/lib/format";
+import { DELIVERY_LABEL, dateShort, dateTime, escapeHtml as h, firstName, money, orderNo, plural, qtyText, rate } from "@/lib/format";
 import { foamLoads, rowPrice, splitNote } from "@/lib/order-doc/loads";
 import { wrapEmail } from "@/lib/email";
 import type { OrderDoc } from "@/lib/order-doc/types";
@@ -43,7 +43,7 @@ function itemRows(doc: OrderDoc, withSku = true): string {
         ? `<span style="color:#b42318;font-weight:700;">Account pricing</span>`
         : i.unit_price === null
           ? `<span style="color:#71717a;">Price TBD</span>`
-          : `${money(i.unit_price)} / ${h(i.unit)}`;
+          : `${rate(i.unit_price)} / ${h(i.unit)}`;
       const total = i.line_total === null ? "" : money(rowPrice(i, row).total);
       const note = splitNote(row, plural(i.unit, 2));
       const top = brk ? "border-top:2px solid #18181b;" : "";
@@ -133,7 +133,7 @@ ${o.has_customer_pricing ? `<p style="font-size:13px;color:#b42318;margin:8px 0 
     ...doc.items.map(
       (i) =>
         `- ${i.sku}  ${i.name}  x ${qtyText(Number(i.qty), i.unit)}  ${
-          i.customer_priced ? "Account pricing" : i.unit_price === null ? "Price TBD" : `${money(i.unit_price)}/${i.unit}`
+          i.customer_priced ? "Account pricing" : i.unit_price === null ? "Price TBD" : `${rate(i.unit_price)}/${i.unit}`
         }${i.line_total !== null ? `  = ${money(i.line_total)}` : ""}`,
     ),
     "",

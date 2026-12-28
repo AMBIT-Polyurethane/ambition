@@ -6,6 +6,7 @@ import { adcCatalog, adcProductExtras, seasonOf } from "@/lib/adc";
 import { AdcGallery } from "@/components/adc/gallery";
 import { diagramFor, diagramSkus } from "@/lib/diagrams";
 import { AdcBuyBox, AdcPrice } from "@/components/adc/bits";
+import { adcPack } from "@/lib/adc-pack";
 import { AdcGrid, foamNote } from "@/components/adc/grid";
 import { SeasonChip } from "@/components/adc/season";
 import { AdcDiagram } from "@/components/adc/diagram";
@@ -63,14 +64,14 @@ export default async function AdcProduct({ params }: { params: Promise<{ sku: st
           <span className="adc-sku">{t.part} {it.sku}{it.category ? ` · ${catName(it.category, lang).toUpperCase()}` : ""}</span>
           <h1 className="adc-h1">{it.name}</h1>
           {it.is_set ? <span className="adc-set big">{t.setBadge}</span> : null}
-          <AdcPrice id={it.id} list={it.list_price} sale={it.sale_price} quote={it.quote} msrp={it.msrp} big />
+          <AdcPrice id={it.id} list={it.list_price} sale={it.sale_price} quote={it.quote} msrp={it.msrp} pack={adcPack(it)} big />
           {note ? <span className="adc-promo big">{note}</span> : null}
           {note && sale ? (
             <div className="adc-foam-note"><BadgeCheck size={18} aria-hidden="true" /><span><b>{t.foamBannerTitle}.</b> {t.foamBanner(sale.name)}</span></div>
           ) : null}
           {it.quote ? <p className="adc-muted" style={{ margin: 0 }}>{it.msrp ? t.msrpQuote : t.perCustomer}</p> : null}
           {it.is_set ? <p className="adc-muted" style={{ margin: 0 }}>{t.setNote(unitName(it.unit, lang).toLowerCase())}</p> : null}
-          <AdcBuyBox id={it.id} sku={it.sku} name={it.name} image={it.image} quote={it.quote} />
+          <AdcBuyBox id={it.id} sku={it.sku} name={it.name} image={it.image} quote={it.quote} pack={adcPack(it)} />
           <div className={`adc-ship ${it.ship}`}>
             <Truck size={22} aria-hidden="true" />
             <span>
@@ -81,7 +82,7 @@ export default async function AdcProduct({ params }: { params: Promise<{ sku: st
           <dl className="adc-facts">
             <dt>{t.partNo}</dt><dd>{it.sku}</dd>
             {it.category ? <><dt>{t.category}</dt><dd>{catName(it.category, lang)}</dd></> : null}
-            <dt>{t.soldAs}</dt><dd>{it.is_set ? t.setBadge : unitName(it.unit, lang)}</dd>
+            <dt>{t.soldAs}</dt><dd>{it.is_set ? t.setBadge : adcPack(it) ? `${t.packOf(unitName(adcPack(it)!.unit, lang), adcPack(it)!.n)} · ${t.eachOpt}` : unitName(it.unit, lang)}</dd>
             {it.description ? <><dt>{t.details}</dt><dd>{it.description}</dd></> : null}
           </dl>
           {d ? <Link href={`/adc/parts/${d.slug}`} className="adc-ghost dark"><Layers size={18} aria-hidden="true" /> {t.seeEveryPart}</Link> : null}

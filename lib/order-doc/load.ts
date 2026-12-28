@@ -1,4 +1,5 @@
 import "server-only";
+import { packOf } from "@/lib/pack";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Branch, Order } from "@/lib/types";
 import { docState, type DocCompany, type DocItem, type OrderDoc } from "@/lib/order-doc/types";
@@ -34,7 +35,7 @@ export async function loadOrderDoc(supabase: SupabaseClient, id: string, opts: {
   const { data: order } = await supabase.from("orders").select("*").eq("id", id).maybeSingle<Order>();
   if (!order) return null;
   const [{ data: items }, { data: branch }, { data: company }] = await Promise.all([
-    supabase.from("order_items").select("id, sku, name, unit, qty, unit_price, customer_priced, line_total, price_parts, product:products!order_items_product_id_fkey(category_id)").eq("order_id", id).order("id"),
+    supabase.from("order_items").select("id, sku, name, unit, qty, unit_price, customer_priced, line_total, price_parts, product:products!order_items_product_id_fkey(*)").eq("order_id", id).order("id"),
     order.branch_id
       ? supabase.from("branches").select("*").eq("id", order.branch_id).maybeSingle<Branch>()
       : Promise.resolve({ data: null }),
@@ -45,9 +46,11 @@ export async function loadOrderDoc(supabase: SupabaseClient, id: string, opts: {
   const picks = opts.picks ? await orderPicks(supabase, id) : null;
   return {
     order,
-    items: ((items ?? []) as unknown as (DocItem & { product?: { category_id: string | null } | null })[]).map(({ product, ...i }) => {
+    items: ((items ?? []) as unknown as (DocItem & { product?: { category_id: string | null; pack_qty?: number | null; pack_unit?: string | null } | null })[]).map(({ product, ...i }) => {
       const p = picks?.get(Number(i.id));
-      return { ...i, foam: foamOf(i, product?.category_id), ...(p && showsPicks(i.sku, p) ? { picks: p } : {}) };
+      // Sold one at a time that also comes in packs (0174): the form shows "= 2 bundles" next to 100.
+      const pack = i.unit === "each" ? packOf(product) : null;
+      return { ...i, foam: foamOf(i, product?.category_id), ...(pack ? { pack } : {}), ...(p && showsPicks(i.sku, p) ? { picks: p } : {}) };
     }),
     branch: (branch as Branch | null) ?? null,
     company: (company as DocCompany | null) ?? null,

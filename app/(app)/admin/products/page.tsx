@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ChevronDown, ChevronLeft, FileSpreadsheet, Images, Plus, Search, Tags } from "lucide-react";
 import { requireAdmin } from "@/lib/session";
-import { money, searchSafe } from "@/lib/format";
+import { money, rate, searchSafe } from "@/lib/format";
 import { saleOn, todayCentral } from "@/lib/sale";
 import { GOAL_GROUPS } from "@/lib/sales-goals";
 import { Help } from "@/components/help";
@@ -47,6 +47,14 @@ function ProductFields({ p, cats }: { p?: Product; cats: Category[] }) {
       <label className="field">
         <span className="label">Sq ft per bag</span>
         <input className="input sm" name="sqft_per_unit" inputMode="decimal" defaultValue={p?.sqft_per_unit ?? ""} placeholder="Batts only" />
+      </label>
+      <label className="field" title="Sold one at a time that also comes in packs (VB22X48: 50 per bundle). Set Unit to each and the list price per piece; the order screen and ADC then offer Each or the whole pack.">
+        <span className="label">Pieces per pack</span>
+        <input className="input sm" name="pack_qty" inputMode="numeric" defaultValue={p?.pack_qty ?? ""} placeholder="Sells each + by the pack" />
+      </label>
+      <label className="field">
+        <span className="label">Pack name</span>
+        <input className="input sm" name="pack_unit" defaultValue={p?.pack_unit ?? ""} placeholder="bundle, box, case" />
       </label>
       <label className="field" title="Spray foam: pounds in one drum or tote, so a $/lb price becomes a drum price (ISO 500, HFO resin 475, 5.0 resin 450).">
         <span className="label">Lbs per drum</span>
@@ -212,11 +220,11 @@ export default async function ProductsAdminPage({ searchParams }: { searchParams
                         <b>{p.name}{p.active ? "" : " (hidden)"}</b>
                         <span>{p.sku}{c === "all" ? ` · ${cat?.name ?? "No category"}` : ""}{p.admin_only || cat?.admin_only ? " · private label" : ""}{p.track_lots ? ` · lot & exp${p.shelf_life_months ? ` (${p.shelf_life_months} mo)` : ""}` : ""}</span>
                       </span>
-                      <span className="c-unit">{p.unit}</span>
+                      <span className="c-unit">{p.unit}{p.pack_qty ? ` · ${p.pack_qty}/${p.pack_unit ?? "pack"}` : ""}</span>
                       <span className="c-price">
                         {saleOn(p.sale_price, p.sale_ends, today) ? (
                           <span className="prd-sale"><b>{money(Number(p.sale_price))}</b><span className="pill2 err sm">Sale{p.sale_ends ? ` to ${p.sale_ends.slice(5).replace("-", "/")}` : ""}</span></span>
-                        ) : cp ? <span className="pill2 sm">Customer pricing</span> : p.list_price !== null ? <b>{money(p.list_price)}</b> : <span className="faint">On invoice</span>}
+                        ) : cp ? <span className="pill2 sm">Customer pricing</span> : p.list_price !== null ? <b>{p.pack_qty ? `${rate(p.list_price)} ea` : money(p.list_price)}</b> : <span className="faint">On invoice</span>}
                       </span>
                       <ChevronDown size={18} className="prd-chev" aria-hidden="true" />
                     </summary>

@@ -1,5 +1,6 @@
 "use server";
 
+import { usdEach } from "@/lib/adc-pack";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { canEmailCustomers, sendEmail } from "@/lib/email";
@@ -114,7 +115,7 @@ function orderEmail(no: string, o: AdcOrderInput & { account?: string | null; bu
 <td style="padding:8px 6px;border-bottom:1px solid #eee;font-family:monospace;font-size:13px;">${esc(l.sku)}</td>
 <td style="padding:8px 6px;border-bottom:1px solid #eee;font-size:14px;">${esc(l.name)}${l.on_sale ? ` <b style="color:#CF2E20;">${L.sale}</b>` : ""}${l.promo ? `<br><span style="color:#CF2E20;font-size:12px;">${esc(l.promo)}</span>` : ""}</td>
 <td style="padding:8px 6px;border-bottom:1px solid #eee;text-align:right;font-size:14px;">${l.qty}</td>
-<td style="padding:8px 6px;border-bottom:1px solid #eee;text-align:right;font-size:14px;">${l.price === null ? L.confirm : usd(l.price)}</td>
+<td style="padding:8px 6px;border-bottom:1px solid #eee;text-align:right;font-size:14px;">${l.price === null ? L.confirm : usdEach(l.price)}</td>
 <td style="padding:8px 6px;border-bottom:1px solid #eee;text-align:right;font-size:14px;font-weight:700;">${l.price === null ? "-" : usd(l.price * l.qty)}</td></tr>`,
     )
     .join("");

@@ -5128,6 +5128,14 @@ body:has(.adc) { background: #f4f4f2; }
 .adc-prod-ph { flex: 1 1 480px; max-width: 620px; background: #fff; border: 1px solid var(--a-line); border-radius: 22px; overflow: hidden; }
 .adc-prod-b { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .adc-buy { display: flex; gap: 12px; }
+/* sold one at a time that also comes in packs (0174) */
+.adc-packbuy { display: flex; flex-direction: column; gap: 10px; }
+.adc-seg { display: inline-flex; align-self: flex-start; background: #fff; border: 1px solid #d8d8d3; border-radius: 14px; padding: 4px; gap: 4px; }
+.adc-seg button { height: 40px; padding: 0 16px; border: 0; border-radius: 10px; background: transparent; color: var(--a-ink); font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; }
+.adc-seg button.on { background: #0a0a0b; color: #fff; }
+.adc-price .adc-per { font-size: 14px; font-weight: 700; color: var(--a-ink2); }
+.adc-price.big .adc-per { font-size: 16px; }
+.adc-line-pack { font-size: 13px; font-weight: 700; color: var(--a-ink2); }
 .adc-buy .adc-cta { flex: 1; height: 56px; font-size: 18px; }
 .adc-qty { display: flex; align-items: center; background: #fff; border: 1px solid #d8d8d3; border-radius: 14px; }
 .adc-qty button { width: 46px; height: 54px; border: 0; background: transparent; color: var(--a-ink); display: flex; align-items: center; justify-content: center; cursor: pointer; }
