@@ -5,7 +5,7 @@ import { HowToChip } from "@/components/howto-chip";
 import { ClosedWarning } from "@/components/holiday";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardPaste, Filter, FlaskConical, Layers, Link2, MapPin, Minus, Plus, Search, Trash2, Truck, UserRound, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardPaste, Filter, FlaskConical, Layers, Link2, MapPin, Minus, Plus, Search, Tag, Trash2, Truck, UserRound, X } from "lucide-react";
 import { Icon, categoryIcon } from "@/components/icons";
 import { CatIcon, lookFor } from "@/components/cat-icon";
 import { ProductPhoto } from "@/components/product-photo";
@@ -1093,8 +1093,8 @@ export function OrderBuilder(props: Props) {
                           <span className="tiny faint">Before tax and freight. The customer and the order desk see this price.</span>
                         </div>
                       ) : (
-                        <button type="button" className="linkbtn tiny" onClick={() => setCustomOpen((m) => ({ ...m, [p.id]: true }))}>
-                          Custom price
+                        <button type="button" className="cp-open" onClick={() => setCustomOpen((m) => ({ ...m, [p.id]: true }))}>
+                          <Tag size={14} aria-hidden="true" /> Set a custom price
                         </button>
                       )
                     ) : null}
