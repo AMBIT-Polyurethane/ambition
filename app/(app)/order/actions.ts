@@ -253,6 +253,8 @@ export type PlaceOrderInput = {
   /** Employees only: Submit Drop Ship Order. Every item must be drop shipped (gun parts from CFS); branchId is the
    *  location selling it, and delivery is "dropship" (CFS ships to the customer) or "pickup" (to that location). */
   dropShip?: boolean;
+  /** Admins only (0175): custom prices typed on the order screen, product id -> price per the item's unit. */
+  prices?: Record<string, number>;
 };
 
 /** sent = went to orders@ (or saved, if email is off); approval = emailed to the customer to approve first. */
@@ -319,6 +321,13 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
       return { ok: false, error: `Not on the ${(br as { name: string } | null)?.name ?? "location's"} list: ${list}. Take ${off.length > 1 ? "them" : "it"} off the order or pick a location that carries ${off.length > 1 ? "them" : "it"}.` };
     }
   }
+  // 0175: custom prices, admins only, and only for items on this order.
+  const customPrices = Object.entries(input.prices ?? {})
+    .filter(([pid]) => items.some((i) => i.product_id === pid))
+    .map(([product_id, price]) => ({ product_id, price: Number(price) }));
+  if (customPrices.length && s.profile.role !== "admin") return { ok: false, error: "Only an admin can put a custom price on an order." };
+  const badPrice = customPrices.find((c) => !Number.isFinite(c.price) || c.price < 0 || c.price > 1000000);
+  if (badPrice) return { ok: false, error: "A custom price isn't right. Type it like 45.68." };
   const neededBy = /^\d{4}-\d{2}-\d{2}$/.test(input.neededBy) ? input.neededBy : null;
   const skip = emp && Boolean(input.skipApproval);
   const needsApproval = emp && approvalsEnabled() && !skip;
@@ -364,8 +373,23 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   if (error || !id) return { ok: false, error: error?.message ?? "Something went wrong. Please try again." };
 
   const orderId = id as string;
+  // 0175: the admin's custom prices go on before anyone is emailed the order (customer approval or the order desk).
+  let priceWarning: string | undefined;
+  if (customPrices.length) {
+    const { error: pe } = await s.supabase.rpc("order_custom_prices", {
+      p_order: orderId,
+      p_prices: customPrices.map((c) => ({ product_id: c.product_id, price: Math.round(c.price * 10000) / 10000 })),
+    });
+    if (pe) {
+      priceWarning = /order_custom_prices|function|schema cache/i.test(pe.message)
+        ? "The order went in, but the custom price didn't save (the 0175 database update isn't in yet). The order desk can type it in Sales Order # & prices."
+        : `The order went in, but the custom price didn't save (${pe.message}). The order desk can type it in Sales Order # & prices.`;
+    }
+  }
   let repWarning: string | undefined;
   if (emp) repWarning = await saveOrderRep(orderId, UUID.test(input.companyId) ? input.companyId : null, repId, house, Boolean(input.repToCustomer));
+  // Shown at the top of the order page, like a sales rep that didn't save.
+  if (priceWarning) repWarning = repWarning ? `${repWarning} ${priceWarning}` : priceWarning;
   if (emp && input.draftId && UUID.test(input.draftId)) {
     await s.supabase.from("order_drafts").update({ status: "sent", order_id: orderId, updated_at: new Date().toISOString() }).eq("id", input.draftId);
   }

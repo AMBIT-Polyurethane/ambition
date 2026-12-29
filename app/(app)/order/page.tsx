@@ -192,6 +192,7 @@ export default async function OrderPage({ searchParams }: { searchParams: Promis
     <OrderBuilder
       key={dsMode ? "dropship" : "order"}
       dropShip={dsMode}
+      isAdmin={emp && profile.role === "admin"}
       products={catalog}
       categories={cats.filter((c) => catalog.some((p) => p.category_id === c.id))}
       branches={(branches ?? []) as Branch[]}

@@ -120,6 +120,16 @@ type Props = {
    *  stock. The location is the one selling it (it's invoiced from there); CFS ships it to the customer, or to that
    *  AMBIT location for the customer to pick up. It goes to CFS when the order desk releases it at the credit check. */
   dropShip?: boolean;
+  /** Admins: can type a custom price on any line in Review (0175). It replaces the price list's price on the order. */
+  isAdmin?: boolean;
+};
+
+/** "45.68", "$45.68", "1,200" → a price (up to 4 decimals); anything else → null. */
+const parsePrice = (t: string | undefined): number | null => {
+  const v = String(t ?? "").replace(/[$,\s]/g, "");
+  if (!/^\d+(\.\d{0,4})?$|^\.\d{1,4}$/.test(v)) return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n <= 1000000 ? n : null;
 };
 
 function PriceLine({ p }: { p: CatalogProduct }) {
@@ -359,6 +369,11 @@ export function OrderBuilder(props: Props) {
   const [salesRep, setSalesRep] = useState("");
   const [repOnFile, setRepOnFile] = useState<{ id: string; value: string } | null>(null);
   const [repToCustomer, setRepToCustomer] = useState(true);
+  // Admins: custom prices typed in Review (product id -> what they typed), per the item's unit.
+  const isAdmin = isEmployee && !!props.isAdmin;
+  const [custom, setCustom] = useState<Record<string, string>>({});
+  const [customOpen, setCustomOpen] = useState<Record<string, boolean>>({});
+  const customOf = (id: string) => (isAdmin ? parsePrice(custom[id]) : null);
 
   // Load the saved cart (or the order being repeated) once.
   useEffect(() => {
@@ -633,9 +648,14 @@ export function OrderBuilder(props: Props) {
     .filter(([id, n]) => n > 0 && byId.has(id) && carried(id))
     .map(([id, n]) => ({ p: byId.get(id)!, qty: n }));
   const lineCount = lines.length;
-  const subtotal = lines.reduce((s, l) => s + (!l.p.cp && l.p.list_price !== null ? l.p.list_price * l.qty : 0), 0);
-  const hasCp = lines.some((l) => l.p.cp);
-  const hasTbd = lines.some((l) => !l.p.cp && l.p.list_price === null);
+  const subtotal = lines.reduce((s, l) => {
+    const c = customOf(l.p.id);
+    return s + (c !== null ? Math.round(c * l.qty * 100) / 100 : !l.p.cp && l.p.list_price !== null ? l.p.list_price * l.qty : 0);
+  }, 0);
+  const hasCp = lines.some((l) => l.p.cp && customOf(l.p.id) === null);
+  const hasTbd = lines.some((l) => !l.p.cp && l.p.list_price === null && customOf(l.p.id) === null);
+  // A custom price box that's open with something typed that isn't a price.
+  const badCustom = isAdmin ? lines.find((l) => customOpen[l.p.id] && String(custom[l.p.id] ?? "").trim() !== "" && customOf(l.p.id) === null) : undefined;
 
   const needle = q.trim().toLowerCase();
   const canFilterAvail = isEmployee && !!stockHere && Object.keys(stockHere).length > 0;
@@ -659,6 +679,11 @@ export function OrderBuilder(props: Props) {
 
   const submit = () => {
     setError(null);
+    if (badCustom) {
+      setError(`The custom price for ${badCustom.p.name} isn't a number. Type it like 45.68, or clear the box.`);
+      document.getElementById(`cp-${badCustom.p.id}`)?.focus();
+      return;
+    }
     if (isEmployee && !salesRep) {
       setError("Pick the sales rep for this order (or House Account if no sales rep gets credit).");
       document.getElementById("sales-rep")?.focus();
@@ -683,6 +708,11 @@ export function OrderBuilder(props: Props) {
         salesRep: isEmployee ? salesRep : undefined,
         repToCustomer: isEmployee && Boolean(companyId) && salesRep !== fileRep && repToCustomer,
         dropShip: dsMode || undefined,
+        prices: isAdmin
+          ? Object.fromEntries(
+              lines.filter((l) => customOpen[l.p.id] && customOf(l.p.id) !== null).map((l) => [l.p.id, customOf(l.p.id) as number]),
+            )
+          : undefined,
         lots:
           isEmployee && delivery !== "dropship"
             ? Object.entries(picksHere)
@@ -1014,7 +1044,13 @@ export function OrderBuilder(props: Props) {
                   <div className="grow">
                     <div className="name">{p.name}</div>
                     <div className="desc">{p.sku}{p.description ? ` · ${p.description}` : ""}</div>
-                    {p.cp ? (
+                    {customOpen[p.id] && customOf(p.id) !== null ? (
+                      <div className="price">
+                        <span className="sale-tag cp-custom">Custom price</span>
+                        {money(Math.round((customOf(p.id) as number) * qty * 100) / 100)} <span className="faint">({p.pack ? rate(customOf(p.id) as number) : money(customOf(p.id) as number)} / {p.unit})</span>
+                        {!p.cp && p.list_price !== null && p.list_price !== customOf(p.id) ? <s className="was">{money(p.list_price * qty)}</s> : null}
+                      </div>
+                    ) : p.cp ? (
                       <span className="cp-tag">Customer pricing</span>
                     ) : p.list_price !== null ? (
                       <div className="price">
@@ -1024,6 +1060,44 @@ export function OrderBuilder(props: Props) {
                     ) : (
                       <div className="price faint">Price confirmed on invoice</div>
                     )}
+                    {isAdmin ? (
+                      customOpen[p.id] ? (
+                        <div className="custom-price">
+                          <label htmlFor={`cp-${p.id}`} className="tiny">Custom price per {p.unit}</label>
+                          <div className="row" style={{ gap: 6, alignItems: "center" }}>
+                            <span className="muted">$</span>
+                            <input
+                              id={`cp-${p.id}`}
+                              className={`input sm${String(custom[p.id] ?? "").trim() !== "" && customOf(p.id) === null ? " need" : ""}`}
+                              inputMode="decimal"
+                              autoComplete="off"
+                              value={custom[p.id] ?? ""}
+                              placeholder={!p.cp && p.list_price !== null ? (p.pack ? String(p.list_price) : p.list_price.toFixed(2)) : "0.00"}
+                              onChange={(e) => {
+                                setCustom((m) => ({ ...m, [p.id]: e.target.value }));
+                                setError(null);
+                              }}
+                              style={{ maxWidth: 130 }}
+                            />
+                            <button
+                              type="button"
+                              className="linkbtn tiny"
+                              onClick={() => {
+                                setCustomOpen((m) => ({ ...m, [p.id]: false }));
+                                setCustom((m) => ({ ...m, [p.id]: "" }));
+                              }}
+                            >
+                              Use the normal price
+                            </button>
+                          </div>
+                          <span className="tiny faint">Before tax and freight. The customer and the order desk see this price.</span>
+                        </div>
+                      ) : (
+                        <button type="button" className="linkbtn tiny" onClick={() => setCustomOpen((m) => ({ ...m, [p.id]: true }))}>
+                          Custom price
+                        </button>
+                      )
+                    ) : null}
                     {p.sqft ? <div className="tiny muted" style={{ marginTop: 2 }}>Covers {sqftText(qty * p.sqft)} sq ft</div> : null}
                     {p.sqft ? <SqftBox p={p} qty={qty} onQty={(n) => setQty(p.id, n)} /> : null}
                     {p.pack ? <PackBox p={p} qty={qty} onQty={(n) => setQty(p.id, n)} /> : null}

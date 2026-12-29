@@ -7592,3 +7592,8 @@ body:has(.adc) { background: #f4f4f2; }
 .sp-picked b { color: var(--text); }
 .sp-meta { display: flex; flex-direction: column; align-items: flex-end; flex: none; gap: 1px; font-size: 11.5px; line-height: 1.25; color: var(--text3); white-space: nowrap; }
 .sp-meta b { font-weight: 700; color: var(--text2); font-variant-numeric: tabular-nums; }
+
+/* 0175: an admin's custom price on a Review line. */
+.custom-price { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 10px; }
+.custom-price .input.need { border-color: color-mix(in srgb, var(--warn) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 18%, transparent); }
+.price .sale-tag.cp-custom { background: #0a0a0b; color: #fff; }

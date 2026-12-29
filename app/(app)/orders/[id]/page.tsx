@@ -548,6 +548,7 @@ export default async function OrderDetailPage({
               ) : null}
               {(l as { added_by_customer?: boolean }).added_by_customer ? <span className="tag2">Added by the customer</span> : null}
               {emp && l.ordered_sku ? <span className="tag2">Instead of {l.ordered_name ?? l.ordered_sku}</span> : null}
+              {emp && (l as { price_source?: string | null }).price_source === "custom" ? <span className="tag2">Custom price</span> : null}
             </div>
             <div className="item2-q">
               <b>{qtyText(Number(l.qty), l.unit)}</b>
