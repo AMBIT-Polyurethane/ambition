@@ -12,6 +12,7 @@ import { ORDER_CUSTOMER_COLUMNS, type OrderCustomer } from "@/lib/customers";
 import { kickSync } from "@/lib/inventory/sync";
 import { carriedAt } from "@/lib/inventory/carried";
 import { serviceClient, serviceReady } from "@/lib/supabase/service";
+import { notifyPayables } from "@/lib/payables";
 
 export type NewCustomerInput = {
   name: string;
@@ -255,6 +256,8 @@ export type PlaceOrderInput = {
   dropShip?: boolean;
   /** Admins only (0175): custom prices typed on the order screen, product id -> price per the item's unit. */
   prices?: Record<string, number>;
+  /** Staff, delivery "Drop ship" on a regular order (0176): the supplier that ships it ("AFCAT"). Required. */
+  dropShipVendor?: string;
 };
 
 /** sent = went to orders@ (or saved, if email is off); approval = emailed to the customer to approve first. */
@@ -321,6 +324,9 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
       return { ok: false, error: `Not on the ${(br as { name: string } | null)?.name ?? "location's"} list: ${list}. Take ${off.length > 1 ? "them" : "it"} off the order or pick a location that carries ${off.length > 1 ? "them" : "it"}.` };
     }
   }
+  // 0176: a regular drop ship names the supplier, so payables knows who will bill us.
+  const dropShipVendor = emp && input.delivery === "dropship" && !dropShip ? String(input.dropShipVendor ?? "").replace(/\s+/g, " ").trim().slice(0, 80) : "";
+  if (emp && input.delivery === "dropship" && !dropShip && !dropShipVendor) return { ok: false, error: "Type the supplier that ships this drop ship (like AFCAT)." };
   // 0175: custom prices, admins only, and only for items on this order.
   const customPrices = Object.entries(input.prices ?? {})
     .filter(([pid]) => items.some((i) => i.product_id === pid))
@@ -390,6 +396,22 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   if (emp) repWarning = await saveOrderRep(orderId, UUID.test(input.companyId) ? input.companyId : null, repId, house, Boolean(input.repToCustomer));
   // Shown at the top of the order page, like a sales rep that didn't save.
   if (priceWarning) repWarning = repWarning ? `${repWarning} ${priceWarning}` : priceWarning;
+  // 0176: the supplier on a regular drop ship, then payables is emailed about any drop ship right away.
+  if (dropShipVendor && serviceReady()) {
+    const { error: ve } = await serviceClient().from("orders").update({ drop_ship_vendor: dropShipVendor }).eq("id", orderId);
+    if (ve) console.error("drop ship vendor", ve.message);
+  }
+  // Only orders that can be drop ships are checked: delivery "Drop ship", Submit Drop Ship Order, or CFS gun parts on it.
+  let maybeDs = input.delivery === "dropship" || dropShip;
+  if (!maybeDs) {
+    const { data: dsp } = await s.supabase.from("products").select("id").in("id", items.map((i) => i.product_id)).not("drop_ship_partner", "is", null).limit(1);
+    maybeDs = Boolean(dsp?.length);
+  }
+  const pay = maybeDs ? await notifyPayables(orderId) : { status: "not_drop_ship" as const, error: undefined };
+  if (pay.status === "failed" || pay.status === "not_configured") {
+    const w = `Payables wasn't emailed about this drop ship (${pay.error ?? pay.status}). Use Email payables on the Drop ships page.`;
+    repWarning = repWarning ? `${repWarning} ${w}` : w;
+  }
   if (emp && input.draftId && UUID.test(input.draftId)) {
     await s.supabase.from("order_drafts").update({ status: "sent", order_id: orderId, updated_at: new Date().toISOString() }).eq("id", input.draftId);
   }

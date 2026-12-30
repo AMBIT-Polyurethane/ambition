@@ -122,6 +122,8 @@ type Props = {
   dropShip?: boolean;
   /** Admins: can type a custom price on any line in Review (0175). It replaces the price list's price on the order. */
   isAdmin?: boolean;
+  /** Staff: suppliers named on earlier drop ships (0176), offered in the Supplier box. */
+  vendors?: string[];
 };
 
 /** "45.68", "$45.68", "1,200" → a price (up to 4 decimals); anything else → null. */
@@ -374,6 +376,8 @@ export function OrderBuilder(props: Props) {
   const [custom, setCustom] = useState<Record<string, string>>({});
   const [customOpen, setCustomOpen] = useState<Record<string, boolean>>({});
   const customOf = (id: string) => (isAdmin ? parsePrice(custom[id]) : null);
+  // Staff, regular drop ship (0176): the supplier that ships it. Payables is emailed with it right away.
+  const [dsVendor, setDsVendor] = useState("");
 
   // Load the saved cart (or the order being repeated) once.
   useEffect(() => {
@@ -684,6 +688,11 @@ export function OrderBuilder(props: Props) {
       document.getElementById(`cp-${badCustom.p.id}`)?.focus();
       return;
     }
+    if (isEmployee && !dsMode && delivery === "dropship" && !dsVendor.trim()) {
+      setError("Type the supplier that ships this drop ship (like AFCAT).");
+      document.getElementById("ds-vendor")?.focus();
+      return;
+    }
     if (isEmployee && !salesRep) {
       setError("Pick the sales rep for this order (or House Account if no sales rep gets credit).");
       document.getElementById("sales-rep")?.focus();
@@ -708,6 +717,7 @@ export function OrderBuilder(props: Props) {
         salesRep: isEmployee ? salesRep : undefined,
         repToCustomer: isEmployee && Boolean(companyId) && salesRep !== fileRep && repToCustomer,
         dropShip: dsMode || undefined,
+        dropShipVendor: isEmployee && !dsMode && delivery === "dropship" ? dsVendor.trim() : undefined,
         prices: isAdmin
           ? Object.fromEntries(
               lines.filter((l) => customOpen[l.p.id] && customOf(l.p.id) !== null).map((l) => [l.p.id, customOf(l.p.id) as number]),
@@ -1195,10 +1205,33 @@ export function OrderBuilder(props: Props) {
           </div>
           {isEmployee ? (
             delivery === "dropship" ? (
-              <p className="tiny faint" style={{ margin: 0 }}>
-                Drop ship goes straight from the supplier, not from an AMBIT location.
-                {lotPicks.branch === branchId && Object.keys(lotPicks.picks).length ? " The lots you picked aren't used." : ""}
-              </p>
+              <>
+                <p className="tiny faint" style={{ margin: 0 }}>
+                  Drop ship goes straight from the supplier, not from an AMBIT location.
+                  {lotPicks.branch === branchId && Object.keys(lotPicks.picks).length ? " The lots you picked aren't used." : ""}
+                </p>
+                <label className="field">
+                  <span className="label">Supplier (who ships it) <span className="req">Required</span></span>
+                  <input
+                    id="ds-vendor"
+                    className={`input${dsVendor.trim() ? "" : " need"}`}
+                    list="ds-vendors"
+                    value={dsVendor}
+                    maxLength={80}
+                    onChange={(e) => {
+                      setDsVendor(e.target.value);
+                      setError(null);
+                    }}
+                    placeholder="Like AFCAT"
+                    autoComplete="off"
+                    aria-required="true"
+                  />
+                  <datalist id="ds-vendors">
+                    {[...new Set(["AFCAT", "Contractors Foam Supply", ...(props.vendors ?? [])])].map((v) => <option key={v} value={v} />)}
+                  </datalist>
+                  <span className="tiny faint">Payables (payables@ambitpu.com) is emailed about this drop ship as soon as you send it, so they can set up the PO.</span>
+                </label>
+              </>
             ) : (
               <div className="loc-line">
                 <MapPin size={18} />

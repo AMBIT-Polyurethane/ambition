@@ -49,6 +49,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           canEstimate(profile) && { href: "/estimates", label: "Estimates", icon: "quotes", sub: "Unofficial estimates for customers", badge: needFreight || undefined },
           !!deskAccess(profile) && { href: "/orders/desk", label: "Order desk", icon: "desk", sub: "Every open order, by stage" },
           !!deskAccess(profile) && { href: "/orders", label: "All orders", icon: "orders", exact: true },
+          credit && { href: "/orders/drop-ships", label: "Drop ships", icon: "dropship", sub: "Every drop ship, with NetSuite PO #s" },
           seesInventory(profile) && { href: "/inventory", label: "Inventory", icon: "inventory" },
           { href: "/in-stock", label: "In stock & prices", icon: "stock", sub: "Each location, with photos and prices" },
           { href: "/reports", label: "Order & sales reports", icon: "reports" },

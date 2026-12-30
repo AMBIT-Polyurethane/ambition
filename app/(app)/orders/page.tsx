@@ -232,6 +232,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
             {emp && (access || keeper) ? (
               <MoreMenu label="More: order desk, return or exchange, deleted orders">
                 {access ? <Link className="menu2-i" href="/orders/desk"><ClipboardList size={18} /> Order desk</Link> : null}
+                {profile.role === "admin" || can(profile, "credit_check") || can(profile, "order_desk") ? <Link className="menu2-i" href="/orders/drop-ships"><Truck size={18} /> Drop ships (payables)</Link> : null}
                 {access && (can(profile, "ordering") || can(profile, "order_desk")) ? <Link className="menu2-i" href="/orders/return"><RotateCcw size={18} /> Return or exchange</Link> : null}
                 {access && (profile.role === "admin" || can(profile, "order_desk") || can(profile, "ordering")) ? <Link className="menu2-i" href="/orders/web"><Globe size={18} /> ADC web orders{webNew ? ` · ${webNew} new` : ""}</Link> : null}
                 {keeper ? <Link className="menu2-i" href="/orders/deleted"><Trash2 size={18} /> Deleted orders{deletedCount ? ` · ${deletedCount}` : ""}</Link> : null}

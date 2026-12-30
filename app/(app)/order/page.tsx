@@ -188,11 +188,17 @@ export default async function OrderPage({ searchParams }: { searchParams: Promis
 
   // Staff: Submit Drop Ship Order (/order?ds=1): only drop-shipped items (gun parts from CFS), no stock limits.
   const dsMode = emp && sp.ds === "1";
+  // Staff: suppliers typed on earlier drop ships (0176), offered in the Supplier box.
+  const vendors = emp
+    ? await supabase.from("orders").select("drop_ship_vendor").not("drop_ship_vendor", "is", null).order("created_at", { ascending: false }).limit(300)
+        .then((r) => [...new Set(((r.data ?? []) as { drop_ship_vendor: string }[]).map((x) => x.drop_ship_vendor.trim()).filter(Boolean))].slice(0, 30), () => [] as string[])
+    : [];
   return (
     <OrderBuilder
       key={dsMode ? "dropship" : "order"}
       dropShip={dsMode}
       isAdmin={emp && profile.role === "admin"}
+      vendors={vendors}
       products={catalog}
       categories={cats.filter((c) => catalog.some((p) => p.category_id === c.id))}
       branches={(branches ?? []) as Branch[]}

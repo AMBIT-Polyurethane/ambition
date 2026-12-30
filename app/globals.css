@@ -7599,3 +7599,40 @@ body:has(.adc) { background: #f4f4f2; }
 .price .sale-tag.cp-custom { background: #0a0a0b; color: #fff; }
 .cp-open { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; height: 34px; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--red, #cf2e20) 60%, transparent); border-radius: 9px; background: transparent; color: inherit; font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
 .cp-open:hover { background: color-mix(in srgb, var(--red, #cf2e20) 14%, transparent); }
+/* 0176: the drop ship's Supplier box until it's filled in. */
+#ds-vendor.need { border-color: color-mix(in srgb, var(--warn) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 18%, transparent); }
+
+/* 0176: Drop ships (payables). */
+.ds-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ds-kpi { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; color: var(--text); text-decoration: none; }
+.ds-kpi b { font-size: 26px; line-height: 30px; font-weight: 800; }
+.ds-kpi.warn b { color: var(--warn-text); }
+.ds-list { display: flex; flex-direction: column; gap: 12px; }
+.ds-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.ds-card.done { opacity: 0.78; }
+.ds-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.ds-id { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.ds-no { font-size: 18px; font-weight: 800; color: var(--text); text-decoration: none; }
+.ds-no:hover { text-decoration: underline; }
+.ds-money { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.ds-money b { font-size: 20px; font-weight: 800; }
+.ds-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px; }
+.ds-who { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ds-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ds-lines li { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; gap: 10px; font-size: 14px; align-items: baseline; }
+.ds-q { font-weight: 750; white-space: nowrap; }
+.ds-p { white-space: nowrap; font-weight: 700; }
+.ds-partner { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-radius: 10px; background: var(--s2); }
+.ds-notes { color: var(--text2); white-space: pre-wrap; }
+.ds-bot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--line); }
+.ds-pay, .ds-po { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ds-ok { display: inline-flex; align-items: center; gap: 6px; color: var(--ok-text); font-weight: 700; }
+.ds-warn { display: inline-flex; align-items: center; gap: 6px; color: var(--warn-text); font-weight: 700; }
+.ds-po-l { display: flex; align-items: center; gap: 8px; }
+.ds-po .input { width: 160px; }
+.ds-po .input.need { border-color: color-mix(in srgb, var(--warn) 70%, transparent); }
+@media (max-width: 760px) {
+  .ds-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ds-body { grid-template-columns: 1fr; }
+  .ds-lines li { grid-template-columns: 70px minmax(0, 1fr) auto; }
+}

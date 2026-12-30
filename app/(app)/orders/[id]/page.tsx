@@ -579,6 +579,13 @@ export default async function OrderDetailPage({
   else kv.push({ k: "Ship to", v: order.ship_address ?? "–" });
   // A staff drop ship keeps the location that sold it (0125): it's invoiced from there.
   if (order.delivery_method === "dropship" && branch) kv.push({ k: "Sold from", v: `${branch.name}, ${branch.state}` });
+  // 0176: who ships a drop ship, accounting's NetSuite PO #, and when payables was emailed.
+  {
+    const ds = order as { drop_ship_vendor?: string | null; netsuite_po?: string | null; payables_notified_at?: string | null };
+    if (emp && ds.drop_ship_vendor) kv.push({ k: "Supplier", v: ds.drop_ship_vendor });
+    if (emp && ds.netsuite_po) kv.push({ k: "NetSuite PO #", v: ds.netsuite_po });
+    if (emp && ds.payables_notified_at) kv.push({ k: "Payables emailed", v: <>{dateTime(ds.payables_notified_at)} · <Link href="/orders/drop-ships">Drop ships</Link></> });
+  }
   if (order.needed_by) kv.push({ k: "Needed by", v: dateShort(order.needed_by) });
   if (order.scheduled_for && order.status !== "cancelled") kv.push({ k: order.delivery_method === "pickup" ? "Pickup" : "Delivery", v: dateShort(order.scheduled_for) });
   kv.push({ k: "Placed by", v: `${order.placed_by_name ?? order.placed_by_email}${emp && order.placed_by_role !== "customer" ? " (AMBIT)" : ""}` });
