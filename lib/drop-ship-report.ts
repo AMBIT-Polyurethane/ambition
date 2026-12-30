@@ -180,6 +180,13 @@ async function build(db: SupabaseClient, ids: string[]): Promise<DsRow[]> {
     // Already sent to CFS (some before stock holds, 0156): its gun parts, whatever the shelf says now.
     if (!mine.length && sentTo.length) mine = its.filter((r) => r.product?.drop_ship_partner);
     if (!mine.length && !sentTo.length) continue;
+    // Gun parts only: a drop ship when CFS has (or will get) the order. Every CFS order cancelled, or the order finished
+    // without ever going to CFS, means the parts didn't ship from CFS.
+    if (!whole) {
+      const live = sentTo.some((p) => p.status !== "cancelled");
+      const pending = !sentTo.length && o.status !== "completed" && o.status !== "cancelled";
+      if (!live && !pending) continue;
+    }
     const lines: DsLine[] = mine.map((r) => ({
       sku: r.sku,
       name: r.name,
