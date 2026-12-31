@@ -22,6 +22,8 @@ export function AiReadDialog({
   onStart,
   onClose,
   staff = false,
+  unplaced = 0,
+  onPlace,
 }: {
   sheets: SheetLite[];
   builder: string;
@@ -30,6 +32,9 @@ export function AiReadDialog({
   staff?: boolean;
   onStart: (ids: string[], builder: string) => void;
   onClose: () => void;
+  /** Sheets read earlier whose shapes never got put on the plan (a reading that stopped early). */
+  unplaced?: number;
+  onPlace?: () => void;
 }) {
   const unread = sheets.filter((s) => !s.ai).map((s) => s.id);
   const [pick, setPick] = useState<string[]>(unread.length ? unread.slice(0, 40) : sheets.slice(0, 40).map((s) => s.id));
@@ -52,6 +57,15 @@ export function AiReadDialog({
               dashed until you accept or fix them. Walls, ceilings and floors are counted from the floor plans; elevations are drawn for reference only. Then it
               checks the sheets against each other and lists anything that disagrees.
             </p>
+            {unplaced && onPlace ? (
+              <div className="alert warn small" style={{ alignItems: "center" }}>
+                <span className="grow">
+                  {unplaced} sheet{unplaced === 1 ? " was" : "s were"} read earlier, but the shapes never got put on the plan (the reading stopped before the end).
+                  {unread.length ? " They go on the plan with this reading, using what was already read." : " This uses what was already read."}
+                </span>
+                <button type="button" className="btn sm" onClick={onPlace}>Put {unplaced === 1 ? "it" : "them"} on the plan</button>
+              </div>
+            ) : null}
             <label className="field">
               <span className="label">Builder (rules taught for this builder are used too)</span>
               <input className="input sm" value={b} onChange={(e) => setB(e.target.value)} maxLength={80} placeholder="From the title block (optional)" />
@@ -77,7 +91,8 @@ export function AiReadDialog({
               })}
             </div>
             <span className="tiny faint">
-              Four sheets at a time, about a minute or two each. Reading a sheet again replaces only the AI shapes on it that nobody checked yet.
+              Several sheets are read at once: a typical house plan set takes a few minutes. Keep this page open until it says Done (the reading runs in this page).
+              Reading a sheet again replaces only the AI shapes on it that nobody checked yet.
             </span>
             <button type="button" className="btn sm" disabled={!pick.length} onClick={() => onStart(pick, b.trim())}>
               <Sparkles size={15} /> Read {pick.length} sheet{pick.length === 1 ? "" : "s"}
@@ -111,6 +126,7 @@ export function AiReadDialog({
                   );
                 })}
             </div>
+            {busy ? <p className="tiny faint" style={{ margin: 0 }}>Keep this page open and in front until it says Done. If it stops, open Read plan set with AI again: it picks up the sheets not read yet.</p> : null}
             {errs.length ? <div className="alert warn small"><span>{errs.length} sheet{errs.length === 1 ? "" : "s"} didn&apos;t read. Pick {errs.length === 1 ? "it" : "them"} and read again.</span></div> : null}
             {!busy ? <button type="button" className="btn sm" onClick={onClose}>See the shapes</button> : null}
           </>

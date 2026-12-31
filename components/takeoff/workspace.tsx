@@ -48,7 +48,7 @@ import { TEAM_PITCH } from "@/lib/takeoff/guide";
 import { PrescanDialog } from "@/components/takeoff/prescan";
 import type { ScanResult } from "@/lib/takeoff/prescan";
 import { AiReadDialog, AiSheetCard, AlertsTab, type RunState } from "@/components/takeoff/ai-panel";
-import { checkAlert, garageCheckAi, paintElevationAi, readSheetAi, readTileAi, reconcileAi, saveSheetAi, setTakeoffBuilder, type ReadInput, type ReadResult } from "@/app/(app)/takeoff/ai-actions";
+import { checkAlert, garageCheckAi, paintElevationAi, reconcileAi, saveSheetAi, setTakeoffBuilder, type ReadInput, type ReadResult, type TileInput, type TileResult } from "@/app/(app)/takeoff/ai-actions";
 import { planLevelHeights, type SettledHeight } from "@/lib/takeoff/heights";
 import { PAINT_KEYS, PAINT_LABEL, isElevation, paintColor, painted, readPaint, takenAssemblies, type PaintKey, type SheetPaint } from "@/lib/takeoff/paint";
 import { ASSEMBLIES, assemblyFor, assemblyOf, colorOf, type AssemblyKey } from "@/lib/takeoff/assemblies";
@@ -304,6 +304,31 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 const money0 = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+
+/**
+ * One plan reading, as a plain request (Dec 30, 2026). Server actions from one page run one at a time, which made
+ * the "several sheets at once" reading go one part after another; requests run side by side. A dropped connection
+ * is tried once more.
+ */
+async function postReading(kind: "tile", takeoffId: string, input: TileInput): Promise<TileResult>;
+async function postReading(kind: "sheet", takeoffId: string, input: ReadInput): Promise<ReadResult>;
+async function postReading(kind: "tile" | "sheet", takeoffId: string, input: TileInput | ReadInput): Promise<TileResult | ReadResult> {
+  let last = "The reading didn't come back. Check the connection and read it again.";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch("/api/takeoff/ai/read", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind, takeoffId, input }) });
+      if (res.status === 413) return { ok: false, error: "The sheet's picture was too big to send. Read it again." };
+      const type = res.headers.get("content-type") ?? "";
+      if (type.includes("application/json")) return (await res.json()) as TileResult | ReadResult;
+      if (res.redirected || res.status === 401) return { ok: false, error: "You were signed out. Sign in again, then read the rest." };
+      last = `The reading didn't come back (${res.status}). Read it again.`;
+    } catch {
+      // a dropped connection: once more
+    }
+  }
+  return { ok: false, error: last };
+}
 
 export function TakeoffWorkspace(props: {
   takeoff: TakeoffInfo;
@@ -1489,7 +1514,7 @@ export function TakeoffWorkspace(props: {
   /** Reads one sheet (with a correction, at the same picture size as before). */
   const readOne = async (sh: SheetWithAi, correction?: ReadInput["correction"]) => {
     const exact = correction && sh.ai ? { w: sh.ai.w, h: sh.ai.h } : undefined;
-    let r = await readSheetAi(t.id, { sheet_id: sh.id, ...(await renderForAi(sh, exact)), correction: correction ?? null });
+    let r = await postReading("sheet", t.id, { sheet_id: sh.id, ...(await renderForAi(sh, exact)), correction: correction ?? null });
     if (!r.ok && /bigger than the AI takes/i.test(r.error) && !exact) {
       const fit = r.resize ?? { w: 1568, h: 733 };
       aiLimit.current = { edge: Math.max(fit.w, fit.h), pixels: r.resize ? fit.w * fit.h : 1_150_000 };
@@ -1498,7 +1523,7 @@ export function TakeoffWorkspace(props: {
       } catch {
         // fine
       }
-      r = await readSheetAi(t.id, { sheet_id: sh.id, ...(await renderForAi(sh)), correction: null });
+      r = await postReading("sheet", t.id, { sheet_id: sh.id, ...(await renderForAi(sh)), correction: null });
     }
     return r;
   };
@@ -1571,7 +1596,7 @@ export function TakeoffWorkspace(props: {
           while (next < rects.length && !failed) {
             const r = rects[next++];
             const img = jpeg(await paint(scale, r.box), 3_400_000);
-            const res = await readTileAi(t.id, {
+            const res = await postReading("tile", t.id, {
               sheet_id: sh.id,
               image: img,
               overview: overviewFor(r),
@@ -1889,41 +1914,84 @@ export function TakeoffWorkspace(props: {
     if (ok) flash("ok", `Wall heights from the plans: ${plan.said.join("; ")}. Undo puts them back.`);
   };
 
-  /** "Read plan set with AI": four sheets at a time, then each applied, then the cross-sheet check. */
+  /**
+   * Keeps the computer awake and asks before the page is closed while the AI is reading (Dec 30, 2026): the reading
+   * runs in this page, so a sleeping computer or a closed tab stops it. Gives back the function that lets go.
+   */
+  const holdAwake = async () => {
+    let lock: { release: () => Promise<void> } | null = null;
+    try {
+      const wl = (navigator as Navigator & { wakeLock?: { request: (k: "screen") => Promise<{ release: () => Promise<void> }> } }).wakeLock;
+      if (wl) lock = await wl.request("screen");
+    } catch {
+      // not allowed here: the warning below still helps
+    }
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      void lock?.release().catch(() => undefined);
+    };
+  };
+
+  /** "Read plan set with AI": three big sheets at a time (two parts of each), then each applied, then the cross-sheet check. */
   const runAi = async (ids: string[], b: string) => {
     if (b !== builder) {
       setBuilder(b);
       await setTakeoffBuilder(t.id, b);
     }
     const list = sheets.filter((s) => ids.includes(s.id));
-    const st: RunState = { phase: "reading", sheets: Object.fromEntries(list.map((s) => [s.id, { state: "waiting" as const }])), cost: 0 };
+    // Sheets read earlier whose shapes never got put on the plan go on with this reading (no new AI reading for them).
+    const carry = unplaced.filter((x) => !ids.includes(x.id));
+    const st: RunState = {
+      phase: "reading",
+      sheets: { ...Object.fromEntries(carry.map((s) => [s.id, { state: "done" as const, msg: "Read earlier" }])), ...Object.fromEntries(list.map((s) => [s.id, { state: "waiting" as const }])) },
+      cost: 0,
+    };
     const show = () => setAiRun({ ...st, sheets: { ...st.sheets } });
     show();
-    const got = new Map<string, SheetAi>();
-    let next = 0;
-    const worker = async () => {
-      while (next < list.length) {
-        const sh = list[next++];
-        st.sheets[sh.id] = { state: "reading", msg: bigSheet(sh) ? "Reading 4 zoomed-in parts…" : undefined };
-        show();
-        try {
-          const r = await readAny(sh, undefined, (n) => {
-            st.sheets[sh.id] = { state: "reading", msg: `Zoomed-in parts: ${n} of 4 read…` };
-            show();
-          });
-          if (r.ok) {
-            got.set(sh.id, r.ai);
-            st.cost += r.ai.cost_cents;
-            st.sheets[sh.id] = { state: "done", msg: `${r.ai.read.assemblies.length} shapes` };
-          } else st.sheets[sh.id] = { state: "error", msg: r.error };
-        } catch (e) {
-          st.sheets[sh.id] = { state: "error", msg: e instanceof Error ? e.message : "Didn't read." };
+    const release = await holdAwake();
+    try {
+      const got = new Map<string, SheetAi>();
+      let next = 0;
+      const worker = async () => {
+        while (next < list.length) {
+          const sh = list[next++];
+          st.sheets[sh.id] = { state: "reading", msg: bigSheet(sh) ? "Reading 4 zoomed-in parts…" : undefined };
+          show();
+          try {
+            const r = await readAny(sh, undefined, (n) => {
+              st.sheets[sh.id] = { state: "reading", msg: `Zoomed-in parts: ${n} of 4 read…` };
+              show();
+            });
+            if (r.ok) {
+              got.set(sh.id, r.ai);
+              st.cost += r.ai.cost_cents;
+              st.sheets[sh.id] = { state: "done", msg: `${r.ai.read.assemblies.length} shapes` };
+            } else st.sheets[sh.id] = { state: "error", msg: r.error };
+          } catch (e) {
+            st.sheets[sh.id] = { state: "error", msg: e instanceof Error ? e.message : "Didn't read." };
+          }
+          show();
         }
-        show();
-      }
-    };
-    // Big sheets send 2 parts at a time each: 2 sheets at once keeps it to about 4 readings in flight.
-    await Promise.all(Array.from({ length: Math.min(list.some(bigSheet) ? 2 : 4, list.length) }, worker));
+      };
+      // Big sheets send 2 parts at a time each: 3 sheets at once keeps about 6 readings going side by side.
+      await Promise.all(Array.from({ length: Math.min(list.some(bigSheet) ? 3 : 6, list.length) }, worker));
+      for (const x of carry) got.set(x.id, x.ai!);
+      await finishRun(sheets.filter((x) => ids.includes(x.id) || carry.some((c) => c.id === x.id)), got, st, show);
+    } finally {
+      release();
+    }
+  };
+
+  /**
+   * After the reading: each sheet's shapes put on the plan (in sheet order), the garage check, the cross-sheet check,
+   * wall heights and the painted elevations.
+   */
+  const finishRun = async (list: SheetWithAi[], got: Map<string, SheetAi>, st: RunState, show: () => void) => {
     let work: Work = { ...live.current, sheets: live.current.sheets.map((x) => (got.has(x.id) ? { ...x, ai: got.get(x.id)! } : x)) };
     for (const sh of list) {
       const ai = got.get(sh.id);
@@ -1960,6 +2028,32 @@ export function TakeoffWorkspace(props: {
     }
     st.phase = "done";
     show();
+  };
+
+  /**
+   * Sheets the AI read whose shapes never got put on the plan (the reading stopped before the end, Dec 30, 2026):
+   * the saved readings are put on the plan and checked, with no new reading (no AI cost for the sheets).
+   */
+  const unplaced = aiOpen
+    ? sheets.filter((x) => {
+        if (x.skip || !x.ai || !x.ai.read.assemblies.length || marks.some((m) => m.sheet_id === x.id)) return false;
+        // Only when putting it on the plan would add shapes (a reading with nothing to count isn't offered again).
+        const p = planApply({ sheet: x, ai: x.ai, sheets, items, marks, components: comps, newId: () => "dry-run", setup });
+        return p.addMarks.length > 0 || p.newItems.length > 0;
+      })
+    : [];
+  const placeSaved = async () => {
+    const list = unplaced;
+    if (!list.length) return;
+    const st: RunState = { phase: "reading", sheets: Object.fromEntries(list.map((s) => [s.id, { state: "done" as const, msg: "Read earlier" }])), cost: 0 };
+    const show = () => setAiRun({ ...st, sheets: { ...st.sheets } });
+    show();
+    const release = await holdAwake();
+    try {
+      await finishRun(list, new Map(list.map((x) => [x.id, x.ai!])), st, show);
+    } finally {
+      release();
+    }
   };
 
   const acceptSheet = () => {
@@ -3319,6 +3413,8 @@ export function TakeoffWorkspace(props: {
           builder={builder}
           run={aiRun}
           onStart={(ids, b) => void runAi(ids, b)}
+          unplaced={unplaced.length}
+          onPlace={() => void placeSaved()}
           onClose={() => setAiOpen(false)}
           staff={Boolean(props.staff)}
         />
